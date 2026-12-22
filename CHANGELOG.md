@@ -8,6 +8,9 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
 - An update that cannot start no longer leaves the browser broken: when a light update does not show a window twice in a
   row, the version before it is put back and opens, and the failed one is not downloaded again.
 - *This site* in the menu: shows one website the way it was made, or darkens it automatically again.
+- Settings for the window buttons: their side (automatic by language, left or right) and their height in the bar.
+- A list beside the AI button of the new tab page: ChatGPT, Gemini or Google AI. The choice is kept.
+- *Vertical offset* for the clock, beside the horizontal one.
 
 ### Changed
 - The window opens first, and the rest is read behind it: history, icons, downloads, extensions, the block lists and the
@@ -16,6 +19,10 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
 - A tab opened in the background has its real size from the beginning (sites used to be laid out for a width of zero).
 - Websites that are dark by themselves are recognised from what is on the screen, not guessed from their first moment,
   and remembered: the next visit is right from the first picture. It is looked at only when something changed.
+- The window buttons are the same in every window with a bar, the downloader too: on the left in Arabic, on the right in
+  English, the close button always in the corner. They move at once when the language changes.
+- The clock and the date are centred by what is drawn, not by the box around it, with every font; the space between them
+  follows the clock's size.
 - The toolbar takes a site's colour once the page has settled, and never shows the light colour of a page still loading.
 - The new tab page shows its clock and search box before its video, and asks Google Fonts only for a font you chose.
 - The block lists are kept as tables that need no parsing: ready in 2 ms instead of 33, with a tenth of the memory.
@@ -26,14 +33,18 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
   no longer has do not stay behind.
 
 ### Fixed
-- The downloader stopped working with YouTube, for signed-in users above all: its yt-dlp was only as new as the setup.
-  yt-dlp and gallery-dl are now looked for while the downloader is used, once a day and when a download fails, checked
+- The downloader stopped working with YouTube when YouTube changed: its yt-dlp stayed as old as the setup until you
+  pressed *Update*. yt-dlp and gallery-dl are now looked for while the downloader is used, once a day and when a download fails, checked
   against the checksum of their release, and a failed download is tried again with the newer one. YouTube is asked
   without your account first, and with it only for a video that needs it.
 - Fingerprinting protection: on about one site in fifty the changed points of a hidden canvas were all see-through, and
   the site read it unchanged. Solid points are chosen now.
 - Dark websites that do not say they are dark had white parts turned black when they were opened in the background,
   changed their theme later or got their styles late.
+- A tab that opened while its window was minimised, or was being minimised, could stay blank after the window came back,
+  until its size was changed.
+- A tab opened by a page (a link that opens a new tab, for one) had none of 3zT's own page handling: dark websites,
+  the passkey setting, fingerprinting protection, the site features. It is a tab like any other now.
 - 3zT's own dark mode and Dark Reader no longer get in each other's way.
 - Extensions that use the `browser` name of Chrome's functions, uBlock Origin Lite for one, did not start: what Electron
   does not have is filled in under both names now.

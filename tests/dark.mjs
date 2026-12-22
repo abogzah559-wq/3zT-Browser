@@ -88,7 +88,7 @@ async function again(b, host, want) {
   c.close();
   // (before the page's first picture there is only the empty ground; Dark Reader takes its own time in the first second)
   const flipped = seen.filter(([w, g]) => far(w, want) > 25 && far(w, g) > 6);
-  count('second visit: right from the first picture', !flipped.length && (KIND === 'heavy' || seen.some(([w]) => far(w, want) <= 25)), `${host} ${seen.length} pictures, ${JSON.stringify(flipped.slice(0, 2))}`);
+  count('second visit: right from the first picture', seen.length > 0 && !flipped.length && (KIND === 'heavy' || seen.some(([w]) => far(w, want) <= 25)), `${host} ${seen.length} pictures, ${JSON.stringify(flipped.slice(0, 2))}`);
 }
 const names = NAMES, hostOf = (name, how, i) => `${name}-${how}-${i}.dark${i}${how}.test`, url = h => `http://${h}/`;
 const win = async (b, cmd) => { const tb = await b.toolbar(); await tb.ev(`ui.send('win', '${cmd}'), 1`); tb.close(); };

@@ -193,7 +193,7 @@ class Win {
     w.on('focus', () => { lastFocused = this; const t = this.active(); if (t && t.discarded && w.isFocused()) this.activate(t.id); });
     w.on('blur', () => { setTimeout(() => { if (!BrowserWindow.getFocusedWindow() && !wins.some(x => !x.win.isDestroyed() && x.win.isFocused())) closeExtPopup(); }, 150); });
     for (const ev of ['move', 'minimize']) w.on(ev, () => closeExtPopup());
-    w.on('resize', () => this.layout());
+    for (const ev of ['resize', 'restore']) w.on(ev, () => this.layout());
     // moved by its bar (Windows' own move): a one-tab window dropped on another window's tabs joins it
     w.on('will-move', () => {
       if (tabDrag || this.tabs.length !== 1) return;
@@ -248,15 +248,16 @@ class Win {
   active() { return this.tabs.find(t => t.id === this.activeId) || null; }
   tab(id) { return this.tabs.find(t => t.id === id) || null; }
 
+  /* the room in the window. Minimised it is 0 by 0 on Windows: then the size it will come back to */
+  size() { const b = this.win.getContentBounds(); if (!this.win.isMinimized() && b.width && b.height) this.room = b; return this.room || b; }
   /* where a tab's page goes: under the bar, or the whole window */
   pageArea(t) {
-    const { width, height } = this.win.getContentBounds(), top = this.htmlFs || isNewtab(t.url) ? 0 : this.stripH;
+    const { width, height } = this.size(), top = this.htmlFs || isNewtab(t.url) ? 0 : this.stripH;
     return { x: 0, y: top, width, height: Math.max(0, height - top) };
   }
   layout() {
     const w = this.win; if (w.isDestroyed() || this.ui.webContents.isDestroyed()) return;
-    const { width, height } = w.getContentBounds();
-    const t = this.active();
+    const { width, height } = this.size(), t = this.active();
     if (t && t.view && !t.pip) t.view.setBounds(this.pageArea(t));
     this.ui.setVisible(!this.htmlFs);
     // the tab's page is in the picture-in-picture window: the bar covers its place with a note (toolbar.js)

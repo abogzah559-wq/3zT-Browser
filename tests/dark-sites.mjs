@@ -1,7 +1,7 @@
 // Dark mode on the websites of tests/site-list.mjs, each one opened behind another tab and shown 12 seconds later: what
 // 3zT decided about it (native: dark by itself, forced: darkened), how light the page is in a picture, and the bar's colour.
 //   node tests/dark-sites.mjs <browser> [app] [part] [parts]    -> tests/out/dark-sites-<part>.json and pictures
-// Fails when the bar is light over a dark page. A page that stayed light although it is not a sign-in or a check for
+// Fails when the bar is light over a dark page, or often has no colour at all. A page that stayed light although it is not a sign-in or a check for
 // robots is listed; look at its picture: a white picture or map can fill the first screen.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -47,8 +47,9 @@ for (const url of mine) { try { await look(url); } catch (e) { rows.at(-1).error
 tb.close(); await b.quit();
 for (const r of rows) r.state = known()[r.host] || '';
 fs.writeFileSync(path.join(OUT, `dark-sites-${part}.json`), JSON.stringify(rows, null, 1));
-const seen = rows.filter(r => r.page !== undefined), wrong = seen.filter(r => r.page <= 0.4 && r.bar > 0.6), bright = seen.filter(r => r.page > 0.6);
+const seen = rows.filter(r => r.page !== undefined), wrong = seen.filter(r => r.page <= 0.4 && r.bar > 0.6), bright = seen.filter(r => r.page > 0.6), none = seen.filter(r => r.bar === null && !r.robots);
 console.log(`${mine.length} websites, ${seen.length} seen: ${seen.filter(r => r.state === 'native').length} dark by themselves, ${seen.filter(r => r.state === 'forced').length} darkened\nstill light: ${bright.map(r => `${r.host} ${r.state} ${r.page}${r.robots ? ' (check for robots)' : ''}`).join(', ') || 'none'}`);
 ok('most websites could be opened', seen.length > mine.length * 0.7, `${seen.length} of ${mine.length}`);
 ok('no light bar over a dark page', !wrong.length, wrong.map(r => `${r.host} page ${r.page}, bar ${r.bar}`).join('; '));
+ok('the bar took a colour from nearly every page', none.length <= seen.length * 0.1, `${none.length} without: ${none.map(r => r.host).join(', ')}`);
 process.exit(report('dark websites'));

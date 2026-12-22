@@ -61,6 +61,8 @@ Two performance modes are available in Settings:
 
 ## Installation
 
+Windows 10 or 11, 64-bit.
+
 1. Download `3zT-Browser-Setup.exe` from the [latest release](https://github.com/abogzah559-wq/3zT-Browser/releases/latest).
 2. Run it. The installer needs no administrator rights and installs for the current user
    (`%LOCALAPPDATA%\Programs\3zT`).
@@ -95,6 +97,8 @@ delete it.
   shows one website the way it was made.
 - Tabs above a floating toolbar that takes the colour of the current site. Pinned tabs, drag a tab out
   into a new window or onto another window, and edge snapping while dragging.
+- The window buttons are on the left in the Arabic interface and on the right in the English one, in every window with
+  a bar. Their side and their height can be set.
 - **Tab hover cards:** hovering a tab shows a small preview image of its page (no text overlay).
 - **Tab search** (`Ctrl+Shift+A` or the arrow next to the tabs): searches the open tabs of every window,
   labelled by window, and recently closed tabs. Selecting a result switches to the tab without
@@ -119,6 +123,17 @@ delete it.
 - External protocols (`mailto:`, `discord://`, …) open through Windows after confirmation.
 - Subtle interface animations (about 150 ms, opacity and movement only), disabled when Windows
   requests reduced motion.
+
+### New tab page
+
+- Clock, date, search box, and shortcuts from the bookmarks bar. Sizes, opacity, position and fonts can be changed; the
+  fonts can be from Google Fonts, installed on the computer or a file of your own. The clock and the date are centred by
+  their visible shape with every font.
+- A moving background (a video, a picture of your own, or one of the drawn themes). It stops while the page is not on
+  screen.
+- The search box sends to Google, or to an assistant when the AI button is on: ChatGPT, Gemini or Google AI, chosen from
+  the list beside it. Gemini takes no text from an address, so the text is copied and the page says to paste it. A
+  picture dropped on the page is handled the same way.
 
 ### Ad blocking and privacy protection
 
@@ -430,8 +445,9 @@ trackers.
   - `returnyoutubedislikeapi.com`, on YouTube with the dislike count enabled (the video ID);
   - Google's extension servers, when installing or updating a Chrome Web Store extension;
   - `github.com` (and `api.github.com` as a fallback), every few hours, to check for updates (installed copies only);
-  - for the video downloader, the site being downloaded from, and GitHub / Codeberg when the tools are
-    updated manually.
+  - for the video downloader, the site being downloaded from, and GitHub / Codeberg for newer tools (once a day while
+    the downloader is used, and when a download fails);
+  - `fonts.googleapis.com` and `fonts.gstatic.com`, only for a Google font you chose for the new tab page.
 - Cookie-popup rules and the reader view run locally; nothing is sent anywhere.
 - Private windows keep no history, cookies or downloads list after they close.
 
@@ -568,9 +584,12 @@ folder with an Arabic name. It
 13. opens the browser with a link 20 times ([`tests/startup.mjs`](tests/startup.mjs)): only that link loads, the block
     lists and extensions are in place for it, and nothing is left running after closing;
 14. opens websites that are dark, light, turn dark or get their styles late, in front, behind, with a link, minimised and
-    while resizing ([`tests/dark.mjs`](tests/dark.mjs)), and compares their pictures and the toolbar's colour;
-15. uninstalls and verifies removal, then runs the memory, speed and resource benchmarks;
-16. after publishing, installs older releases from GitHub and checks that they get the new one
+    while resizing, and pages easily taken for something else ([`tests/dark.mjs`](tests/dark.mjs)), and compares their
+    pictures and the toolbar's colour;
+15. measures the window buttons, the clock, the date and the AI list from pictures, with every font, three window sizes
+    and three display scales ([`tests/looks.mjs`](tests/looks.mjs));
+16. uninstalls and verifies removal, then runs the memory, speed and resource benchmarks;
+17. after publishing, installs older releases from GitHub and checks that they get the new one
     ([`tests/after-release.mjs`](tests/after-release.mjs)).
 
 [`tests/media-real.mjs`](tests/media-real.mjs) runs the downloader engine against real YouTube and
@@ -608,7 +627,9 @@ across runs.
 - Cookie-popup handling covers the consent managers supported by Autoconsent and runs in the top frame;
   dialogs rendered in third-party iframes may remain.
 - Passkey autofill in sign-in fields is not available.
-- Sites change frequently; *Update download tools* usually fixes a downloader site that stopped working.
+- Sites change frequently, so a site can stop working in the downloader until its tools are fixed; the newest ones are
+  fetched by themselves. YouTube sometimes asks a network to confirm that it is not a bot; 3zT shows that and does not
+  get around it.
 - The installer is not code-signed.
 
 ## FAQ

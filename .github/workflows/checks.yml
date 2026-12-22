@@ -70,6 +70,27 @@ jobs:
           REPEAT: '2'
         run: node tests/dark.mjs electron-bin/electron.exe .
 
+  looks:
+    name: Window buttons and the new tab page
+    needs: static
+    if: needs.static.outputs.groups != '[]'
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/electron
+      - name: A font with measurements that make no sense
+        run: |
+          python -m pip install --quiet fonttools
+          python tests/lib/odd-font.py C:\Windows\Fonts\segoeui.ttf "$env:RUNNER_TEMP\odd.ttf"
+          "LOOKS_FONT=$env:RUNNER_TEMP\odd.ttf" >> $env:GITHUB_ENV
+      - env:
+          TZT_PROFILE: ${{ runner.temp }}\profile
+        run: node tests/looks.mjs electron-bin/electron.exe .
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: looks, path: tests/out/ }
+
   browser:
     name: Browser (${{ matrix.group }})
     needs: static

@@ -89,6 +89,20 @@ async function smoke() {
   ok('website loads', !!h1, h1 ? `"${h1}"` : (ex ? why : 'no example.com tab'));
 }
 
+/* a minimised window has no room on Windows: a page that opens in it, or that was opened a moment before, gets the size the
+   window comes back to, and is on screen then */
+async function minimised() {
+  const srv = http.createServer((q, r) => { r.setHeader('Content-Type', 'text/html'); r.end(`<!doctype html><title>min</title><script>first = innerWidth + 'x' + innerHeight</script><p>${'words '.repeat(200)}`); });
+  await new Promise(done => srv.listen(0, '127.0.0.1', done)); const url = `http://127.0.0.1:${srv.address().port}/`;
+  const min = async () => { const tb = await toolbar(); await tb.ev(`ui.send('win', 'min'), 1`); tb.close(); };
+  const seen = async at => { const c = await connect(await find(at, 30)), v = await poll(() => c.ev(`document.visibilityState === 'visible' && innerWidth > 600 && innerHeight > 300 ? 'first ' + first + ', then ' + innerWidth + 'x' + innerHeight : ''`), 6000), why = v || await c.ev(`document.visibilityState + ' ' + innerWidth + 'x' + innerHeight`); c.close(); return [v, why]; };
+  await go(url + 'before', true); await min(); await sleep(1500); br.open(''); const [a, whyA] = await seen(url + 'before');
+  ok('a tab opened just before the window is minimised is there when it comes back', !!a, whyA);
+  await min(); await sleep(1500); br.open(url + 'link'); const [b, whyB] = await seen(url + 'link');
+  ok('a link opened while the window is minimised is on screen when it comes back', !!b, whyB);
+  srv.close();
+}
+
 async function extList() { const tb = await toolbar(); const l = await tb.ev(`ui.invoke('ext:list').then(l=>l.map(x=>x.id))`); tb.close(); return l || []; }
 
 async function storeInstall(ext) {
@@ -1137,7 +1151,7 @@ async function store() {
 const ONLY = (process.env.E2E_ONLY || '').split(',').filter(Boolean);
 const TITLE = ['e2e', LANG, KIND, ...ONLY].join(' ');
 const PARTS = {
-  smoke: async () => { await smoke(); await permissions(); },
+  smoke: async () => { await smoke(); await minimised(); await permissions(); },
   downloads,
   media: async () => { if (WIN) await mediaTest(); },
   // arablocn.com (a real third-party site, reported problem) only when diagnosing: E2E_DIAG=1

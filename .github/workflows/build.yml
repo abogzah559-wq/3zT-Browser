@@ -179,6 +179,24 @@ jobs:
           E2E_PROFILE: ${{ matrix.profile }}
         run: node tests/dark.mjs "${{ steps.app.outputs.exe }}"
 
+  looks:
+    name: Window buttons and the new tab page
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/install
+        id: app
+      - name: A font with measurements that make no sense
+        run: |
+          python -m pip install --quiet fonttools
+          python tests/lib/odd-font.py C:\Windows\Fonts\segoeui.ttf "$env:RUNNER_TEMP\odd.ttf"
+          "LOOKS_FONT=$env:RUNNER_TEMP\odd.ttf" >> $env:GITHUB_ENV
+      - env:
+          TZT_PROFILE: ${{ runner.temp }}\profile
+        run: node tests/looks.mjs "${{ steps.app.outputs.exe }}"
+
   update:
     name: Update to a newer version (${{ matrix.os }})
     needs: build
@@ -312,7 +330,7 @@ jobs:
 
   publish:
     name: Publish the release (once per version in package.json)
-    needs: [build, modules, e2e, dark, update, upgrade, contract, compare]
+    needs: [build, modules, e2e, dark, looks, update, upgrade, contract, compare]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
