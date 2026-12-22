@@ -64,14 +64,15 @@ ar.WelcomeLabel2=بيتم تثبيت 3zT، متصفح خفيف مبني على �
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
-; 3zT's own code is replaced as a whole: files a version no longer has do not stay behind
 [InstallDelete]
-Type: filesandordirs; Name: "{app}\resources\app"
 Type: filesandordirs; Name: "{app}\resources\app.old"
 Type: filesandordirs; Name: "{app}\resources\app.next"
 
+; 3zT's own code goes in beside the one in use and takes its place at the end (SwapApp below): files a version no
+; longer has do not stay behind, and the browser opened meanwhile still finds its code, which waits for this setup
 [Files]
-Source: "..\dist\3zT\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\3zT\*"; DestDir: "{app}"; Excludes: "\resources\app"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\3zT\resources\app\*"; DestDir: "{app}\resources\app.next"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{autoprograms}\3zT"; Filename: "{app}\{#AppExe}"; AppUserModelID: "com.3zo.3ztbrowser"
@@ -132,11 +133,39 @@ begin
   DeleteFile(UpdDir() + '\relaunch.flag');
 end;
 
+{ a folder can be held for a moment by a copy of the browser that is closing, or by an antivirus }
+function MoveFolder(Source, Dest: String): Boolean;
+var
+  I: Integer;
+begin
+  for I := 1 to 60 do
+  begin
+    Result := RenameFile(Source, Dest);
+    if Result then Exit;
+    Sleep(250);
+  end;
+end;
+
+procedure SwapApp();
+var
+  App: String;
+begin
+  App := ExpandConstant('{app}\resources\app');
+  if DirExists(App) and not MoveFolder(App, App + '.old') then DelTree(App, True, True, True);
+  if not MoveFolder(App + '.next', App) then
+  begin
+    MoveFolder(App + '.old', App);
+    RaiseException('Could not put the new version in place: ' + App);
+  end;
+  DelTree(App + '.old', True, True, True);
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   { files are in place: the browser may start normally from now on }
   if CurStep = ssPostInstall then
   begin
+    SwapApp();
     DeleteFile(UpdDir() + '\installing.lock');
     DeleteFile(UpdDir() + '\pending.json');
   end;

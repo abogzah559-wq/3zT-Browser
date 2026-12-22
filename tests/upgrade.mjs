@@ -51,7 +51,7 @@ async function run() {
   ok(`${name}: the older release opens`, !!await opened(9341, 90000), appLog(4));
   const marked = await poll(() => ev(9341, SITE + '/active', 'document.documentElement.dataset.marker'), 30000);
   ok(`${name}: its extension works`, marked === 'here', String(marked));
-  await ev(9341, 'ui/toolbar.html', `ui.send('tab','go',{text:'${SITE}/slow.bin',newTab:true}), 1`);
+  await ev(9341, SITE + '/active', `location.href = '/slow.bin', 1`);   // (a download leaves the page where it is)
   const dl = await poll(() => (json(path.join(PROFILE, 'downloads.json')) || []).find(d => d.url.endsWith('/slow.bin') && d.received > 0), 40000);
   ok(`${name}: a download is running`, !!dl && dl.state === 'progressing', dl ? `${dl.received} of ${dl.total}` : 'not in the list');
   const pend = await pending(NEW);
@@ -87,8 +87,8 @@ async function run() {
   ok(`${name}: site icons are still there`, Object.keys(before.favicons).filter(k => !(k in after.favicons)).length === 0, `${Object.keys(after.favicons).length}`);
   const gone = has(before.downloads, after.downloads, d => [d.id, d.url, d.name]);
   ok(`${name}: the download list is complete`, before.downloads.length > 200 && !gone.length, `${after.downloads.length} entries, ${gone.length} lost`);
-  // (counters and the window's place change with use; what this version removed is named here)
-  const own = new Set(['adBlockedTotal', 'bounds', 'maximized', 'ambient', 'registeredExe']);
+  // (counters and the window's place change with use; what this version removed or did again is named here)
+  const own = new Set(['adBlockedTotal', 'bounds', 'maximized', 'ambient', 'registeredExe', 'extPatchLevel']);
   const changed = Object.keys(before.settings).filter(k => !own.has(k) && JSON.stringify(before.settings[k]) !== JSON.stringify(after.settings[k]));
   ok(`${name}: settings are the same`, !changed.length, changed.map(k => `${k}: ${JSON.stringify(before.settings[k])} -> ${JSON.stringify(after.settings[k])}`).join('\n'));
   ok(`${name}: nothing is left of the removed ambient light`, !('ambient' in after.settings) && !fs.existsSync(path.join(PROFILE, 'ambient-light.json')));

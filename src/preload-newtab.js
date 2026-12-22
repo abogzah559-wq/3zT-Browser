@@ -148,7 +148,11 @@ const fpCode = seed => `(() => {
   const touch = (data, w, h) => {
     const px = (data.length / 4) | 0; if (!px) return;
     const n = Math.min(12, Math.max(1, px >> 6));
-    for (let k = 0; k < n; k++) { const r = mix(k + w * 7 + h * 13); const p = (r % px) * 4 + ((r >>> 24) % 3); data[p] ^= 1; }
+    for (let k = 0; k < n; k++) {
+      const r = mix(k + w * 7 + h * 13); let i = r % px, left = px;
+      while (data[i * 4 + 3] !== 255) { if (!--left) return; i = (i + 1) % px; }   // the next solid one: a see-through pixel keeps no colour
+      data[i * 4 + (r >>> 24) % 3] ^= 1;
+    }
   };
   const offPage = c => !!c && (typeof OffscreenCanvas !== 'undefined' && c instanceof OffscreenCanvas || !c.isConnected);
   const C2D = window.CanvasRenderingContext2D && CanvasRenderingContext2D.prototype;

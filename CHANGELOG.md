@@ -9,7 +9,12 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
   row, the version before it is put back and opens, and the failed one is not downloaded again.
 
 ### Changed
-- The installer replaces 3zT's own code as a whole, so files a version no longer has do not stay behind.
+- The installer puts 3zT's own code in as a whole, beside the one in use, and swaps the two at the end: files a version
+  no longer has do not stay behind.
+
+### Fixed
+- Fingerprinting protection: on about one site in fifty the changed points of a hidden canvas were all see-through, and
+  the site read it unchanged. Solid points are chosen now.
 
 ### Removed
 - Ambient light, the glow around YouTube videos. It was half of 3zT's source and added 777 KB of script to every
