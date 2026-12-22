@@ -1,0 +1,162 @@
+// The window buttons, the clock and the date of the new tab page, and the list of the AI button: where they are and what
+// they do, in Arabic and English, in windows of three sizes and at three display scales. The clock and the date are
+// judged from pictures of the page, each alone in it, not from what the page's own code says.
+//   node tests/looks.mjs <3zT.exe | electron> [app folder]      LOOKS_ONLY buttons,clock,ai
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { sleep, poll, freshProfile, launch, connect, shot, OUT } from './lib/browser.mjs';
+import { pixels } from './lib/png.mjs';
+import { ok, report } from './lib/report.mjs';
+
+const [exe, ...app] = process.argv.slice(2), ONLY = (process.env.LOOKS_ONLY || 'buttons,clock,ai').split(','), WIN = process.platform === 'win32';
+const SIZES = [[800, 600], [1366, 768], [1920, 1080]], SCALES = [1, 1.25, 1.5], LANGS = ['ar', 'en'];
+const srv = http.createServer((q, r) => { r.setHeader('Content-Type', 'text/html'); r.end('<title>page</title><p>a page</p>'); });
+await new Promise(done => srv.listen(0, '127.0.0.1', done)); const PAGE = `http://127.0.0.1:${srv.address().port}/`;
+const dir = freshProfile({ 'settings.json': { lang: 'ar', restoreTabs: true } });
+const start = () => launch({ exe, app: app[0], profile: dir, port: 9451, args: JSON.parse(process.env.E2E_ARGS || '[]') });
+let b = start(); await b.firstPage(); await sleep(5000);
+
+/* many small checks under one name: one line in the report, with the first ones that failed */
+const tally = {}, check = (what, good, detail) => { const t = tally[what] = tally[what] || { n: 0, bad: [] }; t.n++; if (!good) t.bad.push(detail); };
+const tell = () => { for (const [what, t] of Object.entries(tally)) { ok(what, !t.bad.length, `${t.n - t.bad.length} of ${t.n}${t.bad.length ? ': ' + t.bad.slice(0, 4).join(' | ') : ''}`); delete tally[what]; } };
+const size = (c, [width, height], deviceScaleFactor) => c.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor, mobile: false });
+const bar = async code => { const tb = await b.toolbar(); try { return await tb.ev(code, true); } finally { tb.close(); } };
+const set = (k, v) => bar(`ui.send('set', ${JSON.stringify(k)}, ${JSON.stringify(v)}), 1`);
+
+/* ---------- the window buttons ---------- */
+const RECTS = `(() => { const r = id => { const e = document.getElementById(id); if (!e || getComputedStyle(e).opacity === '0') return null; const x = e.getBoundingClientRect(); return [x.left, x.top, x.right, x.bottom]; };
+  const strip = document.getElementById('strip') || document.querySelector('.top');
+  return JSON.stringify({ all: r('winctl'), min: r('wMin'), max: r('wMax'), close: r('wClose'), row: ['tabs', 'bar', 'wt'].map(r).filter(Boolean), strip: strip.getBoundingClientRect().height, w: innerWidth,
+    drag: getComputedStyle(strip).getPropertyValue('-webkit-app-region') || getComputedStyle(strip).getPropertyValue('app-region'), hole: getComputedStyle(document.getElementById('winctl')).getPropertyValue('-webkit-app-region') || getComputedStyle(document.getElementById('winctl')).getPropertyValue('app-region'),
+    seen: ['wMin', 'wMax', 'wClose'].every(id => { const x = document.getElementById(id).getBoundingClientRect(); return document.elementFromPoint(x.left + x.width / 2, x.top + x.height / 2).closest('button')?.id === id; }) }); })()`;
+const meet = (a, c) => a[0] < c[2] && c[0] < a[2] && a[1] < c[3] && c[1] < a[3];
+async function buttons() {
+  const media = async () => connect(await b.find('newtab/media.html', 40));
+  await b.go(PAGE); await sleep(1500); await b.go('3zt://downloads'); const dp = await connect(await b.find('downloads.html')); await sleep(800); await dp.ev('tzt.mediaWindow(), 1'); dp.close();
+  const priv = await poll(async () => { await bar(`ui.send('tab', 'incognito'), 1`); await sleep(2500); return (await b.targets()).filter(t => t.url.includes('ui/toolbar.html')).length > 1; }, 9000, 100);
+  ok('a normal, a private and the downloader window are open', priv && !!(await b.find('newtab/media.html', 20)));
+  const windows = [...(await b.targets()).filter(t => t.type === 'page' && t.url.includes('ui/toolbar.html')).map((t, i) => [i ? 'second' : 'first', t]), ['downloader', await b.find('newtab/media.html')]];
+  for (const lang of LANGS) for (const side of ['auto', 'left', 'right']) for (const y of [0, -4, 17, 54]) {
+    await set('lang', lang); await set('winSide', side); await set('winY', y); await sleep(450);
+    const want = side === 'auto' ? (lang === 'en' ? 'right' : 'left') : side;
+    for (const [name, t] of windows) { const c = await connect(t);
+      for (const wh of y ? SIZES.slice(0, 1) : SIZES) for (const s of y ? [1] : SCALES) {
+        await size(c, wh, s); await sleep(y || s > 1 ? 40 : 330);
+        const r = JSON.parse(await c.ev(RECTS)), at = `${name} ${lang} ${side} ${y} ${wh[0]}×${s}: ${JSON.stringify(r)}`;
+        const outer = want === 'left' ? r.close[0] < r.max[0] && r.max[0] < r.min[0] && r.all[0] >= 0 && r.close[0] < 24 : r.close[2] > r.max[2] && r.max[2] > r.min[2] && r.all[2] <= r.w && r.w - r.close[2] < 24;
+        check('the buttons are on the side of the language, or on the one chosen, with the close button outside', outer, at);
+        check('they stay inside the bar, over nothing else in it', r.all[1] >= 0 && r.all[3] <= r.strip && r.seen && !r.row.some(x => meet(x, r.all)), at);
+        check('the bar still moves the window, except under the buttons', r.drag === 'drag' && r.hole === 'no-drag', at);
+      }
+      await c.send('Emulation.clearDeviceMetricsOverride'); c.close(); }
+  }
+  tell(); await set('winY', 0); await set('winSide', 'auto'); await set('lang', 'ar');
+  // the setting's own page: a slider, and what it does to the bar while it is held
+  await b.go('3zt://settings'); const sp = await connect(await b.find('settings.html')); await poll(() => sp.ev(`!!document.querySelector('[data-range=winY]')`));
+  const top = () => bar(`document.getElementById('winctl').getBoundingClientRect().top`), before = await top();
+  await sp.ev(`(e => { e.focus(); for (const v of [5, 12, 20]) { e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); } })(document.querySelector('[data-range=winY]')), 1`); await sleep(900);
+  ok('the slider in the settings moves the buttons at once', Math.abs(await top() - before - 20) < 1, `${before} → ${await top()}`);
+  await sp.ev(`document.querySelector('[data-set=winSide][data-v=right]').click(), 1`); await sleep(600);
+  ok('the side in the settings moves them at once', await bar(`document.getElementById('winctl').dataset.side`) === 'right');
+  await sp.ev(`document.querySelector('[data-set=winY]').click(), document.querySelector('[data-set=winSide][data-v=auto]').click(), 1`); await sleep(700); await shot(sp, 'looks-settings'); sp.close();
+  ok('and back to where they were', await top() === before && await bar(`document.getElementById('winctl').dataset.side`) === 'left');
+  // what they do, in the browser's window and the downloader's (this needs a real desktop: Windows)
+  const real = async code => { const c = await media(); try { return await c.ev(code, true); } finally { c.close(); } };
+  if (WIN) for (const [name, ev] of [['the browser', bar], ['the downloader', real]]) {
+    const title = () => ev(`document.getElementById('wMax').title`), w = () => ev('outerWidth'), a = [await title(), await w()];
+    await ev(`document.getElementById('wMax').click(), 1`); await sleep(1500); const m = [await title(), await w()];
+    await ev(`document.getElementById('wMax').click(), 1`); await sleep(1500); const r = [await title(), await w()];
+    ok(`${name}: maximize and restore`, a[0] === 'تكبير' && m[0] === 'استعادة' && m[1] > a[1] && r[0] === 'تكبير' && r[1] === a[1], JSON.stringify([a, m, r]));
+    await ev(`document.getElementById('wMin').click(), 1`); await sleep(1500);
+    ok(`${name}: minimize`, await ev('outerWidth') < 300 || await ev(`document.visibilityState`) === 'hidden', String(await ev('outerWidth + " " + document.visibilityState')));
+    b.open(''); await sleep(2500);
+  }
+  await real(`document.getElementById('wClose').click(), 1`);
+  ok('the downloader: close', await poll(async () => !(await b.targets()).some(t => t.url.includes('newtab/media.html')), 10000));
+  const two = windows[1][1].id; await (async () => { const c = await connect((await b.targets()).find(t => t.id === two)); await c.ev(`document.getElementById('wClose').click(), 1`); c.close(); })();
+  ok('a browser window: close', await poll(async () => !(await b.targets()).some(t => t.id === two), 10000));
+}
+
+/* ---------- the clock and the date ---------- */
+async function clock() {
+  await b.go('', true); const c = await connect(await b.find('newtab.html')); await sleep(1500);
+  const fonts = JSON.parse(await c.ev(`JSON.stringify(Object.keys(FONTS).filter(k => k !== 'sys'))`));
+  // an uploaded font with measurements that make no sense: Tajawal's letters, raised, in a very tall line
+  await c.ev(`(async () => { const f = ${JSON.stringify(process.env.LOOKS_FONT ? fs.readFileSync(process.env.LOOKS_FONT).toString('base64') : '')}; if (f) await put('font', new Blob([Uint8Array.from(atob(f), x => x.charCodeAt(0))])); })()`);
+  /* the ink of one element, alone on a black page: [left, top, right, bottom] in the page's pixels */
+  const ink = async (id, scale) => {
+    await c.ev(`(s => { s.id = 'alone'; s.textContent = '*{transition:none!important}body{background:#000!important}body *{visibility:hidden!important}#${id}{visibility:visible!important;color:#fff!important;opacity:1!important;filter:none!important;text-shadow:none!important}'; document.head.append(s); })(document.createElement('style')), new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+    const r = await c.send('Page.captureScreenshot', { format: 'png' }), p = pixels(Buffer.from(r.result.data, 'base64')); await c.ev(`document.getElementById('alone').remove(), 1`);
+    let [l, t, x, y] = [1e9, 1e9, -1, -1];
+    for (let j = 0; j < p.height; j++) for (let i = 0; i < p.width; i++) if (p.at(i, j)[0] > 100) { if (i < l) l = i; if (i > x) x = i; if (j < t) t = j; if (j > y) y = j; }
+    return [l, t, x + 1, y + 1].map(v => v / scale);
+  };
+  let k = 0;
+  const look = async (o, wh, s, name) => {
+    await size(c, wh, s);
+    await c.ev(`Object.assign(S, ${JSON.stringify({ theme: 'black', src: 'off', ...o })}), apply(), 1`);
+    // the fonts it asks for are here and used (a style sheet of Google Fonts first, then the font itself)
+    await c.ev(`(async () => { await Promise.all([...document.querySelectorAll('link[href^=https]')].filter(l => !l.sheet).map(l => new Promise(r => { l.onload = l.onerror = r; setTimeout(r, 15000); })));
+      await Promise.all(['clock', 'date'].map(id => { const e = $(id), x = getComputedStyle(e); return document.fonts.load(x.fontWeight + ' ' + x.fontSize + ' ' + x.fontFamily, e.textContent); })); await document.fonts.ready; await new Promise(r => setTimeout(r, 80)); })()`);
+    const now = o.at ? await c.ev(`(d => { tick = () => { $('clock').textContent = d[0]; $('date').textContent = d[1]; place(); }; tick(); })(${JSON.stringify(o.at)}), 1`) : 0;
+    const a = await ink('clock', s), d = await ink('date', s), [w, h] = wh, x = o.shiftX || 0, em = +(await c.ev(`parseFloat(getComputedStyle($('clock')).fontSize)`)), q = JSON.parse(await c.ev(`(r => JSON.stringify([r.top, r.bottom]))($('q').getBoundingClientRect())`));
+    const at = `${name} ${wh}×${s} ${o.lang} ${o.clock}/${o.dateSize}: clock ${a.map(v => v.toFixed(1))} date ${d.map(v => v.toFixed(1))} box ${q}`;
+    check('the ink of the clock is in the middle', Math.abs((a[0] + a[2]) / 2 - w / 2 - x) <= 1.5, at);
+    check('the ink of the date is in the middle', Math.abs((d[0] + d[2]) / 2 - w / 2 - x) <= 1.5, at);
+    check('the space between them is its part of the clock\'s size', Math.abs(d[1] - a[3] - em * .25) <= 2 && d[1] > a[3], `${at} (${(d[1] - a[3]).toFixed(1)} for ${(em * .25).toFixed(1)})`);
+    check('so is the one above the search box', Math.abs(q[0] - d[3] - em * .19) <= 2, `${at} (${(q[0] - d[3]).toFixed(1)} for ${(em * .19).toFixed(1)})`);
+    check('nothing is cut off by the window', a[0] > 1 && d[0] > 1 && a[2] < w - 1 && d[2] < w - 1 && a[1] > 0 && q[1] < h, at);
+    check('the three together are in the middle, up and down', Math.abs((a[1] + q[1]) / 2 - h / 2 - (o.shiftY || 0)) <= 1.5, at);
+    return { a, d, q };
+  };
+  for (const f of fonts) {
+    if (f === 'mine' && !process.env.LOOKS_FONT) continue;
+    for (const [i, [cs, ds]] of [[180, 24], [60, 14], [320, 60]].entries()) for (const lang of LANGS) {
+      const n = k++; await look({ clockFont: f, dateFont: f, clock: cs, dateSize: ds, lang, h24: n % 4 > 1, shiftX: 0, shiftY: 0 }, SIZES[(i + n) % 3], SCALES[n % 3], f);
+    }
+  }
+  tell();
+  const one = { clockFont: 'def', dateFont: 'thmanyah', clock: 180, dateSize: 24, lang: 'ar', shiftX: 0, shiftY: 0 }, z = await look(one, SIZES[1], 1, 'offsets'), m = await look({ ...one, shiftX: 37, shiftY: -41 }, SIZES[1], 1, 'offsets');
+  ok('the two offsets move all three by exactly that much', [[0, 37], [1, -41], [2, 37], [3, -41]].every(([i, by]) => Math.abs(m.a[i] - z.a[i] - by) < 1.1 && Math.abs(m.d[i] - z.d[i] - by) < 1.1) && m.q[0] - z.q[0] === -41, JSON.stringify([z, m]));
+  await look(one, SIZES[1], 1, 'default'); await shot(c, 'looks-clock'); tell();
+  await c.ev(`S.shiftY = 25, save(), $('gear').click(), 1`); ok('the vertical offset has its slider', await c.ev(`$('shiftY').type === 'range' && !$('panel').hidden`)); await shot(c, 'looks-panel');
+  await c.ev(`localStorage.removeItem('ntp'), 1`); c.close();
+}
+
+/* ---------- the AI button's list ---------- */
+async function ai() {
+  const page = async () => { await b.go('', true); const c = await connect(await b.find('newtab.html')); await c.send('Page.bringToFront'); await poll(() => c.ev(`typeof showAiMenu === 'function'`)); await sleep(700);
+    // where it goes is only written down; the page stays
+    await c.send('Page.enable'); await c.send('Fetch.enable', { patterns: [{ urlPattern: 'https://*', resourceType: 'Document', requestStage: 'Request' }] }); c.went = [];
+    c.on(m => { if (m.method === 'Fetch.requestPaused') { c.went.push(m.params.request.url); c.send('Fetch.failRequest', { requestId: m.params.requestId, errorReason: 'Aborted' }); } }); return c; };
+  const KEYS = { ArrowDown: 40, ArrowUp: 38, Enter: 13, Escape: 27 }, press = async (c, key) => { for (const type of ['keyDown', 'keyUp']) await c.send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: KEYS[key], ...(key === 'Enter' && type === 'keyDown' ? { text: '\r' } : {}) }); await sleep(120); };
+  const click = async (c, sel) => { const [x, y] = JSON.parse(await c.ev(`(r => JSON.stringify([r.x + r.width / 2, r.y + r.height / 2]))(document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect())`)); for (const type of ['mousePressed', 'mouseReleased']) await c.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }); await sleep(150); };
+  let c = await page(); const st = () => c.ev(`JSON.stringify([!$('aiMenu').hidden, S.aiDest, $('ai').textContent, document.activeElement.id || document.activeElement.textContent.trim().slice(0, 20)])`).then(JSON.parse);
+  ok('the button says where it goes; the old option is gone from the panel', (await st())[2] === '✦ Gemini' && !(await c.ev(`!!document.getElementById('aiDest')`)));
+  await click(c, '#aiMore'); let s = await st(); ok('the arrow opens the list on the one in use', s[0] && /Gemini/.test(s[3]) && await c.ev(`[...$('aiMenu').children].map(b => b.lastChild.textContent).join()`) === 'ChatGPT,Gemini,Google AI', String(s));
+  await shot(c, 'looks-ai-ar');
+  await press(c, 'ArrowUp'); await press(c, 'Enter'); s = await st(); ok('the arrow keys and Enter choose', !s[0] && s[1] === 'chatgpt' && s[2] === '✦ ChatGPT', String(s));
+  await press(c, 'ArrowDown'); ok('the arrow keys open it', (await st())[0]); await press(c, 'Escape'); s = await st(); ok('Escape closes it', !s[0] && s[3] === 'aiMore', String(s));
+  await click(c, '#aiMore'); await c.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 30, y: 300, button: 'left', clickCount: 1 }); await c.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 30, y: 300, button: 'left', clickCount: 1 }); await sleep(150);
+  ok('a click elsewhere closes it', !(await st())[0]);
+  for (const lang of LANGS) { await c.ev(`$('lang').value = '${lang}', $('lang').onchange({ target: $('lang') }), 1`); await sleep(500); await click(c, '#aiMore');
+    const r = JSON.parse(await c.ev(`(f => JSON.stringify([f('aiMenu'), f('search'), f('aiBox'), f('q'), $('q').placeholder]))(id => { const r = $(id).getBoundingClientRect(); return [r.left, r.right, r.top, r.bottom]; })`)), side = lang === 'ar' ? 0 : 1;
+    ok(`${lang}: the button and its list are at the end of the box`, Math.abs(r[0][side] - r[1][side]) < 2 && Math.abs(r[2][side] - r[1][side]) < 12 && r[0][2] >= r[1][3], JSON.stringify(r));
+    if (lang === 'en') await shot(c, 'looks-ai-en'); await press(c, 'Escape'); }
+  const text = 'كم عمر الشمس? a&b', q = encodeURIComponent(text), WANT = { chatgpt: ['https://chatgpt.com/', 'https://chatgpt.com/?q=' + q], gemini: ['https://gemini.google.com/app', 'https://gemini.google.com/app'], google: ['https://www.google.com/ai', 'https://www.google.com/search?udm=50&q=' + q] };
+  for (const [dest, [empty, full]] of Object.entries(WANT)) {
+    await c.ev(`S.aiDest = '${dest}', save(), apply(), 1`); c.went.length = 0;
+    await c.ev(`$('q').value = '', 1`); await click(c, '#ai'); await sleep(400); await c.ev(`$('q').value = ${JSON.stringify(text)}, 1`); await click(c, '#ai'); await sleep(500);
+    await c.ev(`setAI(true), 1`); await sleep(200); await press(c, 'Escape'); await press(c, 'Enter'); await sleep(500); await c.ev(`setAI(false), 1`);
+    ok(`${dest}: the addresses without and with text, by the button and by Enter`, JSON.stringify(c.went) === JSON.stringify([empty, full, full]), JSON.stringify(c.went));
+    if (dest === 'gemini') { const note = await bar(`$('toast').hidden ? '' : $('toast').textContent`), type = 'keyDown'; await c.ev(`$('q').value = '', $('q').focus(), 1`); await c.send('Input.dispatchKeyEvent', { type, key: 'v', code: 'KeyV', modifiers: 2, windowsVirtualKeyCode: 86, commands: ['paste'] }); await sleep(300);
+      ok('Gemini takes no text in its address: it is copied, and a note says so', /Ctrl\+V/.test(note) && await c.ev(`$('q').value`) === text, `${note} / ${await c.ev(`$('q').value`)}`); }
+  }
+  await c.ev(`S.aiDest = 'google', save(), 1`); c.close(); await b.stop(); b = start(); await b.firstPage(); await sleep(4000);
+  c = await page(); ok('the choice is still there after a restart', (await st())[2] === '✦ Google AI', String(await st())); c.close();
+}
+
+for (const [name, run] of Object.entries({ buttons, clock, ai })) if (ONLY.includes(name)) await run();
+await b.stop(); srv.close();
+process.exit(report('looks'));
