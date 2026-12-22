@@ -47,9 +47,11 @@ for (const url of mine) { try { await look(url); } catch (e) { rows.at(-1).error
 tb.close(); await b.quit();
 for (const r of rows) r.state = known()[r.host] || '';
 fs.writeFileSync(path.join(OUT, `dark-sites-${part}.json`), JSON.stringify(rows, null, 1));
-const seen = rows.filter(r => r.page !== undefined), wrong = seen.filter(r => r.page <= 0.4 && r.bar > 0.6), bright = seen.filter(r => r.page > 0.6), none = seen.filter(r => r.bar === null && !r.robots);
+const seen = rows.filter(r => r.page !== undefined), wrong = seen.filter(r => r.page <= 0.4 && r.bar > 0.6), bright = seen.filter(r => r.page > 0.6), 
+  // (a light top gets no colour on purpose, see striptint.js; a page with no text did not really open)
+  read = seen.filter(r => !r.robots && r.text && r.edge <= 0.6), none = read.filter(r => r.bar === null);
 console.log(`${mine.length} websites, ${seen.length} seen: ${seen.filter(r => r.state === 'native').length} dark by themselves, ${seen.filter(r => r.state === 'forced').length} darkened\nstill light: ${bright.map(r => `${r.host} ${r.state} ${r.page}${r.robots ? ' (check for robots)' : ''}`).join(', ') || 'none'}`);
 ok('most websites could be opened', seen.length > mine.length * 0.7, `${seen.length} of ${mine.length}`);
 ok('no light bar over a dark page', !wrong.length, wrong.map(r => `${r.host} page ${r.page}, bar ${r.bar}`).join('; '));
-ok('the bar took a colour from nearly every page', none.length <= seen.length * 0.1, `${none.length} without: ${none.map(r => r.host).join(', ')}`);
+ok('the bar took a colour from nearly every page', none.length <= read.length * 0.1, `${none.length} of ${read.length} without: ${none.map(r => r.host).join(', ')}`);
 process.exit(report('dark websites'));
