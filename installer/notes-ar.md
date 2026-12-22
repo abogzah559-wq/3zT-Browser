@@ -1,6 +1,10 @@
 <!-- Arabic release notes, shown inside the browser ("Updated" note → Details) for the Arabic interface.
      Not part of the public changelog; the release workflow embeds the matching section as a hidden comment. -->
 
+## 0.23.0
+
+- شلنا الإضاءة المحيطة من يوتيوب (التوهج اللي حول الفيديو)، فصارت صفحات يوتيوب أخف.
+
 ## 0.22.1
 
 - تحسينات داخلية في الكود، وما فيه أي تغيير تشوفه في المتصفح.

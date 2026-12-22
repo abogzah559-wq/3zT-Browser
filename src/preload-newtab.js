@@ -1037,50 +1037,6 @@ if (SUB) {
       document.addEventListener('loadeddata', e => { if (e.target && e.target.classList && e.target.classList.contains('html5-main-video')) apply(); }, true);
       document.addEventListener('playing', e => { if (e.target && e.target.classList && e.target.classList.contains('html5-main-video')) apply(); }, true);
     })();`);
-
-    /* --- Ambient light for YouTube: the original scripts, in their own isolated world (like an extension's),
-           so YouTube's script rules (CSP / Trusted Types) don't apply to them --- */
-    if (yt.ambient && !/^\/(live_chat|embed)/.test(location.pathname)) {
-      const WORLD = 1010, EV = 'tzt-amb-' + Math.random().toString(36).slice(2) + Date.now().toString(36);
-      try { webFrame.setIsolatedWorldInfo(WORLD, { name: '3zT Ambient light', securityOrigin: 'tzt-res://ambient', csp: "script-src 'self' 'unsafe-eval' tzt-res:; object-src 'none'" }); } catch (e) {}
-      const inWorld = code => webFrame.executeJavaScriptInIsolatedWorld(WORLD, [{ code }]).catch(err => console.warn('[3zT] ambient light', err));
-      const wrap = c => '(function (chrome) {\n' + c + '\n})(globalThis.__tztChrome);';
-      // requests from that world (settings storage, loading the main script) come here as events with a secret name
-      document.addEventListener(EV + '-q', async e => {
-        let m; try { m = JSON.parse(e.detail); } catch (x) { return; }
-        let r = null;
-        try {
-          if (m.op === 'get') r = await ipcRenderer.invoke('amb:get', m.keys === undefined ? null : m.keys);
-          else if (m.op === 'set') { r = await ipcRenderer.invoke('amb:get', Object.keys(m.obj || {})); await ipcRenderer.invoke('amb:set', m.obj); }
-          else if (m.op === 'remove') await ipcRenderer.invoke('amb:remove', m.keys);
-          else if (m.op === 'main') { const c = await ipcRenderer.invoke('site:ambientMain'); if (c) await inWorld(wrap(c)); }
-        } catch (x) {}
-        document.dispatchEvent(new CustomEvent(EV + '-a', { detail: JSON.stringify({ id: m.id, r }) }));
-      });
-      const prelude = `(() => {
-        const EV = ${JSON.stringify(EV)}; let seq = 0; const pend = new Map(), listeners = new Set();
-        document.addEventListener(EV + '-a', e => { let m; try { m = JSON.parse(e.detail); } catch (x) { return; } const p = pend.get(m.id); if (p) { pend.delete(m.id); p(m.r); } });
-        const call = (op, a) => new Promise(res => { const id = ++seq; pend.set(id, res); document.dispatchEvent(new CustomEvent(EV + '-q', { detail: JSON.stringify(Object.assign({ op, id }, a)) })); });
-        const fire = ch => { for (const f of listeners) { try { f(ch, 'local'); } catch (e) {} } };
-        const ev = { addListener: f => listeners.add(f), removeListener: f => listeners.delete(f), hasListener: f => listeners.has(f) };
-        const done = (p, cb) => { if (typeof cb === 'function') p.then(v => cb(v)); return p; };
-        const local = {
-          get: (keys, cb) => done(call('get', { keys: keys === undefined ? null : keys }).then(r => r || {}), cb),
-          set: (obj, cb) => done(call('set', { obj }).then(old => { const c = {}; for (const k of Object.keys(obj || {})) c[k] = { newValue: obj[k], oldValue: old && old[k] }; fire(c); }), cb),
-          remove: (keys, cb) => { const ks = [].concat(keys || []); return done(call('remove', { keys: ks }).then(() => { const c = {}; for (const k of ks) c[k] = { newValue: undefined }; fire(c); }), cb); },
-          onChanged: ev
-        };
-        globalThis.__tztChrome = {
-          runtime: { id: '3zt-ambient-light', lastError: undefined, getURL: p => 'tzt-res://ambient/' + String(p || '').replace(/^\\//, ''),
-            getManifest: () => ({ name: 'Ambient light for YouTube™', version: '2.38.17', manifest_version: 3 }),
-            sendMessage: () => Promise.resolve(), onMessage: { addListener() {}, removeListener() {} } },
-          storage: { local, onChanged: ev }
-        };
-        globalThis.__tztAmbientMain = () => call('main');
-      })();`;
-      let c = ''; try { c = ipcRenderer.sendSync('site:code', 'ambientContent'); } catch (e) {}
-      if (c) inWorld(prelude + '\n' + wrap(c));
-    }
   }
 
   /* --- very fast mode: start loading a link the moment the mouse rests on it --- */

@@ -41,8 +41,8 @@ process and background page.
 
 3zT implements those features inside the browser instead:
 
-- **No extension processes for common tasks.** Ad blocking, SponsorBlock, YouTube cleanup, ambient
-  light, Twitch ad blocking, cookie-popup handling and the downloaders are part of the browser.
+- **No extension processes for common tasks.** Ad blocking, SponsorBlock, YouTube cleanup, Twitch ad
+  blocking, cookie-popup handling and the downloaders are part of the browser.
 - **No background services.** No account, sync, telemetry, component updater or Chromium background
   networking (`--disable-background-networking`); no media-router or optimization-hints services.
 - **Load on demand.** Features such as the reader view and the video downloader load their code only
@@ -183,7 +183,6 @@ delete it.
 
 - **SponsorBlock**: skips sponsor segments, self-promotion and similar categories.
 - **Clean YouTube**: hide Shorts, comments, recommendations, notifications, likes, views and more.
-- **Ambient light**: the glow around the video that follows the picture.
 - **Highest quality automatically**: every video starts at the best available quality instead of
   *Auto*; a quality selected manually is kept for that video.
 - **"Video unavailable … Error code: 151"** (YouTube's Restricted Mode, served now and then on a network and an
@@ -306,7 +305,7 @@ src/
                        features (YouTube, TikTok/Instagram quality, passkey policy, reader detection,
                        cookie-popup handling)
   preload-ui.js        allow-listed bridge for the toolbar
-  features.js          SponsorBlock, Return YouTube Dislike, Clean YouTube, Ambient light, Twitch
+  features.js          SponsorBlock, Return YouTube Dislike, Clean YouTube, Twitch
   adblock.js           EasyList / EasyPrivacy host matcher with resource types
   cleanlinks.js        link cleaning with ClearURLs' rules
   sociallayout.js      names of TikTok's page parts for the TikTok / Instagram layout (inject/social-view.*),
@@ -325,7 +324,7 @@ src/
   ui/                  toolbar and tab strip
   newtab/              internal pages (new tab, settings, history, downloads, passwords, task manager,
                        downloader window, reader view)
-  inject/              third-party scripts injected into YouTube / Twitch
+  inject/              scripts injected into Twitch (third-party) and TikTok / Instagram
   vendor/              Readability, tldts, Chrome Web Store support; Autoconsent (added at build time)
 scripts/               build_win.py, fetch_tools.mjs, fetch_autoconsent.mjs, sign-update.mjs
 tests/                 e2e.mjs, songid.mjs, social.mjs, update-test.mjs, media-real.mjs, bench.mjs, speed.mjs, resources.mjs,
@@ -604,7 +603,6 @@ full texts are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 | Component | Author | License | Use |
 |---|---|---|---|
 | [Electron](https://github.com/electron/electron), [Chromium](https://www.chromium.org) | Electron / Chromium authors | MIT / BSD-style | Runtime |
-| [Ambient light for YouTube](https://github.com/WesselKroos/youtube-ambilight) 2.38.17 | Wessel Kroos | MIT | Bundled (`src/inject/ambient/`) |
 | [TwitchAdSolutions](https://github.com/pixeltris/TwitchAdSolutions) `vaft` | pixeltris | MIT | Bundled |
 | [Mozilla Readability](https://github.com/mozilla/readability) 0.6.0 | Mozilla | Apache-2.0 | Bundled, reader view |
 | [Autoconsent](https://github.com/duckduckgo/autoconsent) 18.2.0 | DuckDuckGo | MPL-2.0 | Fetched at build time, cookie popups |

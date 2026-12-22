@@ -3,7 +3,6 @@
  * Built-in site features (no extension process, no background page):
  *  - SponsorBlock: skip sponsor segments in YouTube videos (segments from the public SponsorBlock API)
  *  - Clean YouTube: hide parts of YouTube (shorts, comments...) with CSS switches
- *  - Ambient light for YouTube: the original scripts, run directly in YouTube pages
  *  - Twitch ads: the open-source "vaft" script (TwitchAdSolutions, MIT)
  *  - TikTok / Instagram layout: buttons and caption in a fixed corner, hidden until asked for (inject/social-view.*)
  */
@@ -13,30 +12,14 @@ const crypto = require('crypto');
 const { net } = require('electron');
 
 const INJECT = path.join(__dirname, 'inject');
-const AMBIENT = path.join(INJECT, 'ambient');
 
 /* ---------- scripts injected into pages (read once, kept in memory) ---------- */
-const CODE = { twitch: 'twitch-vaft.js', ambientContent: 'ambient/scripts/content.js', ambientMain: 'ambient/scripts/content-main.js', socialView: 'social-view.js', socialCss: 'social-view.css' };
+const CODE = { twitch: 'twitch-vaft.js', socialView: 'social-view.js', socialCss: 'social-view.css' };
 const codeCache = new Map();
 function code(name) {
   if (!CODE[name]) return '';
   if (!codeCache.has(name)) { try { codeCache.set(name, fs.readFileSync(path.join(INJECT, CODE[name]), 'utf8')); } catch (e) { return ''; } }
   return codeCache.get(name);
-}
-
-/* ---------- tzt-res://ambient/... : files a YouTube page loads for ambient light ---------- */
-const MIME = { '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml' };
-function serve(req) {
-  try {
-    const u = new URL(req.url);
-    if (u.host !== 'ambient') return new Response('', { status: 404 });
-    const p = path.normalize(path.join(AMBIENT, decodeURIComponent(u.pathname)));
-    if (!p.startsWith(AMBIENT + path.sep)) return new Response('', { status: 404 });
-    return new Response(fs.readFileSync(p), { headers: {
-      'content-type': MIME[path.extname(p).toLowerCase()] || 'application/octet-stream',
-      'access-control-allow-origin': '*', 'cache-control': 'max-age=31536000'
-    } });
-  } catch (e) { return new Response('', { status: 404 }); }
 }
 
 /* ---------- SponsorBlock ---------- */
@@ -110,4 +93,4 @@ function cleanFromExtension(store) {
   return out;
 }
 
-module.exports = { code, serve, sbSegments, rydVotes, SB_CATS, YT_CLEAN, YT_CLEAN_CSS, cleanFromExtension, AMBIENT };
+module.exports = { code, sbSegments, rydVotes, SB_CATS, YT_CLEAN, YT_CLEAN_CSS, cleanFromExtension };

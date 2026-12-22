@@ -33,7 +33,7 @@ jobs:
           if git cat-file -e '${{ github.event.before }}^{commit}' 2>/dev/null; then git diff --name-only '${{ github.event.before }}' HEAD; fi | node tests/lib/parts.mjs | tee -a "$GITHUB_OUTPUT"
       - name: Syntax
         run: |
-          git ls-files 'src/*.js' 'tests/*.mjs' 'scripts/*.mjs' | grep -v '^src/inject/ambient/' | while read -r f; do node --check "$f" || exit 1; done
+          git ls-files 'src/*.js' 'tests/*.mjs' 'scripts/*.mjs' | while read -r f; do node --check "$f" || exit 1; done
           python3 -m py_compile scripts/*.py
           git ls-files '*.json' | while read -r f; do node -e "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'))" "$f" || exit 1; done
       - run: node tests/ytrules.mjs

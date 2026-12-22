@@ -3,7 +3,7 @@
   "productName": "3zT",
   "exeGen": 4,
   "version": "0.22.1",
-  "description": "3zT Browser - a light Chromium browser with a built-in ad blocker, download manager, SponsorBlock, Clean YouTube, Ambient light and Twitch ad blocking",
+  "description": "3zT Browser - a light Chromium browser with a built-in ad blocker, download manager, SponsorBlock, Clean YouTube and Twitch ad blocking",
   "main": "src/main.js",
   "author": "3zo",
   "license": "MIT",

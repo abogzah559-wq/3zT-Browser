@@ -2,6 +2,12 @@
 
 All notable changes to 3zT, newest first. Release notes are generated from this file.
 
+## 0.23.0
+
+### Removed
+- Ambient light, the glow around YouTube videos. It was half of 3zT's source and added 777 KB of script to every
+  YouTube page.
+
 ## 0.22.1
 
 ### Changed

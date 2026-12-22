@@ -98,10 +98,8 @@ function startShown() {
 process.on('uncaughtException', err => logError('uncaught', err));
 process.on('unhandledRejection', err => logError('unhandled', err));
 
-// files that built-in YouTube features load into the page (must be allowed past the site's CSP, like an extension's files)
-protocol.registerSchemesAsPrivileged([{ scheme: 'tzt-res', privileges: { standard: true, secure: true, bypassCSP: true, supportFetchAPI: true, corsEnabled: true } },
-  // the downloader's preview of sites that only send their video with their own headers (TikTok): see previewLink
-  { scheme: 'ztpv', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } }]);
+// the downloader's preview of sites that only send their video with their own headers (TikTok): see previewLink
+protocol.registerSchemesAsPrivileged([{ scheme: 'ztpv', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } }]);
 
 /* ---------- paths ---------- */
 const SRC = __dirname;
@@ -508,7 +506,7 @@ function newWindow(opts = {}) {
 }
 
 /* ---------- links that belong to another program ---------- */
-const WEB_SCHEMES = new Set(['http', 'https', 'file', 'about', 'data', 'blob', 'chrome-extension', 'devtools', 'chrome', 'tzt-res', 'ws', 'wss', 'filesystem']);
+const WEB_SCHEMES = new Set(['http', 'https', 'file', 'about', 'data', 'blob', 'chrome-extension', 'devtools', 'chrome', 'ws', 'wss', 'filesystem']);
 function isExternalUrl(u) {
   const m = /^([a-z][a-z0-9+.-]*):/i.exec(u || ''); if (!m) return false;
   const s = m[1].toLowerCase();
@@ -1499,7 +1497,6 @@ const setUpSessions = new WeakSet();
 function setupSession(ses) {
   if (setUpSessions.has(ses)) return;   // a private window's tabs share one session: set it up once
   setUpSessions.add(ses);
-  try { ses.protocol.handle('tzt-res', FEAT.serve); } catch (e) {}
   // registered with the session (a page only sees the schemes handled before it was made): see previewLink
   try { ses.protocol.handle('ztpv', req => previewServe(ses, req)); } catch (e) {}
   try { ses.setSpellCheckerEnabled(false); } catch (e) {}   // no dictionary download, less memory
@@ -2337,7 +2334,6 @@ const YTR = {
 /* ---------- built-in site features (were extensions) ---------- */
 const senderHost = e => { try { return new URL(e.senderFrame.url).hostname; } catch (x) { return ''; } };
 const isYT = h => /(^|\.)youtube\.com$/i.test(h), isYTAny = h => /(^|\.)youtube(-nocookie)?\.com$/i.test(h), isTwitch = h => /(^|\.)twitch\.tv$/i.test(h);
-let ambientStore = null;
 // TikTok or Instagram (and, in the tests only, a local stand-in for TikTok)
 const socialSite = host => (/(^|\.)tiktok\.com$/i.test(host || '') || (process.env.TZT_E2E && host === 'tt.localhost') ? 'tiktok'
   : /(^|\.)instagram\.com$/i.test(host || '') ? 'instagram' : null);
@@ -2346,7 +2342,7 @@ function siteCfg(host) {
   return {
     fast: FAST, lang: d.lang,
     pk: pkMode(),
-    yt: isYT(host) ? { clean: ytCleanAttrs(), cleanCss: FEAT.YT_CLEAN_CSS, sponsor: d.sponsorBlock !== false ? (d.sbCats || []) : [], ambient: d.ambient !== false,
+    yt: isYT(host) ? { clean: ytCleanAttrs(), cleanCss: FEAT.YT_CLEAN_CSS, sponsor: d.sponsorBlock !== false ? (d.sbCats || []) : [],
       maxQuality: d.ytMaxQuality !== false, dislikes: d.ytDislikes !== false } : null,
     twitch: isTwitch(host) && adsOn && d.twitchAds !== false && !d.adAllow.includes('twitch.tv'),
     cookies: d.cookiePopups !== false && !!host && !d.adAllow.includes(AdBlocker.site(host)) && AC.ready(),
@@ -2426,11 +2422,10 @@ function setupSiteIpc() {
   });
   ipcMain.on('site:code', (e, name) => {
     const h = senderHost(e);
-    const ok = (name === 'twitch' && isTwitch(h)) || (name === 'ambientContent' && isYT(h)) || ((name === 'socialView' || name === 'socialCss') && !!socialSite(h));
+    const ok = (name === 'twitch' && isTwitch(h)) || ((name === 'socialView' || name === 'socialCss') && !!socialSite(h));
     // the layout script gets the current names of TikTok's parts (kept up to date from GitHub, src/sociallayout.js)
     e.returnValue = !ok ? '' : name === 'socialView' ? FEAT.code(name).trim().replace(/;?$/, '') + '(' + JSON.stringify(socialLayout ? socialLayout.rules : require('./sociallayout').merge(null)) + ');' : FEAT.code(name);
   });
-  ipcMain.handle('site:ambientMain', e => (isYT(senderHost(e)) ? FEAT.code('ambientMain') : ''));
   ipcMain.handle('ac:get', e => {
     const d = settings.data, url = (() => { try { return e.senderFrame.url; } catch (x) { return ''; } })(), host = senderHost(e);
     if (!tabOfWc(e.sender) || e.senderFrame !== e.sender.mainFrame || !/^https?:/i.test(url) || d.cookiePopups === false || d.adAllow.includes(AdBlocker.site(host))) return null;
@@ -2439,19 +2434,6 @@ function setupSiteIpc() {
   ipcMain.on('ac:done', (e, cmp) => { if (process.env.TZT_TEST) console.log('[3zT] cookie popup answered:', String(cmp).slice(0, 60)); });
   ipcMain.handle('ryd:get', (e, id) => (isYT(senderHost(e)) && settings.data.ytDislikes !== false ? FEAT.rydVotes(id) : null));
   ipcMain.handle('sb:get', (e, id) => (isYT(senderHost(e)) && settings.data.sponsorBlock !== false ? FEAT.sbSegments(id, settings.data.sbCats) : []));
-  // chrome.storage.local for ambient light
-  const amb = () => ambientStore || (ambientStore = makeStore('ambient-light.json', {}));
-  ipcMain.handle('amb:get', (e, keys) => {
-    if (!isYT(senderHost(e))) return {};
-    const all = amb().data, out = {};
-    if (keys == null) return Object.assign({}, all);
-    if (typeof keys === 'string') keys = [keys];
-    if (Array.isArray(keys)) { for (const k of keys) if (k in all) out[k] = all[k]; return out; }
-    if (typeof keys === 'object') { for (const k of Object.keys(keys)) out[k] = k in all ? all[k] : keys[k]; return out; }
-    return out;
-  });
-  ipcMain.handle('amb:set', (e, obj) => { if (!isYT(senderHost(e)) || !obj || typeof obj !== 'object') return false; Object.assign(amb().data, obj); amb().save(); return true; });
-  ipcMain.handle('amb:remove', (e, keys) => { if (!isYT(senderHost(e))) return false; for (const k of [].concat(keys || [])) delete amb().data[k]; amb().save(); return true; });
 }
 /* "Thmanyah on every site": the installed Thmanyah font over each website's own text.
    Icons drawn with icon fonts (Material, Font Awesome and similar) and code keep their font. */
@@ -2480,7 +2462,7 @@ function pushSiteCfg() {
   }
 }
 /* the extensions that are now built in: carry their settings over once, then remove them */
-const MERGED = { sponsorBlock: 'mnjggcdmjocbbbhaepdhchncahnbgone', cleanYT: 'kalhfjomailhflienkfajocjodgjipie', ambient: 'paponcgjfojgemddooebbgniglhkajkj' };
+const MERGED = { sponsorBlock: 'mnjggcdmjocbbbhaepdhchncahnbgone', cleanYT: 'kalhfjomailhflienkfajocjodgjipie' };
 function mergeBuiltInExtensions() {
   if (settings.data.mergedExt) return;
   const ud = app.getPath('userData');
@@ -2490,10 +2472,6 @@ function mergeBuiltInExtensions() {
     let cy = local(MERGED.cleanYT); if (!Object.keys(cy).length) cy = chromeStore('Sync Extension Settings', MERGED.cleanYT);
     const clean = FEAT.cleanFromExtension(cy);
     if (Object.keys(clean).length) settings.data.ytClean = Object.assign({}, settings.data.ytClean, clean);
-  } catch (e) {}
-  try {
-    let am = local(MERGED.ambient); if (!Object.keys(am).length) am = chromeStore('Local Extension Settings', MERGED.ambient);
-    if (Object.keys(am).length) { const st = makeStore('ambient-light.json', {}); if (!Object.keys(st.data).length) { st.data = am; st.flush(); } ambientStore = st; }
   } catch (e) {}
   const ids = Object.values(MERGED);
   settings.data.extensions = (settings.data.extensions || []).filter(p => !ids.some(id => p.includes(id)));
@@ -2773,7 +2751,6 @@ function setupIpc() {
     if (key === 'perfMode' && ['normal', 'fast'].includes(val)) settings.data.perfMode = val;
     if (key === 'sponsorBlock') settings.data.sponsorBlock = !!val;
     if (key === 'sbCats' && Array.isArray(val)) settings.data.sbCats = val.filter(c => FEAT.SB_CATS.includes(c));
-    if (key === 'ambient') settings.data.ambient = !!val;
     if (key === 'ytMaxQuality') settings.data.ytMaxQuality = !!val;
     if (key === 'ytDislikes') settings.data.ytDislikes = !!val;
     if (key === 'cookiePopups') settings.data.cookiePopups = !!val;
@@ -2967,7 +2944,7 @@ function setupSettingsIpc() {
       memorySaverMin: d.memorySaverMin, hwAccel: d.hwAccel !== false, hwAccelActive: early.hwAccel !== false, darkPages: d.darkPages !== false, darkPagesActive: DARK_PAGES, siteFont: !!d.siteFont, restoreTabs: !!d.restoreTabs,
       adblock: d.adblock !== false, cookiePopups: d.cookiePopups !== false, hqVideo: d.hqVideo !== false, socialView: d.socialView !== false, reader: d.reader !== false, ytAds: d.ytAds !== false, twitchAds: d.twitchAds !== false, adAllow: d.adAllow || [],
       blockedTotal: d.adBlockedTotal || 0, adRules: adblock ? adblock.ruleCount : 0,
-      sponsorBlock: d.sponsorBlock !== false, sbCats: d.sbCats || [], ambient: d.ambient !== false, ytMaxQuality: d.ytMaxQuality !== false, ytDislikes: d.ytDislikes !== false, ytClean: d.ytClean || {},
+      sponsorBlock: d.sponsorBlock !== false, sbCats: d.sbCats || [], ytMaxQuality: d.ytMaxQuality !== false, ytDislikes: d.ytDislikes !== false, ytClean: d.ytClean || {},
       passkeys: !!d.passkeys, cleanLinks: d.cleanLinks !== false, fpProtect: d.fpProtect !== false, dlAsk: d.dlAsk !== false, dlDir: dl ? dl.folder() : '', canDefault: process.platform === 'win32', isDefault: isDefaultCache,
       perms: perms ? perms.all() : [],
       extensions: listExtensions(), versions: { app: app.getVersion(), chrome: process.versions.chrome }
@@ -3108,7 +3085,7 @@ app.whenReady().then(async () => {
     favImported: false, ntpImported: false, hwAccel: true,
     adblock: true, adAllow: [], adBlockedTotal: 0,
     ytAds: true, dlAsk: true, pinnedExt: [], extImported: false, pwNever: [],
-    perfMode: 'normal', sponsorBlock: true, sbCats: ['sponsor', 'selfpromo', 'interaction'], ambient: true, twitchAds: true, ytClean: {}, mergedExt: false
+    perfMode: 'normal', sponsorBlock: true, sbCats: ['sponsor', 'selfpromo', 'interaction'], twitchAds: true, ytClean: {}, mergedExt: false
   });
   bookmarks = makeStore('bookmarks.json', { children: [] });
   history = makeStore('history.json', []);
@@ -3140,6 +3117,8 @@ app.whenReady().then(async () => {
   setInterval(refreshClean, 12 * 3600 * 1000);
   setInterval(() => YTR.refresh(), 3 * 3600 * 1000);
   setTimeout(shrinkStoredIcons, 20000);
+  // settings of the ambient light, a feature removed in 0.23.0
+  if ('ambient' in settings.data) { delete settings.data.ambient; settings.save(); fs.promises.unlink(path.join(app.getPath('userData'), 'ambient-light.json')).catch(() => {}); }
   // the names of TikTok's parts for the TikTok / Instagram layout, from this project on GitHub (every few hours)
   socialLayout = new SocialLayout(path.join(app.getPath('userData'), 'social-layout'), (...a) => console.log('[3zT]', ...a));
   const refreshSocial = () => socialLayout.refresh((u, headers) => net.fetch(u, { cache: 'no-store', headers })).catch(e => console.warn('[3zT] TikTok layout names:', e.message));
