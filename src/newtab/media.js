@@ -2,12 +2,8 @@
 /* 3zT downloader window
    a link -> its picture, title, length and a light preview -> pick the part on the timeline (optional) -> download
    (video, MP3 or the photos of a post). Closing the window stops everything it started and forgets the list. */
-const $ = id => document.getElementById(id);
-const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const cssUrl = u => String(u).replace(/["\\\n\r()]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'));   // safe inside url("…")
 const fileUrl = p => 'file:///' + String(p).replace(/\\/g, '/').split('/').map((s, i) => (i === 0 && /^[A-Za-z]:$/.test(s) ? s : encodeURIComponent(s))).join('/');
-let lang = 'ar';
-const L = (ar, en) => (lang === 'en' ? en : ar);
 
 let info = null, infoSeq = 0;                 // what is at the link: { url, loading, title, thumbnail, duration, preview, infoId, ... }
 let cut = { s: 0, e: 0 };                     // the chosen part, in seconds (e = 0 means "to the end")
@@ -54,7 +50,6 @@ function setMode(m) {
 ['video', 'audio', 'images'].forEach(k => ($('m-' + k).onclick = () => setMode(k)));
 
 function drawTexts() {
-  document.documentElement.lang = lang; document.documentElement.dir = lang === 'en' ? 'ltr' : 'rtl';
   document.title = $('wt').textContent = L('محمّل 3zT', '3zT downloader');
   $('murl').placeholder = L('الصق رابط المقطع أو المنشور (يوتيوب، تيك توك، انستقرام، إكس…)', 'Paste a video or post link (YouTube, TikTok, Instagram, X…)');
   $('mpasteT').textContent = L('لصق', 'Paste');
@@ -326,6 +321,5 @@ const take = u => { if (!u) return; $('murl').value = u; if (isPhotoLink(u)) set
 tzt.onMedia(load);
 tzt.onMediaUrl(take);
 tzt.mediaTake().then(take);
-tzt.getLang().then(l => { lang = l || 'ar'; draw(); });
-tzt.onLang(l => { lang = l; draw(); });
+speak(draw);
 setMode('video'); load();

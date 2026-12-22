@@ -1,12 +1,8 @@
 'use strict';
-const $ = id => document.getElementById(id);
-let lang = 'ar', data = { entries: [], encrypted: true, never: [] };
-const L = (ar, en) => (lang === 'en' ? en : ar);
-const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+let data = { entries: [], encrypted: true, never: [] };
 const shown = new Map();   // id -> revealed password (only while the page is open)
 
 function texts() {
-  document.documentElement.lang = lang; document.documentElement.dir = lang === 'en' ? 'ltr' : 'rtl';
   document.title = $('h').textContent = L('كلمات السر', 'Passwords');
   $('q').placeholder = L('ابحث عن موقع أو اسم مستخدم', 'Search site or username');
   $('imp').textContent = L('استيراد من ملف كروم (CSV)', 'Import Chrome file (CSV)');
@@ -67,5 +63,4 @@ $('imp').onclick = async () => {
   $('delf').onclick = async () => { const ok = await tzt.pwDeleteFile(r.file); $('delf').replaceWith(document.createTextNode(ok ? L(' ✓ انحذف', ' ✓ Deleted') : L(' ما قدرت أحذفه، احذفه بنفسك', ' Could not delete it, please delete it yourself'))); };
   load();
 };
-tzt.getLang().then(l => { lang = l || 'ar'; texts(); load(); });
-tzt.onLang(l => { lang = l; texts(); draw(); note(); });
+speak(() => { texts(); load(); });

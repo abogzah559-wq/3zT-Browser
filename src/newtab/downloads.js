@@ -1,9 +1,6 @@
 'use strict';
 /* 3zt://downloads - the built-in download manager */
-const $ = id => document.getElementById(id);
-const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-let lang = 'ar', D = { items: [], folder: '', ask: true };
-const L = (ar, en) => (lang === 'en' ? en : ar);
+let D = { items: [], folder: '', ask: true };
 const icons = new Map();
 
 function size(b) {
@@ -45,7 +42,6 @@ function buttons(r) {
   return b('retry', L('إعادة المحاولة', 'Retry')) + b('remove', '✕', 'x');
 }
 function draw() {
-  document.documentElement.lang = lang; document.documentElement.dir = lang === 'en' ? 'ltr' : 'rtl';
   document.title = $('h').textContent = L('التنزيلات', 'Downloads');
   $('q').placeholder = L('ابحث في التنزيلات', 'Search downloads');
   $('clear').textContent = L('مسح القائمة', 'Clear list');
@@ -92,8 +88,7 @@ $('clear').onclick = async () => { await tzt.dlClear(); load(); };
 $('open').onclick = () => tzt.dlFolder();
 $('ask').onclick = () => { tzt.set('dlAsk', !D.ask); setTimeout(load, 150); };
 tzt.onDl(load);
-tzt.getLang().then(l => { lang = l || 'ar'; load(); });
-tzt.onLang(l => { lang = l; draw(); });
+speak(load);
 
 $('list').addEventListener('dragstart', e => {
   const it = e.target.closest && e.target.closest('.it[draggable=true]'); if (!it) return;

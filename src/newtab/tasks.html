@@ -7,11 +7,10 @@
 <title>مدير المهام</title>
 <link rel="icon" href="icons/tab32.png">
 <link rel="stylesheet" href="../fonts/thmanyah.css">
+<link rel="stylesheet" href="page.css">
 <style>
-*{box-sizing:border-box}
-html,body{margin:0;background:#0b0b0f;color:#eee;font-family:"Thmanyah","Segoe UI",Tajawal,Tahoma,system-ui,sans-serif;color-scheme:dark}
-main{max-width:900px;margin:0 auto;padding:26px 20px 60px}
-h1{margin:0 0 16px;font-size:22px;font-weight:600}
+main{max-width:900px}
+h1{margin-bottom:16px}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:20px}
 .card{padding:14px 16px;border-radius:14px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08)}
 .card .k{font-size:12px;opacity:.6}
@@ -29,15 +28,11 @@ td.num,th.num{text-align:end;direction:ltr;white-space:nowrap;font-variant-numer
 .bar{height:4px;border-radius:2px;background:rgba(138,180,248,.18);margin-top:5px;overflow:hidden}
 .bar i{display:block;height:100%;background:#8ab4f8}
 .kind{font-size:11px;opacity:.5;margin-inline-start:6px}
-button{font:inherit;color:inherit;cursor:pointer;padding:4px 10px;border-radius:12px;border:1px solid rgba(255,255,255,.18);background:transparent;font-size:12px}
-button:hover{background:rgba(255,255,255,.08)}
+button{padding:4px 10px;border-radius:12px;font-size:12px}
 .hot td.num.mem{color:#ffb86b}
 h2{font-size:14px;font-weight:600;opacity:.7;margin:26px 0 8px}
 .zz{opacity:.6;font-size:13px;padding:4px 10px}
 .tip{opacity:.5;font-size:12px;line-height:1.7;margin-top:22px}
-
-/* appears softly (none if Windows asks for less motion) */
-@media (prefers-reduced-motion: no-preference){body{animation:ztIn .16s ease-out}@keyframes ztIn{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}}
 </style>
 </head>
 <body>
@@ -57,6 +52,7 @@ h2{font-size:14px;font-weight:600;opacity:.7;margin:26px 0 8px}
   <div id="sleep"></div>
   <p class="tip" id="tip"></p>
 </main>
+<script src="page.js"></script>
 <script src="tasks.js"></script>
 </body>
 </html>

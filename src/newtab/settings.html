@@ -7,18 +7,17 @@
 <title>الإعدادات</title>
 <link rel="icon" href="icons/tab32.png">
 <link rel="stylesheet" href="../fonts/thmanyah.css">
+<link rel="stylesheet" href="page.css">
 <style>
-*{box-sizing:border-box}
-:root{--bg:#0b0b0f;--card:#141419;--line:rgba(255,255,255,.07);--muted:rgba(255,255,255,.55);--acc:#8ab4f8;--warn:#ffb86b}
-html,body{margin:0;background:var(--bg);color:#eee;font-family:"Thmanyah","Segoe UI",Tajawal,Tahoma,system-ui,sans-serif;color-scheme:dark;font-size:14px}
+html,body{font-size:14px}
 .wrap{display:flex;max-width:1040px;margin:0 auto;min-height:100vh}
 nav{flex:none;width:220px;padding:28px 12px;position:sticky;top:0;align-self:flex-start;height:100vh}
-nav h1{font-size:20px;font-weight:600;margin:0 10px 18px}
+nav h1{font-size:20px;margin:0 10px 18px}
 nav a{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:18px;color:#ddd;text-decoration:none;cursor:pointer;margin-bottom:2px}
 nav a:hover{background:rgba(255,255,255,.06)}
 nav a.on{background:rgba(138,180,248,.16);color:#cfe0ff}
 nav svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-main{flex:1;min-width:0;padding:28px 22px 80px}
+main{flex:1;min-width:0;max-width:none;margin:0;padding:28px 22px 80px}
 section{margin-bottom:30px;scroll-margin-top:20px}
 h2{font-size:16px;font-weight:600;margin:0 4px 10px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
@@ -29,8 +28,7 @@ h2{font-size:16px;font-weight:600;margin:0 4px 10px}
 .row .d{color:var(--muted);font-size:12.5px;margin-top:3px;line-height:1.6}
 .row.sub{padding-inline-start:34px;min-height:44px}
 .row.dis{opacity:.45;pointer-events:none}
-button{font:inherit;color:inherit;cursor:pointer;padding:7px 14px;border-radius:16px;border:1px solid rgba(255,255,255,.18);background:transparent;white-space:nowrap}
-button:hover{background:rgba(255,255,255,.08)}
+button{white-space:nowrap}
 button.pri{background:var(--acc);color:#111;border-color:var(--acc)}
 .seg{display:inline-flex;border:1px solid rgba(255,255,255,.18);border-radius:16px;overflow:hidden;flex:none}
 .seg button{border:0;border-radius:0;padding:7px 13px}
@@ -69,9 +67,6 @@ html[dir=rtl] .arr{transform:scaleX(-1)}
 .toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:#202027;border:1px solid var(--line);padding:10px 16px;border-radius:14px;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.on{opacity:1}
 @media (max-width:760px){nav{display:none}.modes{grid-template-columns:1fr}}
-
-/* appears softly (none if Windows asks for less motion) */
-@media (prefers-reduced-motion: no-preference){body{animation:ztIn .16s ease-out}@keyframes ztIn{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}}
 </style>
 </head>
 <body>
@@ -80,6 +75,7 @@ html[dir=rtl] .arr{transform:scaleX(-1)}
   <main id="main"></main>
 </div>
 <div class="toast" id="toast"></div>
+<script src="page.js"></script>
 <script src="settings.js"></script>
 </body>
 </html>

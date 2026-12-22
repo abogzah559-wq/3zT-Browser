@@ -1,12 +1,7 @@
 'use strict';
-const $ = id => document.getElementById(id);
-let lang = 'ar';
-const L = (ar, en) => (lang === 'en' ? en : ar);
-const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const mb = b => (b / 1048576 >= 1024 ? (b / 1073741824).toFixed(2) + ' GB' : Math.round(b / 1048576) + ' MB');
 
 function texts() {
-  document.documentElement.lang = lang; document.documentElement.dir = lang === 'en' ? 'ltr' : 'rtl';
   document.title = $('h').textContent = L('مدير المهام', 'Task manager');
   $('kMem').textContent = L('الذاكرة المستخدمة', 'Memory in use');
   $('kCpu').textContent = L('المعالج', 'CPU');
@@ -46,6 +41,5 @@ $('rows').addEventListener('click', async e => {
   for (const id of b.dataset.sleep.split(',')) await tzt.sleepTab(+id);
   refresh();
 });
-tzt.getLang().then(l => { lang = l || 'ar'; texts(); refresh(); });
-tzt.onLang(l => { lang = l; texts(); refresh(); });
+speak(() => { texts(); refresh(); });
 setInterval(() => { if (!document.hidden) refresh(); }, 1500);

@@ -1,11 +1,6 @@
 'use strict';
-const $ = id => document.getElementById(id);
-let lang = 'ar';
-const L = (ar, en) => (lang === 'en' ? en : ar);
-const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 function texts() {
-  document.documentElement.lang = lang; document.documentElement.dir = lang === 'en' ? 'ltr' : 'rtl';
   document.title = $('h').textContent = L('السجل', 'History');
   $('q').placeholder = L('ابحث في السجل', 'Search history');
   $('clear').textContent = L('مسح الكل', 'Clear all');
@@ -45,5 +40,4 @@ $('clear').onclick = async () => {
   if (!confirm(L('مسح كل السجل؟', 'Clear all history?'))) return;
   await tzt.clearHistory(); load();
 };
-tzt.getLang().then(l => { lang = l || 'ar'; texts(); load(); });
-tzt.onLang(l => { lang = l; texts(); load(); });
+speak(() => { texts(); load(); });

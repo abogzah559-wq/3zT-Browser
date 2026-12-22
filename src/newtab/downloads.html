@@ -7,17 +7,10 @@
 <title>التنزيلات</title>
 <link rel="icon" href="icons/tab32.png">
 <link rel="stylesheet" href="../fonts/thmanyah.css">
+<link rel="stylesheet" href="page.css">
 <style>
-*{box-sizing:border-box}
-:root{--card:#141419;--line:rgba(255,255,255,.07);--muted:rgba(255,255,255,.55);--acc:#8ab4f8;--ok:#7ee2a8;--bad:#ff8a80}
-html,body{margin:0;background:#0b0b0f;color:#eee;font-family:"Thmanyah","Segoe UI",Tajawal,Tahoma,system-ui,sans-serif;color-scheme:dark;font-size:14px}
-main{max-width:860px;margin:0 auto;padding:26px 20px 60px}
-header{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px}
-h1{flex:1;margin:0;font-size:22px;font-weight:600}
-#q{width:240px;max-width:60vw;padding:9px 14px;border-radius:18px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);color:#fff;font:inherit;outline:none}
-#q:focus{border-color:var(--acc)}
-button{font:inherit;color:inherit;cursor:pointer;padding:7px 14px;border-radius:16px;border:1px solid rgba(255,255,255,.18);background:transparent;white-space:nowrap}
-button:hover{background:rgba(255,255,255,.08)}
+html,body{font-size:14px}
+button{white-space:nowrap}
 .bar{display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:12px;background:rgba(255,255,255,.04);border:1px solid var(--line);margin-bottom:16px;font-size:13px;color:var(--muted)}
 .bar span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:ltr;text-align:start}
 .day{font-size:12.5px;color:var(--muted);margin:18px 4px 8px}
@@ -44,9 +37,6 @@ html[dir=rtl] .pb.ind i{animation-direction:reverse}
 /* finished files can be dragged out */
 .it[draggable=true]{cursor:grab}
 #empty{text-align:center;color:var(--muted);margin:70px 0;line-height:1.9}
-
-/* appears softly (none if Windows asks for less motion) */
-@media (prefers-reduced-motion: no-preference){body{animation:ztIn .16s ease-out}@keyframes ztIn{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}}
 </style>
 </head>
 <body>
@@ -57,6 +47,7 @@ html[dir=rtl] .pb.ind i{animation-direction:reverse}
   <div id="list"></div>
   <div id="empty" hidden></div>
 </main>
+<script src="page.js"></script>
 <script src="downloads.js"></script>
 <script src="trim.js"></script>
 </body>

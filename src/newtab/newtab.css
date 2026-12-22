@@ -57,15 +57,7 @@ body.plainClock #clock{font-stretch:normal;font-variation-settings:normal;letter
 #panel h3:first-child{border-top:0;padding-top:0}
 #panel input[type=text]{width:150px;background:#222;color:#fff;border:1px solid #444;border-radius:8px;padding:5px 8px;font:inherit;font-size:13px}
 #panel .tip{margin:0;font-size:12px;opacity:.7;line-height:1.6}
-#scList{display:flex;flex-direction:column;gap:2px;max-height:210px;overflow:auto;padding:4px;border-radius:10px;background:rgba(255,255,255,.04)}
-#scList:empty{display:none}
-#scList .sc{justify-content:flex-start!important;gap:8px!important;padding:3px 4px;border-radius:6px;cursor:pointer;font-size:13px}
-#scList .sc:hover{background:rgba(255,255,255,.08)}
-#scList .sc img{width:16px;height:16px;flex:none}
-#scList .sc span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#scAdd{display:flex;gap:6px}
-#scAdd input{flex:1;min-width:0;width:auto!important}
-#scAdd button,#scRestore{padding:6px 10px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.07);color:#fff;cursor:pointer}
+#scRestore{padding:6px 10px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.07);color:#fff;cursor:pointer}
 #scRestore:disabled{opacity:.4;cursor:default}
 .tile{position:relative;width:var(--tile,40px);height:var(--tile,40px)}
 .tile i img{width:calc(var(--tile,40px) * .55);height:calc(var(--tile,40px) * .55)}
@@ -77,7 +69,6 @@ body.plainClock #clock{font-stretch:normal;font-variation-settings:normal;letter
 #tiles.names .tile span{display:block;max-width:80px;font-size:11px;color:#fff;opacity:.85;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #ai{z-index:1}
 #panel>*{flex:none}
-#scList .sc{flex:none}
 
 /* ---- v1.2: clock, date and search bar share ONE exact center axis ---- */
 #ui{align-items:center;justify-content:center;text-align:center;gap:0}
@@ -127,7 +118,7 @@ html[dir="ltr"] #thumb{left:auto;right:104px}
 html[dir="ltr"] #search.hasImg #q{padding-left:22px;padding-right:150px}
 
 /* v1.6.3: dark scrollbars that match the panel (no white bar) */
-#panel,#scList{color-scheme:dark;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.28) transparent}
+#panel{color-scheme:dark;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.28) transparent}
 
 /* ---- 3zT Browser: the floating toolbar sits on top, so the shortcuts bar moves just under it ---- */
 #tiles{top:62px}
