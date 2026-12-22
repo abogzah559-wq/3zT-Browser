@@ -614,8 +614,9 @@ async function clientHints() {
   try {
     await go('http://127.0.0.1:8796/ch-page?1', true); await find(u => u.includes('/ch-page?1'), 30); await sleep(2000);
     await go('http://127.0.0.1:8796/ch-page?2', true); await find(u => u.includes('/ch-page?2'), 30); await sleep(2000);
-    const img = seen.find(x => x.url === '/ch-img.png' && x.ch), page = seen.find(x => x.url === '/ch-page?2'), frame = seen.filter(x => x.url === '/ch-frame').pop();
-    ok('page and frame loads carry the browser\'s client hints, the same as its other requests', !!img && !!page && !!frame && page.ch === img.ch && frame.ch === img.ch && !!page.plat, JSON.stringify({ img, page, frame }));
+    const img = seen.find(x => x.url === '/ch-img.png' && x.ch), pages = seen.filter(x => x.url.startsWith('/ch-page')), frame = seen.filter(x => x.url === '/ch-frame').pop();
+    // (the first of the two pages is the first website of a new profile when only this group runs)
+    ok('page and frame loads carry the browser\'s client hints, the same as its other requests', !!img && pages.length === 2 && !!frame && [...pages, frame].every(x => x.ch === img.ch && x.plat === img.plat && !!x.plat), JSON.stringify({ img, pages, frame }));
   } finally { srv.close(); }
 }
 

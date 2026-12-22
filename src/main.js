@@ -183,6 +183,7 @@ class Win {
     this.win.contentView.addChildView(this.ui);
     this.ui.webContents.loadFile(UI_FILE, { query: { lang: settings.data.lang, look: JSON.stringify(winLook(this.win)) } });   // (its first picture is in the right direction)
     this.ui.webContents.on('before-input-event', (e, input) => { if (handleKey(this, input)) e.preventDefault(); });
+    this.ui.webContents.once('dom-ready', () => CH.ask(this.ui.webContents).catch(e => console.error('client hints', e.message)));
     this.ui.webContents.once('did-finish-load', () => {
       START.mark('bar'); UPD.settled();
       const t = this.active(); if (t && isNewtab(t.url)) this.focusAddress();
@@ -1272,21 +1273,21 @@ const SIGNIN_HOST = /^accounts\.(google|youtube)\.com$/i;
    -Platform: the same as navigator.userAgentData). Electron leaves them off page and frame loads (it sends them
    only with a page's images, scripts and data), so to a website the page itself arrived from a "Chrome" with no
    hints: what scripts and bots look like. Cloudflare and many video sites judge exactly those requests, hence the
-   "verify you are human" pages and refused players. The values are the engine's own, copied from its first request
-   that has them (kept for the next start, per Chromium version): nothing is invented, only completed. */
+   "verify you are human" pages and refused players. The values are the engine's own, asked of the toolbar's page once
+   per Chromium version and kept, so the first website has them too: nothing is invented, only completed. */
 const CH = {
-  v: null,
-  load() { const c = settings && settings.data.clientHints; if (c && c.chrome === process.versions.chrome && c.ua) this.v = c; },
+  get known() { const c = settings.data.clientHints; return c && c.chrome === process.versions.chrome && c.ua ? c : null; },
+  async ask(wc) {
+    if (this.known) return;
+    const d = await wc.executeJavaScript('(d => ({ brands: d.brands, mobile: d.mobile, platform: d.platform }))(navigator.userAgentData)'), q = JSON.stringify;
+    settings.data.clientHints = { chrome: process.versions.chrome, ua: d.brands.map(b => `${q(b.brand)};v=${q(b.version)}`).join(', '), mobile: d.mobile ? '?1' : '?0', platform: q(d.platform) };
+    settings.save();
+  },
   fill(h, url) {
-    let ua = null, mob = null, plat = null;
-    for (const k of Object.keys(h)) { const l = k.toLowerCase(); if (l === 'sec-ch-ua') ua = h[k]; else if (l === 'sec-ch-ua-mobile') mob = h[k]; else if (l === 'sec-ch-ua-platform') plat = h[k]; }
-    if (ua) {
-      if (!this.v && mob && plat) { this.v = { chrome: process.versions.chrome, ua, mobile: mob, platform: plat }; settings.data.clientHints = this.v; settings.save(); }
-      return;
-    }
-    if (!this.v) this.load();
+    const v = this.known;
     // secure addresses only, like Chromium (this computer's own addresses count as secure)
-    if (this.v && /^(https:|http:\/\/(127\.0\.0\.1|localhost|\[::1\])[:/])/i.test(url)) { h['sec-ch-ua'] = this.v.ua; h['sec-ch-ua-mobile'] = this.v.mobile; h['sec-ch-ua-platform'] = this.v.platform; }
+    if (!v || !/^(https:|http:\/\/(127\.0\.0\.1|localhost|\[::1\])[:/])/i.test(url) || Object.keys(h).some(k => k.toLowerCase() === 'sec-ch-ua')) return;
+    h['sec-ch-ua'] = v.ua; h['sec-ch-ua-mobile'] = v.mobile; h['sec-ch-ua-platform'] = v.platform;
   }
 };
 let adSaveTimer = null;
