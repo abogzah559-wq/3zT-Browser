@@ -14,6 +14,11 @@
   &nbsp;·&nbsp; Windows 10 / 11, 64-bit &nbsp;·&nbsp; Arabic and English interface &nbsp;·&nbsp; MIT License
 </p>
 
+<p align="center">
+  <img src="assets/screen-new-tab.webp" width="49%" alt="The new tab page: clock, date and search box with its list of assistants">
+  <img src="assets/screen-website.webp" width="49%" alt="A light website shown dark, with the address bar in its colour">
+</p>
+
 ---
 
 ## Contents
@@ -286,6 +291,8 @@ most of all, so while the downloader is used the newest yt-dlp and gallery-dl ar
 download fails; the failed one is then tried again. *Update download tools* does it at once. A file without the
 published checksum is never used.
 
+<p align="center"><img src="assets/screen-downloader.webp" width="380" alt="The downloader: preview, part to cut out, format and quality"></p>
+
 ### Passwords, permissions and settings
 
 - Saved passwords are encrypted with Windows DPAPI (Electron `safeStorage`). Sites are matched with the
@@ -304,6 +311,11 @@ published checksum is never used.
   Google Chrome).
 - A single settings page (`3zt://settings`) with an Arabic (right-to-left) or English interface.
 - Task manager (`Shift+Esc`) with memory and CPU per tab.
+
+<p align="center">
+  <img src="assets/screen-settings.webp" width="49%" alt="Settings">
+  <img src="assets/screen-menu.webp" width="49%" alt="The main menu, with the switch for the site that is open">
+</p>
 
 ### Extensions
 
