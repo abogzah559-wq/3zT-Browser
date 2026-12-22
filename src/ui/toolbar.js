@@ -141,16 +141,22 @@ function renderTabs() {
       ${t.audible || t.muted ? `<button class="snd" data-mute="${t.id}" title="${t.muted ? L('تشغيل الصوت', 'Unmute') : L('كتم الصوت', 'Mute')}">${t.muted ? ICO.mute : ICO.vol}</button>` : ''}
       <button class="x" data-close="${t.id}" title="${L('إغلاق (Ctrl+W)', 'Close (Ctrl+W)')}">${ICO.x}</button>
     </div>`).join('');
-  if (list._html !== html) {
-    const before = new Set([...list.querySelectorAll('.tab')].map(el => el.dataset.id));
-    list.innerHTML = html; list._html = html;
-    if (before.size) list.querySelectorAll('.tab').forEach(el => { if (!before.has(el.dataset.id)) { el.classList.add('new'); setTimeout(() => el.classList.remove('new'), 200); } });   // only a tab that just opened
-  }
+  if (list._html === html) return;
+  const before = new Set([...list.querySelectorAll('.tab')].map(el => el.dataset.id));
+  list.innerHTML = html; list._html = html;
+  if (before.size) list.querySelectorAll('.tab').forEach(el => { if (!before.has(el.dataset.id)) { el.classList.add('new'); setTimeout(() => el.classList.remove('new'), 200); } });   // only a tab that just opened
   list.querySelectorAll('img[data-fb]').forEach(im => { im.onerror = () => { const s = document.createElement('span'); s.className = 'glyph'; s.textContent = im.dataset.fb; im.replaceWith(s); }; });
   sizeTabs();
-  const a = list.querySelector('.tab.on'); if (a) a.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
-function sizeTabs() { list.querySelectorAll('.tab').forEach(el => el.classList.toggle('narrow', el.offsetWidth < 74)); }
+/* too many for every title: the first tabs give theirs up, as few as leaves room for the rest. Looked for by halves,
+   because each look lays the whole bar out again */
+function sizeTabs() {
+  const tabs = [...list.querySelectorAll('.tab:not(.pin)')], n = tabs.length;
+  list.querySelectorAll('.tab.pin').forEach(el => el.classList.add('narrow'));
+  const room = k => { tabs.forEach((el, i) => el.classList.toggle('narrow', i < k)); return k === n || tabs[k].offsetWidth >= 74; };
+  if (!room(0)) { let lo = 1, hi = n; while (lo < hi) { const k = (lo + hi) >> 1; if (room(k)) hi = k; else lo = k + 1; } room(lo); }
+  const on = list.querySelector('.tab.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
 new ResizeObserver(sizeTabs).observe(list);
 list.addEventListener('wheel', e => { list.scrollLeft += (e.deltaY || e.deltaX) * (en() ? 1 : -1); }, { passive: true });
 
