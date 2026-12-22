@@ -3,9 +3,11 @@
 //
 //   full      the setup of a newer version: found and downloaded while browsing, installed after the browser is
 //             closed; opened again meanwhile, the browser waits for it and opens by itself
+//   held      another program is using the app folder: the version there stays and opens, the update goes in later
 //   light     the app folder alone (same Electron): swapped when the browser closes
 //   broken    a light update that cannot start: after two tries the version before it is back, with its data, and
 //             the broken one is not downloaded again
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import { sleep, poll } from './lib/browser.mjs';
 import { ok, report, results } from './lib/report.mjs';
@@ -14,6 +16,10 @@ import { PROFILE, UPDATE, DIR, json, version, updateFile, appLog, running, start
 const [appJson, nextSetup, nextVer] = process.argv.slice(2);
 const bump = n => nextVer.replace(/\d+$/, x => +x + n);
 const note = port => poll(() => ev(port, 'ui/toolbar.html', 'typeof updateInfo !== "undefined" && updateInfo ? JSON.stringify(updateInfo) : ""'), 90000, 300);
+
+/* a program whose current folder is the browser's app folder, like an open terminal: Windows does not let it be moved */
+const hold = () => spawn(process.execPath, ['-e', 'setTimeout(() => {}, 300000)'], { cwd: DIR + '/resources/app', stdio: 'ignore' });
+const lock = () => fs.existsSync(updateFile('installing.lock'));
 
 async function full() {
   const was = version();
@@ -28,17 +34,29 @@ async function full() {
   const chk = await poll(() => ev(9334, 'newtab/settings.html', `tzt.act('checkUpdate').then(r => JSON.stringify(r))`), 30000, 1000);
   ok('full: "Check for updates" in Settings finds it', /"state":"ready"/.test(chk || '') && chk.includes(nextVer), chk || 'no answer');
   ok('full: nothing was shown while browsing', (await ev(9334, 'ui/toolbar.html', 'document.getElementById("toast").hidden')) !== false);
+  let user = hold();
   ok('full: the browser closes', !!await close());
+  await poll(() => !lock(), 180000);
+  ok('held: the version whose folder is in use stays, whole', version() === was && !version('app.old') && !!json(updateFile('pending.json')), `app ${version()}, app.old ${version('app.old')}`);
+  user.kill();
+  start(9334, rel.env);
+  ok('held: it opens', !!await opened(9334), appLog(4));
+  await sleep(5000); user = hold();
+  ok('held: it closes again', !!await close());
 
-  // opened again right away, while the setup is still running
-  const lockSeen = fs.existsSync(updateFile('installing.lock'));
+  // opened again right away, while the setup is still running; the folder is in use for a moment when it wants to move it
+  const lockSeen = lock();
   start(9335);
-  const lockGone = await poll(() => !fs.existsSync(updateFile('installing.lock')), 180000);
+  const staged = await poll(() => fs.existsSync(DIR + '/resources/app.setup/src/boot.js'), 120000, 100);
+  await sleep(3000); user.kill();
+  ok('full: the new code goes in beside the old one first', !!staged);
+  const lockGone = await poll(() => !lock(), 180000);
   // (a fast machine can finish the setup before the browser is closed for good: then the lock is never seen)
   ok('full: the silent setup ran and finished', !!lockGone && (lockSeen || version() === nextVer), `lock seen: ${lockSeen}`);
   await poll(() => version() === nextVer, 30000);
   ok('full: the new version is installed', version() === nextVer, version());
   await updated(9335, 'full', nextVer);
+  ok('full: no folder of the update is left', ['app.old', 'app.next', 'app.setup'].every(n => !fs.existsSync(`${DIR}/resources/${n}`)));
   ok('full: update files cleaned up', !fs.existsSync(updateFile('pending.json')) && !fs.readdirSync(UPDATE).some(n => n.endsWith('.exe')), fs.readdirSync(UPDATE).join(', '));
   await close(); rel.close();
 }

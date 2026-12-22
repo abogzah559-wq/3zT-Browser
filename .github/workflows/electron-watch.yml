@@ -53,4 +53,4 @@ jobs:
             commit -am "Electron $NEW (security fixes from Chromium)"
           git push origin "$branch"
           gh workflow run build.yml --ref "$branch" -f bench=false
-          echo "::notice title=electron::$branch opened and tested; merge it into a release branch when the tests pass"
+          echo "::notice title=electron::$branch opened and tested; make the same change on a release branch when the tests pass (a release is made of the owner's own commits)"

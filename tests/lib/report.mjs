@@ -15,6 +15,7 @@ export const results = [];
 export function ok(name, pass, info = '') { results.push({ name, pass: !!pass, info }); console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${info ? '  - ' + info : ''}`); return !!pass; }
 /* returns the exit code */
 export function report(title, extra = '') {
+  if (!results.length) ok('something was checked', false);
   const failed = results.filter(r => !r.pass), count = `${results.length - failed.length}/${results.length}`;
   const line = r => `${r.pass ? 'PASS' : 'FAIL'} ${r.name}${r.info ? ' - ' + String(r.info).slice(0, 160) : ''}`;
   if (GH) {

@@ -55,7 +55,9 @@ async function run() {
   const dl = await poll(() => (json(path.join(PROFILE, 'downloads.json')) || []).find(d => d.url.endsWith('/slow.bin') && d.received > 0), 40000);
   ok(`${name}: a download is running`, !!dl && dl.state === 'progressing', dl ? `${dl.received} of ${dl.total}` : 'not in the list');
   const pend = await pending(NEW);
-  ok(`${name}: finds this version, downloads and verifies it`, !!pend, pend ? pend.kind || 'full setup' : 'no pending.json; ' + appLog());
+  // (the same Electron and program file: the app folder alone)
+  const was = json(path.join(DIR, 'resources', 'app', 'package.json')), light = `${was.devDependencies.electron}+exe${was.exeGen || 1}` === json(appJson).electron && was.version !== '0.12.0';
+  ok(`${name}: finds this version, downloads and verifies it (${light ? 'light update' : 'full setup'})`, !!pend && (pend.kind === 'app') === light, pend ? pend.kind || 'full setup' : 'no pending.json; ' + appLog());
   await sleep(2000);
   ok(`${name}: the older release closes`, !!await close());
   const before = read();   // (what the older release left when it closed)

@@ -189,8 +189,12 @@ function applyLight(pend) {
 }
 
 /* the first window is open: the version before this one is no longer needed */
-function settled() {
-  fs.unlink(trialFile(), e => { if (!e) fs.rm(path.join(resources(), 'app.old'), { recursive: true, force: true }, () => {}); });
+function settled(tries = 10) {
+  app.emit('3zt-shown');   // (boot.js stops counting)
+  fs.unlink(trialFile(), e => {
+    if (!e) fs.rm(path.join(resources(), 'app.old'), { recursive: true, force: true }, () => {});
+    else if (e.code !== 'ENOENT' && tries > 1) setTimeout(settled, 2000, tries - 1);   // held by another program
+  });
 }
 
 /* called when the browser is closing for good: install the waiting update silently */
@@ -234,7 +238,7 @@ function cleanup() {
     const pend = readJson(pendingFile());
     if (pend && !newer(pend.version, app.getVersion())) { try { fs.unlinkSync(pendingFile()); } catch (e) {} }
     const keep = pend && newer(pend.version, app.getVersion()) ? path.basename(pend.file || '') : '';
-    for (const n of fs.readdirSync(dir())) if (/^3zT-(Setup-.*\.exe(\.part)?|app-.*\.json)$/.test(n) && n !== keep) { try { fs.unlinkSync(path.join(dir(), n)); } catch (e) {} }
+    for (const n of fs.readdirSync(dir())) if (/^(relaunch\.flag|3zT-(Setup-.*\.exe(\.part)?|app-.*\.json))$/.test(n) && n !== keep) { try { fs.unlinkSync(path.join(dir(), n)); } catch (e) {} }
     // a light update that was interrupted half way
     for (const d of fs.existsSync(trialFile()) ? ['app.next'] : ['app.next', 'app.old']) fs.rmSync(path.join(resources(), d), { recursive: true, force: true });
   } catch (e) {}

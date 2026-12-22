@@ -22,13 +22,17 @@ if (waitIfInstalling(DIR) || !app.requestSingleInstanceLock()) process.exit(0);
 const APP = path.join(__dirname, '..');
 const read = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { return null; } };
 const again = () => { app.relaunch(); app.exit(0); };
+/* a folder can be held for a moment, for example by an antivirus */
+function move(from, to) {
+  for (let i = 0; ; i++) try { return fs.renameSync(from, to); } catch (e) { if (i > 40) throw e; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250); }
+}
 
 function goBack(trial) {
   const failed = APP + '.next';   // (cleared by the updater on the next start)
   fs.accessSync(path.join(APP + '.old', 'package.json'));
   fs.rmSync(failed, { recursive: true, force: true });
-  fs.renameSync(APP, failed);
-  try { fs.renameSync(APP + '.old', APP); } catch (e) { fs.renameSync(failed, APP); throw e; }
+  move(APP, failed);
+  try { move(APP + '.old', APP); } catch (e) { move(failed, APP); throw e; }
   fs.writeFileSync(path.join(DIR, 'failed.json'), JSON.stringify({ version: trial.to, error: trial.error || '' }));
 }
 
@@ -36,12 +40,13 @@ function goBack(trial) {
 function onTrial(trial) {
   if (trial.to !== read(path.join(APP, 'package.json')).version) { fs.unlinkSync(TRIAL); return false; }
   if (trial.starts >= 2) {
-    try { goBack(trial); } finally { fs.unlinkSync(TRIAL); }
-    again(); return true;
+    goBack(trial);   // (not possible now: this version is tried once more, and the next start goes back)
+    fs.unlinkSync(TRIAL); again(); return true;
   }
   const save = () => fs.writeFileSync(TRIAL, JSON.stringify(trial));
   trial.starts = (trial.starts || 0) + 1; save();
-  setTimeout(() => { if (fs.existsSync(TRIAL)) again(); }, WINDOW_MS);
+  const late = setTimeout(again, WINDOW_MS);
+  app.once('3zt-shown', () => clearTimeout(late));
   try { require('./main'); } catch (e) { trial.error = String(e && e.stack || e).slice(0, 2000); save(); again(); }
   return true;
 }

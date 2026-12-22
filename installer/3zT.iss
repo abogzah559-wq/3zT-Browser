@@ -47,6 +47,8 @@ WizardSmallImageFile=wizard-small.png
 ; close a running 3zT before updating it
 CloseApplications=yes
 RestartApplications=no
+; one setup at a time: a second one, for example downloaded while a silent update runs, waits or ends
+SetupMutex=3zTBrowserSetup
 ShowLanguageDialog=auto
 
 [Languages]
@@ -61,18 +63,23 @@ ar.WelcomeLabel1=مرحباً بك في إعداد متصفح 3zT
 en.WelcomeLabel2=This will install 3zT, a light Chromium browser, on your computer.%n%nYour Chrome bookmarks, look and extensions can be brought over the first time it opens.
 ar.WelcomeLabel2=بيتم تثبيت 3zT، متصفح خفيف مبني على كروميوم.%n%nتقدر تنقل مفضلة كروم وإضافاته أول ما تفتحه.
 
+[CustomMessages]
+en.InUse=The new version could not be put in place: another program is using this folder. Close it and run this setup again.
+ar.InUse=ما قدرنا نركّب النسخة الجديدة: فيه برنامج ثاني يستخدم هذا المجلد. أقفله وشغّل التثبيت مرة ثانية.
+
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [InstallDelete]
 Type: filesandordirs; Name: "{app}\resources\app.old"
-Type: filesandordirs; Name: "{app}\resources\app.next"
+Type: filesandordirs; Name: "{app}\resources\app.setup"
 
 ; 3zT's own code goes in beside the one in use and takes its place at the end (SwapApp below): files a version no
 ; longer has do not stay behind, and the browser opened meanwhile still finds its code, which waits for this setup
+; (not in app.next: the browser clears that folder when it starts)
 [Files]
 Source: "..\dist\3zT\*"; DestDir: "{app}"; Excludes: "\resources\app"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "..\dist\3zT\resources\app\*"; DestDir: "{app}\resources\app.next"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\3zT\resources\app\*"; DestDir: "{app}\resources\app.setup"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{autoprograms}\3zT"; Filename: "{app}\{#AppExe}"; AppUserModelID: "com.3zo.3ztbrowser"
@@ -104,33 +111,17 @@ Root: HKCU; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueN
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,3zT}"; Flags: nowait postinstall skipifsilent
 
-; silent update: the browser was opened while this setup was running -> open it again now
-Filename: "{app}\{#AppExe}"; Parameters: "{code:RelaunchParams}"; Flags: nowait; Check: WantRelaunch
-
 [UninstallDelete]
-Type: filesandordirs; Name: "{app}\resources\app"
-Type: filesandordirs; Name: "{app}\resources\app.old"
-Type: filesandordirs; Name: "{app}\resources\app.next"
+Type: filesandordirs; Name: "{app}\resources"
 
 [Code]
-{ silent updates (src/updater.js): the browser writes these files in %APPDATA%\3zT Browser\update }
-function UpdDir(): String;
-begin
-  Result := ExpandConstant('{userappdata}\3zT Browser\update');
-end;
-
-function WantRelaunch(): Boolean;
-begin
-  Result := FileExists(UpdDir() + '\relaunch.flag');
-end;
-
-function RelaunchParams(Param: String): String;
 var
-  S: AnsiString;
+  App: String;   { the folder of 3zT's code; set once this setup has begun to copy }
+
+{ silent updates (src/updater.js): the browser writes these files in %APPDATA%\3zT Browser\update }
+function UpdFile(Name: String): String;
 begin
-  Result := '';
-  if LoadStringFromFile(UpdDir() + '\relaunch.flag', S) then Result := String(S);
-  DeleteFile(UpdDir() + '\relaunch.flag');
+  Result := ExpandConstant('{userappdata}\3zT Browser\update\') + Name;
 end;
 
 { a folder can be held for a moment by a copy of the browser that is closing, or by an antivirus }
@@ -146,27 +137,42 @@ begin
   end;
 end;
 
-procedure SwapApp();
-var
-  App: String;
+{ the new code, when it is complete, takes the place of the old one. A folder that is in use stays as it is: the
+  browser opens with it, and tries again when it closes }
+function SwapApp(): Boolean;
 begin
-  App := ExpandConstant('{app}\resources\app');
-  if DirExists(App) and not MoveFolder(App, App + '.old') then DelTree(App, True, True, True);
-  if not MoveFolder(App + '.next', App) then
+  Result := FileExists(App + '.setup\package.json') and FileExists(App + '.setup\src\boot.js');
+  if Result and DirExists(App) then Result := MoveFolder(App, App + '.old');
+  if Result and not MoveFolder(App + '.setup', App) then
   begin
     MoveFolder(App + '.old', App);
-    RaiseException('Could not put the new version in place: ' + App);
+    Result := False;
   end;
-  DelTree(App + '.old', True, True, True);
+  if Result then DelTree(App + '.old', True, True, True)
+  else if not WizardSilent then MsgBox(CustomMessage('InUse') + #13#10#13#10 + App, mbError, MB_OK);
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
-  { files are in place: the browser may start normally from now on }
-  if CurStep = ssPostInstall then
+  if CurStep = ssInstall then
   begin
-    SwapApp();
-    DeleteFile(UpdDir() + '\installing.lock');
-    DeleteFile(UpdDir() + '\pending.json');
+    App := ExpandConstant('{app}\resources\app');
+    { a copy opened from now on waits (src/installing.js), also when a person runs this setup }
+    if DirExists(ExpandConstant('{userappdata}\3zT Browser')) then ForceDirectories(UpdFile(''));
+    SaveStringToFile(UpdFile('installing.lock'), '', False);
   end;
+  if (CurStep = ssPostInstall) and SwapApp() then DeleteFile(UpdFile('pending.json'));
+end;
+
+{ the very end, also after an error: the browser may start again, and does if it was opened meanwhile }
+procedure DeinitializeSetup();
+var
+  Params: AnsiString;
+  Code: Integer;
+begin
+  if App = '' then Exit;
+  DeleteFile(UpdFile('installing.lock'));
+  if not LoadStringFromFile(UpdFile('relaunch.flag'), Params) then Exit;
+  DeleteFile(UpdFile('relaunch.flag'));
+  Exec(ExpandConstant('{app}\{#AppExe}'), String(Params), '', SW_SHOWNORMAL, ewNoWait, Code);
 end;

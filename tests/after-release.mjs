@@ -11,9 +11,14 @@ try {
   fs.rmSync(PROFILE, { recursive: true, force: true });
   setup(oldSetup);
   const name = `${version()} to ${V}`;
-  start(9351, { TZT_UPDATE_DELAY: '3000', ZEUS_UPDATE_DELAY: '3000' });
-  ok(`${name}: the older release opens`, !!await opened(9351, 90000));
-  const pend = await pending(V, 300000);
+  // it looks 3 s after it starts, then every few hours: opened again until GitHub shows it the new release
+  let pend = null;
+  for (let i = 0; i < 8 && !pend; i++) {
+    if (i) await close();
+    start(9351, { TZT_UPDATE_DELAY: '3000', ZEUS_UPDATE_DELAY: '3000' });
+    const up = !!await opened(9351, 90000); if (!i) ok(`${name}: the older release opens`, up);
+    pend = await pending(V, 60000);
+  }
   ok(`${name}: found on GitHub, signature accepted`, !!pend, pend ? pend.kind || 'full setup' : appLog());
   await sleep(2000); await close();
   await poll(() => !fs.existsSync(updateFile('installing.lock')) && version() === V, 180000);
