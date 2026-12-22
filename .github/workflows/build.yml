@@ -111,6 +111,8 @@ jobs:
         run: node tests/social.mjs
       - name: Ad blocker (its decisions against a plain reading of the lists)
         run: node tests/adblock.mjs
+      - name: Extension packages (opened whole, damaged and hostile ones refused)
+        run: node tests/crx.mjs
 
   e2e:
     name: Installed browser (${{ matrix.lang }}, ${{ matrix.profile }} profile${{ matrix.folder && ', Arabic folder name' }}, ${{ matrix.os }})

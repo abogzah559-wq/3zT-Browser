@@ -40,6 +40,7 @@ jobs:
       - run: node tests/social.mjs
       - run: node tests/songid.mjs
       - run: node tests/adblock.mjs
+      - run: node tests/crx.mjs
 
   startup:
     name: Opening with a link, 20 times

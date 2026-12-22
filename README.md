@@ -308,7 +308,8 @@ src/
                        reader view, tab previews and search
   settings.js          the settings file; store.js reads and saves this and the other JSON files
   startlog.js          how long each start took (logs/startup.jsonl)
-  extensions.js        extensions from Chrome, the Web Store and folders (ext-import.js adapts them to Electron)
+  extensions.js        extensions from Chrome, the Web Store and folders (ext-import.js adapts them to Electron,
+                       crx.js opens a downloaded package)
   darkmode.js          which websites are dark by themselves (found out in preload-newtab.js)
   striptint.js         the current site's colour for the toolbar
   autoconsent.js       cookie popups: DuckDuckGo's Autoconsent and the rules a page needs
@@ -341,7 +342,7 @@ src/
   inject/              scripts injected into Twitch (third-party) and TikTok / Instagram
   vendor/              Readability, tldts, Chrome Web Store support; Autoconsent (added at build time)
 scripts/               build_win.py, fetch_tools.mjs, fetch_autoconsent.mjs, make_app_bundle.py, sign-update.mjs, latest-json.mjs, check-commits.mjs
-tests/                 e2e.mjs, songid.mjs, social.mjs, update-test.mjs, upgrade.mjs, contract.mjs, startup.mjs, adblock.mjs, dark.mjs,
+tests/                 e2e.mjs, songid.mjs, social.mjs, update-test.mjs, upgrade.mjs, contract.mjs, startup.mjs, adblock.mjs, crx.mjs, dark.mjs,
                        media-real.mjs, bench.mjs, speed.mjs, resources.mjs, dark-sites.mjs, site-check.mjs, site-report.mjs, fp-check.mjs; lib/ starts and stops browsers for them
 installer/             Inno Setup script, wizard images, in-app release notes (Arabic)
 ```
@@ -522,7 +523,7 @@ node tests/e2e.mjs node_modules\electron\dist\electron.exe .
 ```
 
 [`tests/adblock.mjs`](tests/adblock.mjs) checks the ad blocker's decisions on 200,000 addresses against a plain reading
-of the same lists.
+of the same lists, and [`tests/crx.mjs`](tests/crx.mjs) opens extension packages, damaged and hostile ones too.
 
 Every push to a release branch runs the browser from source on Windows
 ([`checks.yml`](.github/workflows/checks.yml)); `E2E_ONLY` picks parts of the test.
@@ -638,7 +639,7 @@ full texts are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 | [TwitchAdSolutions](https://github.com/pixeltris/TwitchAdSolutions) `vaft` | pixeltris | MIT | Bundled |
 | [Mozilla Readability](https://github.com/mozilla/readability) 0.6.0 | Mozilla | Apache-2.0 | Bundled, reader view |
 | [Autoconsent](https://github.com/duckduckgo/autoconsent) 18.2.0 | DuckDuckGo | MPL-2.0 | Fetched at build time, cookie popups |
-| [electron-chrome-web-store](https://github.com/samuelmaddock/electron-browser-shell), adm-zip, pbf | Samuel Maddock and others | MIT / BSD-3-Clause | Bundled |
+| [electron-chrome-web-store](https://github.com/samuelmaddock/electron-browser-shell) | Samuel Maddock | MIT | Bundled |
 | [tldts](https://github.com/remusao/tldts) with the [Public Suffix List](https://publicsuffix.org) | Rémi Berson / Mozilla | MIT / MPL-2.0 | Bundled |
 | [yt-dlp](https://github.com/yt-dlp/yt-dlp), [gallery-dl](https://github.com/mikf/gallery-dl), [FFmpeg](https://ffmpeg.org), [aria2](https://github.com/aria2/aria2) | their authors | Unlicense / GPL-2.0 / GPL / GPL-2.0 | Shipped unmodified, run as separate programs |
 | [SponsorBlock](https://sponsor.ajay.app) data | SponsorBlock community | CC BY-NC-SA 4.0 | Public API |

@@ -40,22 +40,6 @@ By Samuel Maddock - <https://github.com/samuelmaddock/electron-browser-shell>
 
 License text: `src/vendor/chrome-web-store/LICENSES.txt`.
 
-## adm-zip 0.5.16
-
-By Another-D-Mention Software and contributors - <https://github.com/cthackers/adm-zip>
-
-bundled in `src/vendor/chrome-web-store/index.js`.
-
-License text: `src/vendor/chrome-web-store/LICENSES.txt`.
-
-## pbf 4.0.1
-
-By Mapbox - <https://github.com/mapbox/pbf>
-
-bundled in `src/vendor/chrome-web-store/index.js`.
-
-License text: `src/vendor/chrome-web-store/LICENSES.txt`.
-
 ## tldts 7.4.19
 
 By Thomas Parisot, Rémi Berson and contributors - <https://github.com/remusao/tldts>
