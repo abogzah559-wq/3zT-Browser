@@ -1,6 +1,6 @@
 'use strict';
 const $ = id => document.getElementById(id);
-let S = { tabs: [], activeId: null, url: '', isNewtab: true, lang: 'ar' };
+let S = { tabs: [], activeId: null, url: '', isNewtab: true, lang: new URLSearchParams(location.search).get('lang') || 'ar' };
 const en = () => S.lang === 'en';
 const L = (ar, e) => (en() ? e : ar);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -99,6 +99,7 @@ function applyTips() {
     else if (TIPS[k]) el.title = TIPS[k][en() ? 1 : 0];
   });
 }
+document.documentElement.lang = S.lang; document.documentElement.dir = en() ? 'ltr' : 'rtl';
 applyTips();
 
 /* ---------- 'blend' mode: the strip takes the colour of the site under it ---------- */
@@ -794,3 +795,5 @@ $('drop').addEventListener('dragstart', e => {
   closeDrop();               // out of the way first, so the page under it can take the file
   ui.send('dl:drag', id);
 });
+
+ui.send('ui:ready');   // everything above listens now

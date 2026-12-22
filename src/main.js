@@ -199,11 +199,10 @@ class Win {
     });
     this.ui.setBackgroundColor('#00000000');
     this.win.contentView.addChildView(this.ui);
-    this.ui.webContents.loadFile(UI_FILE);
+    this.ui.webContents.loadFile(UI_FILE, { query: { lang: settings.data.lang } });   // (its first picture is in the right direction)
     this.ui.webContents.on('before-input-event', (e, input) => { if (handleKey(this, input)) e.preventDefault(); });
     this.ui.webContents.once('did-finish-load', () => {
       START.mark('bar'); UPD.settled();
-      this.pushState();
       const t = this.active(); if (t && isNewtab(t.url)) this.focusAddress();
     });
 
@@ -341,63 +340,63 @@ class Win {
   }
 
   pushState() {
-    if (this.stateTimer || this.win.isDestroyed()) return;
-    this.stateTimer = setTimeout(() => {
-      this.stateTimer = null;
-      if (this.win.isDestroyed() || this.ui.webContents.isDestroyed()) return;
-      this.applyTint();
-      const t = this.active();
-      const wc = t && t.view ? t.view.webContents : null;
-      const url = t ? t.url : '';
-      this.ui.webContents.send('state', {
-        winId: this.id, winCount: wins.filter(x => !x.win.isDestroyed() && x.private === this.private).length,
-        private: this.private,
-        tabs: this.tabs.map(x => ({
-          id: x.id,
-          title: x.title || (isNewtab(x.url) ? T('تبويب جديد', 'New tab') : isHistory(x.url) ? T('السجل', 'History') : isTasks(x.url) ? T('مدير المهام', 'Task manager') : isPasswords(x.url) ? T('كلمات السر', 'Passwords') : isSettings(x.url) ? T('الإعدادات', 'Settings') : isDownloads(x.url) ? T('التنزيلات', 'Downloads') : shownUrl(x.url)),
-          url: shownUrl(x.url), favicon: isInternal(x.url) ? 'app' : (x.favicon || ''),
-          loading: !!x.loading, discarded: !!x.discarded, muted: !!x.muted, pinned: !!x.pinned,
-          audible: !!(x.view && !x.view.webContents.isDestroyed() && x.view.webContents.isCurrentlyAudible())
-        })),
-        activeId: this.activeId,
-        pipHere: !!(t && t.pip),
-        url: shownUrl(url),
-        isNewtab: isNewtab(url),
-        isWeb: /^https?:/i.test(url),
-        translated: /\.translate\.goog$/i.test(hostOf(url)) || !!(t && t.translateSite && t.translateSite === AdBlocker.site(hostOf(url) || '')),
-        loading: !!(t && t.loading),
-        canGoBack: !!(wc && wc.navigationHistory.canGoBack()),
-        canGoForward: !!(wc && wc.navigationHistory.canGoForward()),
-        bookmarked: !!(url && /^https?:/i.test(url) && bookmarks.loaded && findBookmark(url)),
-        maximized: this.win.isMaximized(),
-        fullscreen: this.win.isFullScreen(),
-        lang: settings.data.lang,
-        memorySaverMin: settings.data.memorySaverMin,
-        restoreTabs: settings.data.restoreTabs,
-        hwAccel: settings.data.hwAccel !== false,
-        hwAccelActive: early.hwAccel !== false,
-        zoom: wc ? Math.round(wc.getZoomFactor() * 100) : 100,
-        closedCount: closedStack.length,
-        adblock: settings.data.adblock !== false,
-        adSiteOff: !!(url && /^https?:/i.test(url) && settings.data.adAllow.includes(AdBlocker.site(hostOf(url) || ''))),
-        blocked: (t && t.blocked) || 0,
-        blockedTotal: settings.data.adBlockedTotal || 0,
-        adRules: adblock.ruleCount,
-        perm: (() => {
-          const o = PERM.originOf(url); if (!o || !perms) return null;
-          const site = perms.site(o, partOf(t));
-          const asked = t && t.permAskedOrigin === o && t.permAsked ? [...t.permAsked] : [];
-          return { origin: o, site, asked, denied: t && t.permOrigin === o && t.permDenied ? [...t.permDenied] : [] };
-        })(),
-        ytAds: settings.data.ytAds !== false,
-        media: !!(t && (t.media || t.mediaSeen) && /^https?:/i.test(url)),
-        reader: !!(t && t.readerable && /^https?:/i.test(url) && settings.data.reader !== false), readerOn: isReader(url),
-        dl: dlSummary(),
-        isDefault: WINDOWS.isDefault(), canDefault: process.platform === 'win32',
-        pinned: webOpen ? EXT.pinnedExtensions() : [],
-        versions: { app: app.getVersion(), chrome: process.versions.chrome }
-      });
-    }, 16);
+    if (!this.uiReady || this.stateTimer || this.win.isDestroyed()) return;
+    this.stateTimer = setTimeout(() => { this.stateTimer = null; this.sendState(); }, 16);
+  }
+  sendState() {
+    if (this.win.isDestroyed() || this.ui.webContents.isDestroyed()) return;
+    this.applyTint();
+    const t = this.active();
+    const wc = t && t.view ? t.view.webContents : null;
+    const url = t ? t.url : '';
+    this.ui.webContents.send('state', {
+      winId: this.id, winCount: wins.filter(x => !x.win.isDestroyed() && x.private === this.private).length,
+      private: this.private,
+      tabs: this.tabs.map(x => ({
+        id: x.id,
+        title: x.title || (isNewtab(x.url) ? T('تبويب جديد', 'New tab') : isHistory(x.url) ? T('السجل', 'History') : isTasks(x.url) ? T('مدير المهام', 'Task manager') : isPasswords(x.url) ? T('كلمات السر', 'Passwords') : isSettings(x.url) ? T('الإعدادات', 'Settings') : isDownloads(x.url) ? T('التنزيلات', 'Downloads') : shownUrl(x.url)),
+        url: shownUrl(x.url), favicon: isInternal(x.url) ? 'app' : (x.favicon || ''),
+        loading: !!x.loading, discarded: !!x.discarded, muted: !!x.muted, pinned: !!x.pinned,
+        audible: !!(x.view && !x.view.webContents.isDestroyed() && x.view.webContents.isCurrentlyAudible())
+      })),
+      activeId: this.activeId,
+      pipHere: !!(t && t.pip),
+      url: shownUrl(url),
+      isNewtab: isNewtab(url),
+      isWeb: /^https?:/i.test(url),
+      translated: /\.translate\.goog$/i.test(hostOf(url)) || !!(t && t.translateSite && t.translateSite === AdBlocker.site(hostOf(url) || '')),
+      loading: !!(t && t.loading),
+      canGoBack: !!(wc && wc.navigationHistory.canGoBack()),
+      canGoForward: !!(wc && wc.navigationHistory.canGoForward()),
+      bookmarked: !!(url && /^https?:/i.test(url) && bookmarks.loaded && findBookmark(url)),
+      maximized: this.win.isMaximized(),
+      fullscreen: this.win.isFullScreen(),
+      lang: settings.data.lang,
+      memorySaverMin: settings.data.memorySaverMin,
+      restoreTabs: settings.data.restoreTabs,
+      hwAccel: settings.data.hwAccel !== false,
+      hwAccelActive: early.hwAccel !== false,
+      zoom: wc ? Math.round(wc.getZoomFactor() * 100) : 100,
+      closedCount: closedStack.length,
+      adblock: settings.data.adblock !== false,
+      adSiteOff: !!(url && /^https?:/i.test(url) && settings.data.adAllow.includes(AdBlocker.site(hostOf(url) || ''))),
+      blocked: (t && t.blocked) || 0,
+      blockedTotal: settings.data.adBlockedTotal || 0,
+      adRules: adblock.ruleCount,
+      perm: (() => {
+        const o = PERM.originOf(url); if (!o || !perms) return null;
+        const site = perms.site(o, partOf(t));
+        const asked = t && t.permAskedOrigin === o && t.permAsked ? [...t.permAsked] : [];
+        return { origin: o, site, asked, denied: t && t.permOrigin === o && t.permDenied ? [...t.permDenied] : [] };
+      })(),
+      ytAds: settings.data.ytAds !== false,
+      media: !!(t && (t.media || t.mediaSeen) && /^https?:/i.test(url)),
+      reader: !!(t && t.readerable && /^https?:/i.test(url) && settings.data.reader !== false), readerOn: isReader(url),
+      dl: dlSummary(),
+      isDefault: WINDOWS.isDefault(), canDefault: process.platform === 'win32',
+      pinned: webOpen ? EXT.pinnedExtensions() : [],
+      versions: { app: app.getVersion(), chrome: process.versions.chrome }
+    });
   }
 
   createTab(url, opts = {}) {
@@ -2445,6 +2444,7 @@ function setupIpc() {
   // the link a click was on (src/preload-newtab.js): pop-up blocking
   ipcMain.on('pop:gesture', (e, href) => { const t = tabOfWc(e.sender); if (t) t.gesture = { href: String(href || '').slice(0, 2048), t: Date.now() }; });
   ipcMain.on('pip:back', e => { const w = uiWin(e); const t = w && w.active(); if (t && t.pip && pip) pip.exit({ focus: true }); });
+  ipcMain.on('ui:ready', e => { const w = uiWin(e); if (w) { w.uiReady = true; w.sendState(); } });
   ipcMain.on('ui:expand', (e, on) => { const w = uiWin(e); if (!w) return; w.uiExpanded = typeof on === 'number' ? on : !!on; w.layout(); });
   ipcMain.on('win', (e, cmd) => {
     const w = uiWin(e); if (!w) return;
