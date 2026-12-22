@@ -1932,6 +1932,8 @@ const isYT = h => /(^|\.)youtube\.com$/i.test(h), isYTAny = h => /(^|\.)youtube(
 // TikTok or Instagram (and, in the tests only, a local stand-in for TikTok)
 const socialSite = host => (/(^|\.)tiktok\.com$/i.test(host || '') || (process.env.TZT_E2E && host === 'tt.localhost') ? 'tiktok'
   : /(^|\.)instagram\.com$/i.test(host || '') ? 'instagram' : null);
+/* the private window a popup window belongs to, if it does */
+const privateOf = wc => wins.find(w => w.private && w.partition && session.fromPartition(w.partition) === wc.session);
 const darkOf = (win, host) => (DARK_PAGES ? DARK.stateOf(host, win && win.darkSites) || 'new' : 'off');
 const topFrame = e => { try { return e.senderFrame.parent === null; } catch (x) { return false; } };
 function siteCfg(host) {
@@ -1979,7 +1981,7 @@ function setupSiteIpc() {
   ipcMain.on('site:cfg', (e, named) => {   // (Electron does not know the address yet in a window opened by a page of the same site)
     const t = tabOfWc(e.sender), host = senderHost(e) || (t ? '' : String(named || ''));
     if (!topFrame(e) || !host) { e.returnValue = {}; return; }   // (the first answer is the one that is sent)
-    if (!t) { e.returnValue = { dark: darkOf(wins.find(w => w.private && w.partition && session.fromPartition(w.partition) === e.sender.session), host) }; return; }   // a popup window
+    if (!t) { e.returnValue = { pk: pkMode(), fp: fpSeed(host), dark: darkOf(privateOf(e.sender), host) }; return; }   // a popup window
     t.dark = { state: darkOf(t.win, host), sure: false };
     e.returnValue = { ...siteCfg(host), dark: t.dark.state };
   });
@@ -1993,7 +1995,8 @@ function setupSiteIpc() {
   // frames inside a page follow the page you are on: its site decides the protection's changes, and whether it is shown as it was made
   ipcMain.on('frame:cfg', e => {
     const t = tabOfWc(e.sender); let top = ''; try { top = new URL(e.senderFrame.top.url).hostname; } catch (x) {}
-    e.returnValue = { fp: t ? fpSeed(top) : 0, dark: !DARK_PAGES ? '' : t && DARK.chosen(top, t.win.darkSites) ? 'light' : 'new' };
+    const w = t ? t.win : privateOf(e.sender);
+    e.returnValue = { fp: fpSeed(top), dark: !DARK_PAGES ? '' : DARK.chosen(top, w && w.darkSites) ? 'light' : 'new' };
   });
   ipcMain.on('site:code', (e, name) => {
     const h = senderHost(e);

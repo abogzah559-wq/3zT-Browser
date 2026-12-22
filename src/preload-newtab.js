@@ -37,7 +37,7 @@ function darkMode(state, tell) {
   // the rule in use now, in a style sheet the page does not see (not one of `cssOrigin: 'user'`: those cannot be removed again)
   let rule = '', key = null;
   const use = r => {
-    if (r === rule) return;
+    if (RULE[r] === RULE[rule]) { rule = r; return; }   // (every change is a new look at the whole page for Chromium)
     if (key !== null) webFrame.removeInsertedCSS(key);
     key = RULE[r] ? webFrame.insertCSS(RULE[r]) : null; rule = r;
   };
@@ -56,8 +56,10 @@ function darkMode(state, tell) {
   /* the colour seen at a point: the first solid one, going down. A layer you can see through (the shade of a cookie
      popup) only counts when there is nothing solid under it */
   const behind = els => { let thin = null; for (const el of els) { const c = back(el); if (c && c[1] > 0.9) return c[0]; if (c) thin ??= c[0]; } return thin; };
-  // Dark Reader is at work. Not remembered: it starts late now and then, and Chromium's own dark covers the wait
-  const reader = () => { const h = document.documentElement; return !!h && h.hasAttribute('data-darkreader-scheme'); };
+  // Dark Reader is at work, or still finding out whether it is wanted here: from the start of a page until then it has a
+  // dark style of its own there. Not remembered: it can be switched off at any time
+  const works = () => { const h = document.documentElement; return !!h && h.hasAttribute('data-darkreader-scheme'); };
+  const reader = () => works() || !!(document.head || document.documentElement || document).querySelector(':scope > style.darkreader--fallback');
   // the page says it is dark (its own style counts before its <meta>, as in Chromium)
   const says = () => {
     const was = rule; use(''); const own = getComputedStyle(document.documentElement).colorScheme; use(was);
@@ -97,9 +99,18 @@ function darkMode(state, tell) {
   const soon = ms => { if (!timer) timer = setTimeout(check, ms); };
   ipcRenderer.on('dark:set', (e, s) => { state = s; seen = told = ''; use(RULE[s] ? s : ''); soon(0); });
   // the site may switch its theme later, and Dark Reader comes when it likes: that changes attributes of <html> or <body>
-  const changed = new MutationObserver(() => (reader() && rule !== 'reader' && state !== 'light' ? check() : soon(250)));
+  let begun = false;
+  const changed = new MutationObserver(() => { if (!begun && document.documentElement) { begun = true; root(); } if (reader() && rule !== 'reader' && state !== 'light') check(); else soon(250); });
+  // its first style goes when it is not wanted: Chromium takes over at once
+  let had = false;
+  const first = new MutationObserver(() => {
+    const was = had; had = reader();
+    if (was && !had) { if (rule === 'reader') use(state === 'native' ? 'native' : ''); seen = ''; soon(0); }
+    if (works() || !had && document.readyState !== 'loading') first.disconnect(); else if (document.head) first.observe(document.head, { childList: true });
+  });
   const watch = el => { if (el) changed.observe(el, { attributes: true, attributeFilter: ['class', 'style', 'dark', 'theme', 'data-theme', 'data-mode', 'data-color-mode', 'data-color-scheme', 'data-bs-theme', 'data-darkreader-scheme'] }); };
-  changed.observe(document, { childList: true }); watch(document.documentElement);   // (<html> itself may still have to come)
+  const root = () => { const h = document.documentElement; watch(h); if (h) first.observe(h, { childList: true }); };
+  changed.observe(document, { childList: true }); root();   // (<html> itself may still have to come)
   document.addEventListener('DOMContentLoaded', () => { check(); watch(document.documentElement); watch(document.body); }, { once: true });
   addEventListener('load', () => { soon(0); setTimeout(soon, 1000, 0); }, { once: true });
   document.addEventListener('visibilitychange', () => soon(0));

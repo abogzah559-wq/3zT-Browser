@@ -579,6 +579,11 @@ async function passkeys() {
     { const tb = await toolbar(); await tb.ev(`ui.send('set', 'passkeys', true), 1`); tb.close(); await sleep(500); }
     const on = await clicked();
     ok('passkeys on: a passkey you ask for (after a click) still reaches Windows', on.win || on.res === 'waiting', `window ${on.win}, request ${on.res}`);
+    { // …and in a popup window ("Sign in with…" opens one)
+      const c = await open(); await c.ev(`window.open('/popup', '', 'width=420,height=400'), 1`, true); c.close();
+      const p = await connect(await find(u => u.endsWith(':8793/popup'), 30)); await poll(() => p.ev('typeof mine === "function"'), 10000);
+      await p.ev('mine()', true); await sleep(3000); const res = await p.ev('res2'), win = credUiShown(); await p.ev('ac2.abort(), 1'); credUiShown(); p.close();
+      ok('passkeys on: in a popup window too', win || res === 'waiting', `window ${win}, request ${res}`); }
     { const tb = await toolbar(); await tb.ev(`ui.send('set', 'passkeys', false), 1`); tb.close(); }
   } finally { srv.close(); }
 }
@@ -640,6 +645,9 @@ async function popups() {
     await click('ln'); await click('same'); await click('win');
     const a2 = await open();
     ok('pop-up blocking: links, the same site and sign-in windows still open', a2.includes('link') && a2.includes('same') && a2.includes('signin'), JSON.stringify(a2));
+    // what a page reads back from a drawing: changed the same way in a tab and in a popup window of one site, another way for another site
+    const drawn = async u => { const c = u ? await connect(await find(x => x.endsWith(u), 20)) : pc; const v = await c.ev(`(() => { const c = document.createElement('canvas'), g = c.getContext('2d'); g.fillStyle = '#48a'; g.fillRect(0, 0, 200, 60); g.fillStyle = '#eee'; g.font = '20px sans-serif'; g.fillText('drawing', 10, 40); return c.toDataURL(); })()`); if (u) c.close(); return v; };
+    const d = [await drawn(':8797/link'), await drawn(':8797/signin'), await drawn()]; ok('fingerprinting protection: the same in a tab and in a popup window of a site', d[0] === d[1] && d[0] !== d[2], `popup ${d[0] === d[1] ? 'as' : 'not as'} the tab, another site ${d[0] === d[2] ? 'the same' : 'different'}`);
     await click('blank');
     const a3 = await open();
     ok('pop-up blocking: an empty tab a script sends to another site is closed', !a3.includes('later'), JSON.stringify(a3));
@@ -753,11 +761,12 @@ async function tint() {
   const head = '<!doctype html><meta name="color-scheme" content="dark"><style>body{margin:0;background:#111}</style>';
   const pages = {
     '/solid': head + '<meta name="theme-color" content="#ff00ff"><div style="height:3px;background:#e00"></div><header style="height:90px;background:rgb(20,120,200)"></header><img src="/slow">',
-    '/mixed': head + '<meta name="theme-color" content="#336699"><header style="height:90px;background:linear-gradient(90deg,#000,#fff 25%,#f00 50%,#0f0 75%,#00f)"></header>'
+    '/mixed': head + '<meta name="theme-color" content="#336699"><header style="height:90px;background:linear-gradient(90deg,#000,#fff 25%,#f00 50%,#0f0 75%,#00f)"></header>',
+    '/again': '<!doctype html><html data-darkreader-scheme="dark"><style>body{margin:0;background:#111}</style><header style="height:90px;background:rgb(20,120,200)"></header>'   // (what Dark Reader does is not remembered)
   };
   const srv = http.createServer((q, r) => {
     if (q.url === '/slow') return;   // never answers: the page keeps loading
-    r.setHeader('Content-Type', 'text/html; charset=utf-8'); r.end(pages[q.url] || head);
+    r.setHeader('Content-Type', 'text/html; charset=utf-8'); r.end(pages[q.url.split('?')[0]] || head);
   }).listen(8801);
   const barTint = async () => { const tb = await toolbar(); const v = await tb.ev(`document.body.classList.contains('tinted') ? getComputedStyle(document.documentElement).getPropertyValue('--tint').trim() : ''`); tb.close(); return v; };
   const near = (v, rgb) => { const m = /rgb\((\d+),\s*(\d+),\s*(\d+)\)/.exec(v || ''); return !!m && rgb.every((x, i) => Math.abs(x - +m[i + 1]) <= 8); };
@@ -769,6 +778,10 @@ async function tint() {
     await go('http://tint-b.localhost:8801/mixed', true);
     const b = await poll(async () => { const v = await barTint(); return near(v, [0x33, 0x66, 0x99]) ? v : null; }, 6000, 150);
     ok('top bar: a header with no single colour uses the site\'s theme colour', !!b, b || await barTint());
+    await go('http://tint-c.localhost:8801/again', true); await poll(async () => near(await barTint(), [20, 120, 200]), 6000, 150);
+    const tb = await toolbar(); await tb.ev(`(() => { window.lost = 0; const see = () => { if (!document.body.classList.contains('tinted')) window.lost++; }; new MutationObserver(see).observe(document.body, { attributes: true, attributeFilter: ['class'] }); })()`);
+    await go('http://tint-c.localhost:8801/again?2', true); await sleep(3000); const lost = await tb.ev('window.lost'); tb.close();
+    ok('top bar: keeps its colour when another page of the same site opens in a new tab', lost === 0 && near(await barTint(), [20, 120, 200]), `left it ${lost} times, ${await barTint()}`);
   } finally { srv.close(); }
 }
 

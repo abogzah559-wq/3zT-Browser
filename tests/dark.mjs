@@ -34,8 +34,11 @@ const ODD = {
   meta: { html: page(`<meta name="color-scheme" content="light dark"><style>:root{color-scheme:light}${LIGHTLY}</style>`), dark: false },
   says: { html: page('<meta name="color-scheme" content="dark">'), dark: true },
   layer: { html: page(`<style>${LIGHTLY}</style>`, LAYER), dark: false, after: 'document.getElementById("layer").remove()' },
-  none: { html: page('<style>body{margin:0;background:color(srgb none 0.05 0.06)}</style>'), dark: true }
+  none: { html: page('<style>body{margin:0;background:color(srgb none 0.05 0.06)}</style>'), dark: true },
+  // Dark Reader's first style, taken away again a moment later: it is switched off for this site
+  leaves: { html: page(`<script>(s => { s.className = 'darkreader darkreader--fallback'; s.textContent = 'html,body,body :not(iframe){background-color:#181a1b!important;color:#e8e6e3!important}'; document.head.append(s); setTimeout(() => s.remove(), 900); })(document.createElement('style'))</script><style>${LIGHTLY}</style>`), dark: false }
 };
+if (KIND === 'heavy') delete ODD.leaves;   // (the real one is there)
 const PIC = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const srv = http.createServer((q, r) => {
   if (q.url === '/a.png') { r.setHeader('Content-Type', 'image/png'); return r.end(PIC); }
@@ -151,6 +154,8 @@ if (ONLY.includes('odd')) {
     const reload = async t => { const c = await connect(t || await b.find(at)); await c.send('Page.reload'); c.close(); await sleep(3500); };
     await b.go(`http://${at}`); await sleep(3500); test('darkened by itself', await spots(), false);
     await press(); await sleep(1200); test('as it was made, frames too', await spots(), true); await reload(); test('…and after a reload', await spots(), true);
+    { const had = (await b.targets()).map(t => t.id), c = await connect(await b.find(at)); await c.ev(`window.open(location.href, '', 'width=720,height=480'), 1`, true); c.close(); await sleep(3500);
+      const pop = (await b.targets()).find(t => !had.includes(t.id) && t.url.includes(at)); test('in a popup window of it too', await spots(pop), true); const p = await connect(pop); await p.ev('window.close(), 1').catch(() => {}); p.close(); await sleep(500); }
     await press(); await sleep(1200); test('darkened again', await spots(), false); await reload(); test('…and after a reload, darkened', await spots(), false);
     // a private window: its choice stays in it
     const old = (await b.targets()).map(t => t.id); { const tb = await b.toolbar(); await tb.ev(`ui.send('tab', 'incognito'), 1`); tb.close(); } await sleep(3000);

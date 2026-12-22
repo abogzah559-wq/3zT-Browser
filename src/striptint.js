@@ -3,13 +3,14 @@
  * The colour behind the toolbar: the site's own, read once from the top edge of its page and kept while 3zT is open,
  * so it never changes under you. A site is read again only when it changed between dark and light.
  * Only a page that is on screen, has a size and knows whether it is dark (darkmode.js) is read; until then the bar
- * keeps its own look. A header that is a picture or a gradient has no single colour: then the site's declared theme
+ * has the colour of the site's page before it, or its own look. A header that is a picture or a gradient has no single colour: then the site's declared theme
  * colour, or none.
  */
 const { hostOf } = require('./urls');
 
 const WORLD = 1998, AGAIN_MS = 400;
 const cache = new Map();   // "host state" -> [r,g,b], or 'none'
+const last = new Map();    // host -> the state its last page had: what a new page of it is taken for until it has told
 const light = c => (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) / 255 > 0.6;
 
 /* <meta name="theme-color"> as [r,g,b], two frames after now (what was just decided is on screen by then) */
@@ -44,9 +45,11 @@ async function band(view) {
 /* the colour for this tab, or null for the bar's own look. tab.dark: { state, sure } (sure: its page has told).
    `shown()`: the tab is still what its window shows */
 function colourOf(tab, shown, changed) {
-  const host = /^https?:/i.test(tab.url) ? hostOf(tab.url) : ''; if (!host || !tab.dark) return null;
-  const key = host + ' ' + tab.dark.state, got = cache.get(key);
-  if (got === undefined && tab.dark.sure && !(tab.dark.missed > 2) && !tab.tintBusy && tab.view && !tab.pip && shown()) read(tab, key, shown).then(changed);
+  const host = /^https?:/i.test(tab.url) ? hostOf(tab.url) : ''; if (!host) return null;
+  const { state, sure } = tab.dark || { state: 'new' };   // (nothing yet: its page has not begun)
+  if (sure) last.set(host, state);
+  const key = host + ' ' + (sure || state !== 'new' ? state : last.get(host)), got = cache.get(key);
+  if (got === undefined && sure && !(tab.dark.missed > 2) && !tab.tintBusy && tab.view && !tab.pip && shown()) read(tab, key, shown).then(changed);
   return Array.isArray(got) ? got : null;
 }
 async function read(tab, key, shown) {
@@ -60,7 +63,7 @@ async function read(tab, key, shown) {
     if (!still()) return;                            // read again when it is shown again
     if (col === undefined) { dark.missed = (dark.missed || 0) + 1; return; }
     if (!col && Array.isArray(theme)) col = theme;   // (Chromium darkens light sites, but not their declared colour)
-    if (cache.size > 500) cache.clear();             // (a long session: kept small)
+    if (cache.size > 500) { cache.clear(); last.clear(); }             // (a long session: kept small)
     cache.set(key, col && !(darkPage && light(col)) ? col : 'none');
   } catch (e) { dark.missed = (dark.missed || 0) + 1; } finally { tab.tintBusy = false; }
 }
