@@ -14,8 +14,8 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
 
 ### Changed
 - Electron 45.8.2 (from 45.1.0): the security fixes of Chromium since then.
-- The window opens first, and the rest is read behind it: history, icons, downloads, extensions, the block lists and the
-  cookie popup rules. Websites still wait for the last three, so nothing gets past them on the first page.
+- The window opens first, and the rest is read behind it: history, icons, downloads, the cookie popup rules, extensions
+  and the block lists. Websites still wait for the last two, so nothing gets past them on the first page.
 - Opening 3zT with a link loads that link alone; the tabs of last time sleep until they are opened.
 - A tab opened in the background has its real size from the beginning (sites used to be laid out for a width of zero).
 - Websites that are dark by themselves are recognised from what is on the screen, not guessed from their first moment,
@@ -24,6 +24,8 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
   English, the close button always in the corner. They move at once when the language changes.
 - The clock and the date are centred by what is drawn, not by the box around it, with every font; the space between them
   follows the clock's size.
+- `Enter` in the AI mode of the new tab page, and `Ctrl+Enter`, take the text to the AI that is chosen (they used to go
+  to Google AI whatever was chosen). Gemini takes no text from an address: it is copied, to paste there.
 - The toolbar takes a site's colour once the page has settled, and never shows the light colour of a page still loading.
 - The new tab page shows its clock and search box before its video, and asks Google Fonts for nothing until you
   choose a font from its list or open the list.
@@ -55,6 +57,7 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
   does not have is filled in under both names now.
 - The tab of the new tab page was called by its Arabic name in the English interface.
 - Settings or bookmarks that could not be written because another program held the file are written again a moment later.
+- The first requests of a page could pass the blocker when they came before the word that the page had opened.
 - The setup: an app folder that another program is using stays whole and the update goes in the next time, the browser is
   opened again only after the new version is in place, and two setups cannot run at the same time.
 

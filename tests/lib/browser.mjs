@@ -152,12 +152,12 @@ class Browser {
   }
   tree() { return tree(this.pid, this.mark, this.started); }
   usage() { return usage(this.tree().map(p => p.pid)); }
-  // the way a person closes it: its windows are asked to close, and it ends by itself
+  // the way a person closes it: its windows are asked to close, and it ends by itself (false: it had to be ended)
   async quit(ms = 15000) {
     if (WIN) try { execFileSync('taskkill', ['/PID', String(this.pid)], { stdio: 'ignore', timeout: 30000 }); } catch (e) {} else try { process.kill(this.pid, 'SIGTERM'); } catch (e) {}
     const gone = await poll(() => { try { process.kill(this.pid, 0); return false; } catch (e) { return true; } }, ms, 100);
-    if (!gone) return this.stop();
-    this.stopped = true;
+    if (!gone) { await this.stop(); return false; }
+    return this.stopped = true;
   }
   async stop() {
     if (this.stopped) return; this.stopped = true;

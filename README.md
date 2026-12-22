@@ -79,7 +79,7 @@ newer installer and verifies both its SHA-256 digest and an Ed25519 signature pr
 workflow (the private key exists only in the repository's secrets; the public key is built into the
 browser). The update is installed silently when the browser is closed, and a short note with the release
 notes appears on the next start. *Settings → About → Check for updates* checks immediately. When only 3zT's own code
-changed, the update is its app folder alone (about 3 MB); if that version does not manage to open a window twice in a
+changed, the update is its app folder alone (about 4 MB); if that version does not manage to open a window twice in a
 row, the version before it comes back by itself. Version 0.8.0 and copies moved by hand without the installer do not
 update: [download the installer](https://github.com/abogzah559-wq/3zT-Browser/releases/latest) once.
 
@@ -431,7 +431,8 @@ trackers.
 
 - No account, sync, telemetry or crash reporting.
 - Network connections made by 3zT itself, apart from the sites you visit:
-  - Google, for search suggestions and translation when used;
+  - Google, for search suggestions and translation when used, and for the icon of a shortcut on the new tab page that
+    has none saved yet (the shortcut's address);
   - `easylist.to`, for the filter lists;
   - `filters.adtidy.org`, for AdGuard Base filter's YouTube rules (checked every 12 hours, downloaded only when changed);
   - `cdn.jsdelivr.net`, for AdGuard's scriptlet library (one pinned release);
@@ -446,7 +447,7 @@ trackers.
   - Google's extension servers, when installing or updating a Chrome Web Store extension;
   - `github.com` (and `api.github.com` as a fallback), every few hours, to check for updates (installed copies only);
   - for the video downloader, the site being downloaded from, and GitHub / Codeberg for newer tools (once a day while
-    the downloader is used, and when a download fails);
+    the downloader is used, and at most once an hour when a download fails);
   - `fonts.googleapis.com` and `fonts.gstatic.com`, only when you give the new tab page a font from its list
     (not the default one or one of your own) or open the list, which shows each font in its own letters.
 - Cookie-popup rules and the reader view run locally; nothing is sent anywhere.
@@ -498,7 +499,7 @@ Everything is stored locally in `%APPDATA%\3zT Browser`:
 | `social-layout\` | The latest names of TikTok's page parts for the TikTok layout |
 | `media\tools\` | The downloader's self-updating copies of yt-dlp and gallery-dl |
 | `logs\3zt.log` | Error log (capped at 1 MB) and YouTube error 151 recoveries, useful for bug reports |
-| `logs\startup.jsonl` | How long the last 30 starts took, step by step (times and the version only) |
+| `logs\startup.jsonl` | How long the last 30 starts took, step by step (the date, the version, the times, the number of tabs and whether a link opened it; no addresses) |
 | other files | Chromium's cookies, cache and site storage |
 
 Tab preview images are kept in memory only and are never written to disk.

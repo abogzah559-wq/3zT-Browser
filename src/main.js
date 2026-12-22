@@ -326,7 +326,7 @@ class Win {
         const asked = t && t.permAskedOrigin === o && t.permAsked ? [...t.permAsked] : [];
         return { origin: o, site, asked, denied: t && t.permOrigin === o && t.permDenied ? [...t.permDenied] : [] };
       })(),
-      asMade: DARK_PAGES && /^https?:/i.test(url) ? DARK.chosen(new URL(url).hostname, this.darkSites) : null,
+      asMade: DARK_PAGES && /^https?:/i.test(url) ? DARK.chosen(hostOf(url), this.darkSites) : null,
       ytAds: settings.data.ytAds !== false,
       media: !!(t && (t.media || t.mediaSeen) && /^https?:/i.test(url)),
       reader: !!(t && t.readerable && /^https?:/i.test(url) && settings.data.reader !== false), readerOn: isReader(url),
@@ -1151,7 +1151,7 @@ function detachToNewWindow(t, at) {
   const nb = from.win.isMaximized() || from.win.isFullScreen() ? (from.win.getNormalBounds ? from.win.getNormalBounds() : from.win.getBounds()) : from.win.getBounds();
   const bounds = { width: nb.width, height: nb.height, x: at ? at.x : nb.x + 40, y: at ? at.y : nb.y + 40 };
   const nw = new Win({ bounds, private: from.private });
-  if (from.private) nw.partition = from.partition;   // keep the same incognito session
+  if (from.private) { nw.partition = from.partition; nw.darkSites = from.darkSites; }   // keep the same incognito session
   from.releaseTab(t);
   nw.adoptTab(t);
   if (!from.tabs.length) from.win.close();
@@ -1337,6 +1337,8 @@ function setupSession(ses) {
     let page = '';
     try { page = d.frame && d.frame.top ? d.frame.top.url : (d.webContents ? d.webContents.getURL() : ''); } catch (e) {}
     if (!page) { try { page = d.webContents ? d.webContents.getURL() : ''; } catch (e) {} }
+    // (a page's first requests can come before the word that it has opened: they say themselves where they are from)
+    if (!/^https?:/i.test(page)) page = d.referrer || '';
     if (!/^https?:/i.test(page)) return cb({});            // only websites (not our own pages)
     const ph = hostOf(page);
     if (ph && settings.data.adAllow.includes(AdBlocker.site(ph))) return cb({});
@@ -2229,10 +2231,10 @@ function setupIpc() {
       }
       case 'darkSite': {   // this site as it was made, or darkened automatically again
         if (!t || !/^https?:/i.test(t.url)) break;
-        const at = x => new URL(x.url).hostname, site = h => siteOf(h) || h, host = at(t);
+        const at = x => (URL.canParse(x.url) ? new URL(x.url).hostname : ''), site = h => siteOf(h) || h, host = at(t); if (!host) break;
         DARK.toggle(host, w.darkSites);
         for (const x of allTabs()) {   // (what is chosen in a private window stays in it)
-          if (!x.view || !/^https?:/i.test(x.url) || site(at(x)) !== site(host) || w.darkSites && x.win !== w) continue;
+          if (!x.view || !/^https?:/i.test(x.url) || site(at(x)) !== site(host) || w.darkSites && x.win.darkSites !== w.darkSites) continue;
           const state = darkOf(x.win, at(x)), wc = x.view.webContents;
           for (const f of wc.mainFrame.framesInSubtree) f.send('dark:set', f === wc.mainFrame || state === 'light' ? state : 'new');
         }
@@ -2646,7 +2648,10 @@ app.whenReady().then(async () => {
   const link = WINDOWS.urlFromArgv(process.argv), prepare = () => prepareForWeb().catch(e => logError('start', e));
   // a website is the first page: its connection is opened, and what it needs is prepared, while the window is made
   const site = link || lastSite(); let prepared = null;
-  if (site) { if (/^https?:/i.test(site)) session.defaultSession.preconnect({ url: site }); prepared = prepare(); }
+  if (site) {
+    if (/^https?:/i.test(site)) try { session.defaultSession.preconnect({ url: site }); } catch (e) {}   // (an address typed wrong)
+    prepared = prepare();
+  }
   openWindows(link); const first = wins.at(-1);
   importOnce();   // (before the first page asks for the bookmarks)
   // the bar and the page have the computer to themselves until they are drawn, unless a website is already waiting
@@ -2654,9 +2659,9 @@ app.whenReady().then(async () => {
   const drawn = view => new Promise(done => view.webContents.once('ready-to-show', done));
   await Promise.race([webAsked, Promise.all([ui, page].map(drawn)), new Promise(done => setTimeout(done, 1500))]);
 
-  const late = setTimeout(() => { logError('start', 'websites opened before everything was ready'); openWeb(); }, 15000);
-  await (prepared || prepare());
-  clearTimeout(late);
+  let timer; const late = new Promise(done => { timer = setTimeout(() => { logError('start', 'websites opened before everything was ready'); done(); }, 15000); });
+  await Promise.race([prepared || prepare(), late]);
+  clearTimeout(timer);
   START.mark('data'); openWeb();
 
   await Promise.all([bookmarks.ready, history.ready, favStore.ready]);

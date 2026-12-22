@@ -26,7 +26,7 @@ const PAGE = `<!doctype html><title>page</title><script src="http://only-in-the-
 <script>const tell = v => fetch('/tell?' + new URLSearchParams(v));
 addEventListener('DOMContentLoaded', () => tell({ page: location.pathname, width: innerWidth, script: document.documentElement.dataset.marker || '' }));</script>`;
 const srv = http.createServer((q, r) => {
-  const u = new URL(q.url, 'http://' + q.headers.host);
+  let u; try { u = new URL(q.url, 'http://' + q.headers.host); } catch (e) { r.statusCode = 400; return r.end(); }
   if (u.hostname === 'only-in-the-list.test') { seen.ads++; r.setHeader('Content-Type', 'text/javascript'); return r.end(''); }
   if (u.pathname === '/tell') { const v = Object.fromEntries(u.searchParams); seen.told[v.page] = v; return r.end(); }
   if (!/text\/html/.test(q.headers.accept)) { r.statusCode = 404; return r.end(); }
@@ -65,9 +65,21 @@ for (; round <= ROUNDS; round++) {
   const back = await poll(() => seen.told['/behind'], 5000, 100); c.close();
   count('width', back && +back.width > 1000, JSON.stringify(back));
   const all = b.tree().map(p => p.pid);
-  await b.quit(); await sleep(5000);
+  const alone = await b.quit(); await sleep(5000);
   const left = all.filter(pid => { try { process.kill(pid, 0); return true; } catch (e) { return false; } });
-  count('gone', !left.length, left.length + ' left');
+  count('gone', alone && !left.length, alone ? left.length + ' left' : 'had to be ended');
+}
+/* addresses typed wrong that Chromium refuses: the page of last time, or the link it is started with */
+for (const [what, url, link] of [['the last page', 'http://site.test:99999/'], ['the last page', 'http://exa mple.test/x'], ['the last page', 'http://[bad'], ['a link', '', 'http://%%%/']]) {
+  const tabs = [{ url: 'http://site.test/tab0', title: 'Tab 0' }, { url: url || 'http://site.test/tab1', title: 'Tab 1' }];
+  fs.writeFileSync(path.join(dir, 'session.json'), JSON.stringify({ windows: [{ ...session.windows[0], active: 1, tabs }] }));
+  seen = { pages: [], ads: 0, told: {} };
+  const b = launch({ exe, app: app[0], port: 9448, args: [...JSON.parse(process.env.E2E_ARGS || '[]'), '--no-proxy-server', `--host-resolver-rules=MAP *.test 127.0.0.1:${srv.address().port}`, ...(link ? [link] : [])] });
+  const t = await b.find('ui/toolbar.html', 40), bar = t && await connect(t), n = bar && await poll(() => bar.ev('typeof S === "object" && S.tabs && S.tabs.length'), 10000, 200);
+  if (bar) await bar.ev(`ui.send('tab', 'go', { text: 'http://site.test/good', newTab: true }), 1`);
+  const works = bar && await poll(() => seen.told['/good'], 10000, 100), after = bar && await poll(() => bar.ev('S.tabs.length === ' + (n + 1)), 5000, 200);
+  if (bar) bar.close(); await b.quit();
+  ok(`an address that is not one, ${what} (${url || link}): the window opens with its tabs, and websites load`, n >= 2 && works && after, `window ${!!bar}, tabs ${n}, a website ${!!works}, its tab ${!!after}`);
 }
 srv.close();
 const all = (what, name) => ok(name, fine[what] === ROUNDS, `${fine[what]} of ${ROUNDS}`);
@@ -75,6 +87,6 @@ all('alone', 'start with a link: only the link loads, the 8 tabs of last time sl
 all('script', 'start with a link: an extension\'s script runs in the first page');
 all('list', 'start with a link: the first page requests nothing from a host of the full block lists');
 all('width', 'a tab opened behind the page has a real width when its page is ready');
-all('gone', '5 seconds after closing no process is left');
+all('gone', 'it closes by itself, and 5 seconds later no process is left');
 ok('nothing starts with Windows', autoStart() === before);
 process.exit(report('startup', bad.slice(0, 20).join('\n')));
