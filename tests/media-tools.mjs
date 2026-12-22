@@ -1,6 +1,7 @@
 // The downloader's engine with tools of our own in place of the real ones: how a link is tried (YouTube first without
 // the account), and how the tools stay current: looked for once a day and after a failure, only used with the published
-// checksum, never while in the way of what is running. No website and no browser is needed.   node tests/media-tools.mjs
+// checksum, never while in the way of what is running. No website and no browser is needed, but Linux: the tools
+// are scripts.   node tests/media-tools.mjs
 import { createRequire } from 'node:module';
 import crypto from 'node:crypto';
 import fs from 'node:fs';

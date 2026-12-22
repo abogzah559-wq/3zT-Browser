@@ -13,7 +13,7 @@ const [exe, ...app] = process.argv.slice(2), ONLY = (process.env.LOOKS_ONLY || '
 const SIZES = [[800, 600], [1366, 768], [1920, 1080]], SCALES = [1, 1.25, 1.5], LANGS = ['ar', 'en'];
 const srv = http.createServer((q, r) => { r.setHeader('Content-Type', 'text/html'); r.end('<title>page</title><p>a page</p>'); });
 await new Promise(done => srv.listen(0, '127.0.0.1', done)); const PAGE = `http://127.0.0.1:${srv.address().port}/`;
-const dir = freshProfile({ 'settings.json': { lang: 'ar', restoreTabs: true } });
+const dir = freshProfile({ 'settings.json': { lang: 'ar', restoreTabs: true, bounds: { x: 30, y: 30, width: 900, height: 600 } } });
 const start = () => launch({ exe, app: app[0], profile: dir, port: 9451, args: JSON.parse(process.env.E2E_ARGS || '[]') });
 let b = start(); await b.firstPage(); await sleep(5000);
 
@@ -22,6 +22,7 @@ const tally = {}, check = (what, good, detail) => { const t = tally[what] = tall
 const tell = () => { for (const [what, t] of Object.entries(tally)) { ok(what, !t.bad.length, `${t.n - t.bad.length} of ${t.n}${t.bad.length ? ': ' + t.bad.slice(0, 4).join(' | ') : ''}`); delete tally[what]; } };
 const size = (c, [width, height], deviceScaleFactor) => c.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor, mobile: false });
 const bar = async code => { const tb = await b.toolbar(); try { return await tb.ev(code, true); } finally { tb.close(); } };
+const newTab = async () => { await bar(`ui.send('tab', 'new'), 1`); await sleep(500); };
 // (of several such pages, the one on screen)
 const front = async what => poll(async () => { for (const t of (await b.targets()).filter(t => t.type === 'page' && t.url.includes(what))) { const c = await connect(t); if (await c.ev(`document.visibilityState`) === 'visible') return c; c.close(); } }, 15000);
 const set = (k, v) => bar(`ui.send('set', ${JSON.stringify(k)}, ${JSON.stringify(v)}), 1`);
@@ -84,7 +85,7 @@ async function buttons() {
 
 /* ---------- the clock and the date ---------- */
 async function clock() {
-  await b.go('', true); const c = await front('newtab.html'); await sleep(1500);
+  await newTab(); const c = await front('newtab.html'); await sleep(1500);
   const fonts = JSON.parse(await c.ev(`JSON.stringify(Object.keys(FONTS).filter(k => k !== 'sys'))`));
   // an uploaded font with measurements that make no sense: Tajawal's letters, raised, in a very tall line
   await c.ev(`(async () => { const f = ${JSON.stringify(process.env.LOOKS_FONT ? fs.readFileSync(process.env.LOOKS_FONT).toString('base64') : '')}; if (f) await put('font', new Blob([Uint8Array.from(atob(f), x => x.charCodeAt(0))])); })()`);
@@ -130,7 +131,7 @@ async function clock() {
 
 /* ---------- the AI button's list ---------- */
 async function ai() {
-  const page = async () => { await b.go('', true); const c = await front('newtab.html'); await c.send('Page.bringToFront'); await poll(() => c.ev(`typeof showAiMenu === 'function'`)); await sleep(700);
+  const page = async () => { await newTab(); const c = await front('newtab.html'); await c.send('Page.bringToFront'); await poll(() => c.ev(`typeof showAiMenu === 'function'`)); await sleep(700);
     // where it goes is only written down; the page stays
     await c.send('Page.enable'); await c.send('Fetch.enable', { patterns: [{ urlPattern: 'https://*', resourceType: 'Document', requestStage: 'Request' }] }); c.went = [];
     c.on(m => { if (m.method === 'Fetch.requestPaused') { c.went.push(m.params.request.url); c.send('Fetch.failRequest', { requestId: m.params.requestId, errorReason: 'Aborted' }); } }); return c; };
