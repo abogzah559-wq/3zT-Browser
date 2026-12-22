@@ -425,11 +425,23 @@ two rounds in opposite order:
 | 0.9.0 | 407 MB (7) | **392 MB** (10) | 870 MB (34) |
 | 0.13.0 | **390 MB** (7) | 454 MB (10) | 906 MB (34) |
 | 0.14.0 | 388 MB (7) | 450 MB (10) | **360 MB** (10) |
+| 0.23.0 | **397 MB** (7) | not measured | 654 MB (21) |
 
 Results vary between runs; Chrome's process count in particular differs from run to run. In most runs
 3zT used roughly half of Chrome's memory and slightly less than Brave. Without extensions installed in
 the other browsers, these figures understate the difference for users who rely on the extensions listed
 above.
+
+**Start** ([`tests/measure.mjs`](tests/measure.mjs)) — from starting the program to its first window on the screen, medians
+of 10 on one GitHub-hosted Windows runner, 22 December 2026. *Cold*: the program's files are no longer in memory;
+*warm*: it was open a moment ago. *Used*: a profile with 30 tabs, a long history and two extensions.
+
+| | 0.22.1 | 0.23.0 | Google Chrome |
+|---|---|---|---|
+| Cold, new profile | 976 ms | **675 ms** | 1543 ms |
+| Warm, new profile | 329 ms | **137 ms** | 258 ms |
+| Cold, used profile | 1367 ms | **730 ms** | — |
+| Warm, used profile | 560 ms | **136 ms** | — |
 
 **Page load** ([`tests/speed.mjs`](tests/speed.mjs)) — six sites, empty and warm cache, medians of two
 passes. All three browsers share the Chromium engine and load pages in about the same time; the ranking
