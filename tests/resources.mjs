@@ -34,9 +34,10 @@ async function ev(t, expr) { const c = await connect(t); const v = await c.ev(ex
 let firstBar = null, firstTab = null;
 const send = js => ev(firstBar, js);
 const chrome = async (method, params) => { const c = await connect(await (await fetch(`http://127.0.0.1:${br.port}/json/version`)).json()); const r = await c.send(method, params); c.close(); return r.result; };
+const navigate = async url => { const c = await connect(firstTab); await c.send('Page.navigate', { url }); c.close(); };
 const DO = other ? {
   ready: async () => { firstTab = await br.firstPage(); await chrome('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: br.mark }); },
-  go: (url, newTab) => (newTab ? chrome('Target.createTarget', { url }) : ev(firstTab, `location.href = ${JSON.stringify(url)}`)),
+  go: (url, newTab) => (newTab ? chrome('Target.createTarget', { url }) : navigate(url)),
   secondWindow: () => chrome('Target.createTarget', { url: 'about:blank', newWindow: true }),
   closeOthers: async () => { for (const t of await br.targets()) if (t.type === 'page' && t.id !== firstTab.id) await chrome('Target.closeTarget', { targetId: t.id }); }
 } : {

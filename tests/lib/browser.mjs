@@ -49,11 +49,11 @@ export function freshProfile(files = {}, dir) {
 
 /* ---------- processes ---------- */
 const powershell = cmd => execFileSync('powershell', ['-NoProfile', '-Command', cmd], { maxBuffer: 1 << 26 }).toString();
-/* every process: { pid, ppid, name, path, cmd } */
+/* every process: { pid, ppid, name, path, cmd, born } (born: when it started, in ms; only on Windows, where the number of an ended process is soon used again) */
 export function processes() {
   if (WIN) {
-    const out = powershell(`Get-CimInstance Win32_Process | ForEach-Object { '{0}|{1}|{2}|{3}|{4}' -f $_.ProcessId, $_.ParentProcessId, $_.Name, $_.ExecutablePath, $_.CommandLine }`);
-    return out.split(/\r?\n/).map(l => /^(\d+)\|(\d+)\|([^|]*)\|([^|]*)\|(.*)$/.exec(l)).filter(Boolean).map(m => ({ pid: +m[1], ppid: +m[2], name: m[3], path: m[4], cmd: m[5] }));
+    const out = powershell(`Get-CimInstance Win32_Process | ForEach-Object { '{0}|{1}|{2}|{3}|{4}|{5}' -f $_.ProcessId, $_.ParentProcessId, $_.Name, $_.ExecutablePath, ([DateTime]$_.CreationDate).ToUniversalTime().Ticks, $_.CommandLine }`);
+    return out.split(/\r?\n/).map(l => /^(\d+)\|(\d+)\|([^|]*)\|([^|]*)\|(\d*)\|(.*)$/.exec(l)).filter(Boolean).map(m => ({ pid: +m[1], ppid: +m[2], name: m[3], path: m[4], born: +m[5] / 1e4 - 62135596800000, cmd: m[6] }));
   }
   const list = [];
   for (const d of fs.readdirSync('/proc').filter(n => /^\d+$/.test(n))) {
@@ -66,18 +66,18 @@ export function processes() {
   return list;
 }
 /* a process started here and everything it started; `mark` also finds what names our temporary folder
-   (Chrome may start itself again without the test as its parent) */
-export function tree(pid, mark) {
-  const all = processes(), keep = new Set([pid]);
+   (Chrome may start itself again without the test as its parent). `since`: when it was started */
+export function tree(pid, mark, since = 0) {
+  const all = processes(), keep = new Set([pid]), born = new Map(all.map(p => [p.pid, p.born]));
   if (mark) for (const p of all) if (p.cmd.includes(mark) && p.pid !== process.pid) keep.add(p.pid);
-  for (let n = -1; n !== keep.size;) { n = keep.size; for (const p of all) if (keep.has(p.ppid)) keep.add(p.pid); }
-  return all.filter(p => keep.has(p.pid));
+  for (let n = -1; n !== keep.size;) { n = keep.size; for (const p of all) if (keep.has(p.ppid) && (!p.born || p.born >= (born.get(p.ppid) || since - 1000))) keep.add(p.pid); }
+  return all.filter(p => keep.has(p.pid) && (!p.born || p.born >= since - 1000));
 }
 /* what these processes use now: how many, memory in MB, and CPU time so far in ms by process id */
 export function usage(pids) {
   let rows;
   if (WIN) {
-    rows = powershell(`Get-Process -Id ${pids.join(',')} -ErrorAction SilentlyContinue | ForEach-Object { '{0} {1} {2} {3}' -f $_.Id, $_.WorkingSet64, $_.PrivateMemorySize64, [math]::Round($_.TotalProcessorTime.TotalMilliseconds) }`)
+    rows = powershell(`Get-Process -Id ${pids.join(',')} -ErrorAction SilentlyContinue | ForEach-Object { '{0} {1} {2} {3}' -f $_.Id, $_.WorkingSet64, $_.PrivateMemorySize64, [math]::Round($_.TotalProcessorTime.TotalMilliseconds) }; exit 0`)   // (one that has just ended is no error)
       .trim().split(/\r?\n/).filter(Boolean).map(l => l.split(' ').map(Number));
   } else {
     rows = pids.map(p => { try {
@@ -136,7 +136,7 @@ class Browser {
     return null;
   }
   // the tab it opens with
-  firstPage(tries = 160) { return this.find(u => (this.is3zt ? u.includes('newtab.html') : !/^(chrome|devtools|brave)/.test(u)), tries); }
+  firstPage(tries = 160) { return this.find(u => (this.is3zt ? u.includes('newtab.html') : !/^(devtools|chrome-extension):/.test(u)), tries); }
   async toolbar() { return connect(await this.find('ui/toolbar.html')); }
   async go(text, newTab = true) { const tb = await this.toolbar(); await tb.ev(`ui.send('tab','go',${JSON.stringify({ text, newTab })}),1`); tb.close(); }
   // the way Windows opens a link: the program again, with the address
@@ -149,7 +149,7 @@ class Browser {
     await c.send('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { includedCategories: categories, excludedCategories: ['*'] } });
     await sleep(ms); await c.send('Tracing.end'); await Promise.race([done, sleep(30000)]); c.close(); return events;
   }
-  tree() { return tree(this.pid, this.mark); }
+  tree() { return tree(this.pid, this.mark, this.started); }
   usage() { return usage(this.tree().map(p => p.pid)); }
   // the way a person closes it: its windows are asked to close, and it ends by itself
   async quit(ms = 15000) {
@@ -180,9 +180,9 @@ export function launch(o) {
 }
 /* the same, timed from outside until its first window is on screen: the browser has `.windowMs` (Windows only) */
 export function launchTimed({ cold = false, ...o }) {
-  o = command(o);
+  o = command(o); const started = Date.now();
   const r = JSON.parse(execFileSync('python', [path.join(OUT, '..', 'lib', 'windows.py'), 'start', ...(cold ? ['--cold'] : []), o.exe, ...o.args.all], { env: o.env }).toString());
-  return new Browser({ pid: r.pid }, { ...o, args: o.args.own, windowMs: r.ms });
+  return new Browser({ pid: r.pid }, { ...o, args: o.args.own, windowMs: r.ms, started });
 }
 function command({ exe, app, port, args = [], env = {}, other = false, profile, log }) {
   let mark;
