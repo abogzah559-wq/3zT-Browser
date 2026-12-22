@@ -5,7 +5,7 @@
 const makeStore = require('./store');
 
 const settings = makeStore('settings.json', {
-  lang: 'ar', memorySaverMin: 15, restoreTabs: true, extensions: [], bookmarksImported: false,
+  lang: 'ar', winSide: 'auto', winY: 0, memorySaverMin: 15, restoreTabs: true, extensions: [], bookmarksImported: false,
   favImported: false, ntpImported: false, hwAccel: true,
   adblock: true, adAllow: [], adBlockedTotal: 0,
   ytAds: true, dlAsk: true, pinnedExt: [], extImported: false, pwNever: [],

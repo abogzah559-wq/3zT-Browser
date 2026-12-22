@@ -30,6 +30,7 @@ const YTRULES = require('./ytrules');
 const WINDOWS = require('./default-browser');
 const DARK = require('./darkmode');
 const TINT = require('./striptint');
+const makeDownloaderWindows = require('./downloaderwin');
 
 if (process.platform === 'win32') app.setAppUserModelId(PROFILE.appId);
 if (early.hwAccel === false) app.disableHardwareAcceleration();
@@ -79,7 +80,7 @@ function logError(kind, err) {
 process.on('uncaughtException', err => logError('uncaught', err));
 process.on('unhandledRejection', err => logError('unhandled', err));
 
-// the downloader's preview of sites that only send their video with their own headers (TikTok): see previewLink
+// the downloader's preview of sites that only send their video with their own headers (TikTok): see downloaderwin.js
 protocol.registerSchemesAsPrivileged([{ scheme: 'ztpv', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } }]);
 
 /* ---------- paths ---------- */
@@ -90,7 +91,6 @@ const TASKS_FILE = path.join(SRC, 'newtab', 'tasks.html');
 const PASSWORDS_FILE = path.join(SRC, 'newtab', 'passwords.html');
 const SETTINGS_FILE = path.join(SRC, 'newtab', 'settings.html');
 const DOWNLOADS_FILE = path.join(SRC, 'newtab', 'downloads.html');
-const MEDIA_FILE = path.join(SRC, 'newtab', 'media.html');
 const READER_FILE = path.join(SRC, 'newtab', 'reader.html');
 const NEWTAB_URL = pathToFileURL(NEWTAB_FILE).href;
 const HISTORY_URL = pathToFileURL(HISTORY_FILE).href;
@@ -181,7 +181,7 @@ class Win {
     });
     this.ui.setBackgroundColor('#00000000');
     this.win.contentView.addChildView(this.ui);
-    this.ui.webContents.loadFile(UI_FILE, { query: { lang: settings.data.lang } });   // (its first picture is in the right direction)
+    this.ui.webContents.loadFile(UI_FILE, { query: { lang: settings.data.lang, look: JSON.stringify(winLook(this.win)) } });   // (its first picture is in the right direction)
     this.ui.webContents.on('before-input-event', (e, input) => { if (handleKey(this, input)) e.preventDefault(); });
     this.ui.webContents.once('did-finish-load', () => {
       START.mark('bar'); UPD.settled();
@@ -226,8 +226,7 @@ class Win {
       if (this.private && !wins.some(x => x !== this && x.partition === this.partition)) {
         if (perms) perms.forgetPartition(this.partition);
         if (dl) dl.forgetPartition(this.partition);
-        if (media) media.forgetPartition(this.partition);
-        const mw = mediaWins.get(this.partition); if (mw && !mw.isDestroyed()) mw.close();   // its downloader window ends with the session
+        MEDIA.forget(this.partition);   // its downloader window ends with the session
       }
       for (const t of this.tabs) { if (t.pip && pip) pip.exit({}); if (t.view) destroyView(t.view); }
       this.tabs = [];
@@ -236,7 +235,7 @@ class Win {
       for (const x of wins) x.pushState();   // window count changed
       if (lastFocused === this) lastFocused = wins[0] || null;
       if (!quitting) saveSessionSoon();
-      if (!wins.length && ![...mediaWins.values()].some(m => !m.isDestroyed())) app.quit();
+      if (!wins.length && !MEDIA.windows().length) app.quit();
       // the normal downloader window still open keeps the app (and its downloads) going; the next browser window
       // opened from the shortcut must save its session again
       else if (!wins.length) quitting = false;
@@ -306,7 +305,7 @@ class Win {
       canGoBack: !!(wc && wc.navigationHistory.canGoBack()),
       canGoForward: !!(wc && wc.navigationHistory.canGoForward()),
       bookmarked: !!(url && /^https?:/i.test(url) && bookmarks.loaded && findBookmark(url)),
-      maximized: this.win.isMaximized(),
+      buttons: winLook(this.win),
       fullscreen: this.win.isFullScreen(),
       lang: settings.data.lang,
       memorySaverMin: settings.data.memorySaverMin,
@@ -1303,8 +1302,8 @@ const setUpSessions = new WeakSet();
 function setupSession(ses) {
   if (setUpSessions.has(ses)) return;   // a private window's tabs share one session: set it up once
   setUpSessions.add(ses);
-  // registered with the session (a page only sees the schemes handled before it was made): see previewLink
-  try { ses.protocol.handle('ztpv', req => previewServe(ses, req)); } catch (e) {}
+  // registered with the session (a page only sees the schemes handled before it was made): see downloaderwin.js
+  try { ses.protocol.handle('ztpv', req => MEDIA.preview(ses, req)); } catch (e) {}
   try { ses.setSpellCheckerEnabled(false); } catch (e) {}   // no dictionary download, less memory
   // the languages sites are told you read: the same list the pages themselves read (navigator.languages: the
   // browser's language, then Windows' preferred languages); Electron sent only the first one in the header
@@ -1580,223 +1579,12 @@ function dlSummary() {
   let got = 0, all = 0; for (const r of live) { got += r.received || 0; all += r.total || 0; }
   return { active: live.length, progress: all ? got / all : -1, session: dl ? dl.sessionList().length : 0 };
 }
-/* ---------- built-in media downloader (src/media): videos, audio, photo posts, trimming ----------
-   Nothing starts until it is used: the engine is made on the first request, its tools are fetched once. */
-let media = null, mediaPageTimer = null;
-const mediaPending = new Map();   // downloader window webContents id -> { url, partition } from the address-bar button
-const mediaWins = new Map();      // partition ('' = normal browsing) -> the downloader window
-const mediaWinPart = new Map();   // downloader window webContents id -> partition
-/* the video downloader has its own small window (one for normal browsing, one per private session) */
-function openMediaWindow(url, partition) {
-  const key = partition || '';
-  let mw = mediaWins.get(key);
-  const give = () => { if (!url || mw.isDestroyed()) return; mediaPending.set(mw.webContents.id, { url, partition: partition || null }); mw.webContents.send('media:url', url); };
-  if (mw && !mw.isDestroyed()) { if (mw.isMinimized()) mw.restore(); mw.focus(); give(); return mw; }
-  mw = new BrowserWindow(Object.assign({
-    width: 620, height: Math.min(820, Math.max(540, screen.getPrimaryDisplay().workAreaSize.height - 40)), minWidth: 460, minHeight: 540, show: false, backgroundColor: '#0b0b0f', title: '3zT',
-    autoHideMenuBar: true, titleBarStyle: 'hidden', titleBarOverlay: { color: '#0b0b0f', symbolColor: '#dddddd', height: 38 },
-    webPreferences: { preload: PRELOAD_TAB, partition: partition || undefined, contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false }
-  }, ICON_OPT));
-  mediaWins.set(key, mw);
-  const id = mw.webContents.id;
-  mediaWinPart.set(id, partition || null);
-  if (url) mediaPending.set(id, { url, partition: partition || null });
-  mw.webContents.on('will-navigate', e => e.preventDefault());   // it only ever shows its own page
-  mw.webContents.setWindowOpenHandler(d => { if (/^https?:/i.test(d.url)) { const w = wins.find(x => (x.private ? x.partition : null) === (partition || null)); if (w) { w.createTab(d.url); w.win.focus(); } else if (!partition) newWindow({ url: d.url }); } return { action: 'deny' }; });
-  mw.once('ready-to-show', () => mw.show());
-  // closing it stops everything it started (after asking, if something is still downloading)
-  let closeOk = false;
-  mw.on('close', e => {
-    if (closeOk || quitting || !media || !media.running(partition || null)) return;
-    e.preventDefault();
-    const r = dialog.showMessageBoxSync(mw, { type: 'question', buttons: [T('أوقفه وأقفل', 'Stop and close'), T('إلغاء', 'Cancel')], defaultId: 1, cancelId: 1, noLink: true,
-      title: '3zT', message: T('فيه تحميل شغال. توقفه وتقفل النافذة؟', 'A download is still running. Stop it and close?') });
-    if (r === 0) { closeOk = true; mw.close(); }
-  });
-  mw.on('closed', () => {
-    for (const [k, v] of previewLinks) if (v.wc === id) previewLinks.delete(k);
-    if (media) media.reset(partition || null, id);   // programs stopped, temporary files and the list gone
-    mediaWins.delete(key); mediaWinPart.delete(id); mediaPending.delete(id);
-    if (!wins.length && !mediaWins.size) app.quit();
-  });
-  mw.loadFile(MEDIA_FILE);
-  return mw;
-}
-const mediaSaved = new Set();     // jobs already added to the downloads list
-const trimOwners = new Map();     // list id -> { proc } of a running trim (for Cancel)
-/* The preview player can't send a site's own headers, so for such a site it plays ztpv://p/<random> instead: that is
-   answered here with the site's file, fetched with those headers (seeking works: the Range header is passed on).
-   Only on the downloader window's own session, only for links it was given, forgotten when the window closes. */
-const previewLinks = new Map();   // token -> { url, headers, wc, t, ses }
-async function previewServe(ses, req) {
-  const p = previewLinks.get(new URL(req.url).pathname.slice(1));
-  if (!p || p.ses !== ses || Date.now() - p.t > 3600e3) return new Response('', { status: 404 });
-  const h = { ...p.headers }; const range = req.headers.get('range'); if (range) h.Range = range;
-  try { return await ses.fetch(p.url, { headers: h, bypassCustomProtocolHandlers: true }); } catch (x) { return new Response('', { status: 502 }); }
-}
-function previewLink(wc, url, headers) {
-  if (!/^https?:\/\//i.test(url)) return url;
-  const ses = wc.session;
-  for (const [k, v] of previewLinks) if (v.wc === wc.id || Date.now() - v.t > 3600e3) previewLinks.delete(k);   // one preview per window
-  const tok = require('crypto').randomBytes(16).toString('hex');
-  previewLinks.set(tok, { url, headers, wc: wc.id, t: Date.now(), ses });
-  return 'ztpv://p/' + tok;
-}
-function mediaEngine() {
-  if (media) return media;
-  const { MediaEngine } = require('./media/engine');
-  media = new MediaEngine({
-    dir: path.join(app.getPath('userData'), 'media'),
-    outDir: () => settings.data.mediaDir || path.join(app.getPath('downloads'), '3zT'),
-    fetch: (u, o) => net.fetch(u, o),
-    jsRuntime: process.execPath,
-    packedDir: app.isPackaged ? path.join(process.resourcesPath, 'tools') : path.join(SRC, '..', 'tools-cache'),
-    version: app.getVersion(),
-    userAgent: app.userAgentFallback,
-    log: (...a) => console.log('[3zT media]', ...a),
-    onChange: job => {
-      if (job && job.state === 'done' && job.file && !mediaSaved.has(job.id)) {
-        mediaSaved.add(job.id);
-        const rec = dl.addFile({ name: path.basename(job.file), path: job.file, url: job.url, partition: job.partition || null });
-        rec.winId = job.winId || null;
-        dlNotify(rec, 'start'); dlNotify(rec, 'done');
-      }
-      if (!mediaPageTimer) mediaPageTimer = setTimeout(() => {
-        mediaPageTimer = null;
-        for (const mw of mediaWins.values()) if (!mw.isDestroyed()) mw.webContents.send('media:changed');
-      }, job && job.state === 'running' ? 300 : 0);
-    }
-  });
-  try { media.copied = true; media.copyPacked(); } catch (e) {}   // tools from the setup, ready at once
-  return media;
-}
-/* the link of the video you are looking at. TikTok's "For You" feed keeps the address at tiktok.com/ while you
-   scroll, so the page itself is asked which video is on screen (in a separate script world the page cannot touch) */
-const FEED_JS = String.raw`(() => {
-  const area = v => { const r = v.getBoundingClientRect(); return Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0)) * Math.max(0, Math.min(r.right, innerWidth) - Math.max(r.left, 0)); };
-  const vids = [...document.querySelectorAll('video')].map(v => ({ v, a: area(v), p: !v.paused })).filter(x => x.a > 0).sort((x, y) => (y.p - x.p) || (y.a - x.a));
-  for (const { v } of vids) {
-    let user = '', vid = '';
-    for (let el = v, i = 0; el && i < 14; el = el.parentElement, i++) {
-      if (i && el.querySelectorAll('video').length > 1) break;   // left this video's own box: the rest belongs to other videos
-      if (!user) { const u = el.querySelector && el.querySelector('a[href*="/@"]'); if (u) { const m = /\/@([\w.-]+)/.exec(u.getAttribute('href') || ''); if (m) user = m[1]; } }
-      const a = el.querySelector && el.querySelector('a[href*="/video/"], a[href*="/photo/"]');
-      if (a) { const m = /\/@([\w.-]+)\/(video|photo)\/(\d+)/.exec(a.href); if (m) return 'https://www.tiktok.com/@' + m[1] + '/' + m[2] + '/' + m[3]; }
-      const id = /(?:^|[^\d])(\d{17,21})(?:[^\d]|$)/.exec(el.id || '');
-      if (id && !vid) vid = id[1];
-      if (vid && user) break;
-    }
-    if (vid) return 'https://www.tiktok.com/@' + user + '/video/' + vid;   // the account name is only a nicety (the number is enough)
-  }
-  return '';
-})()`;
-async function currentMediaUrl(t) {
-  let u = t.url;
-  try {
-    const x = new URL(u);
-    if (/(^|\.)tiktok\.com$/i.test(x.hostname) && !/\/(video|photo)\/\d+/.test(x.pathname) && t.view && !t.view.webContents.isDestroyed()) {
-      const r = await Promise.race([t.view.webContents.executeJavaScriptInIsolatedWorld(1999, [{ code: FEED_JS }]), new Promise(res => setTimeout(() => res(''), 1500))]);
-      if (typeof r === 'string' && /^https:\/\/www\.tiktok\.com\/@[\w.-]*\/(video|photo)\/\d+$/.test(r)) u = r;
-    }
-  } catch (e) {}
-  return u;
-}
-/* the cookies of the link's own site only (for posts you can see because you are signed in) */
-async function mediaCookies(url, ses) {
-  let host = ''; try { host = new URL(url).hostname; } catch (e) { return []; }
-  const s = siteOf(host); if (!s) return [];
-  try { return (await ses.cookies.get({})).filter(c => { const d = c.domain.replace(/^\./, ''); return d === s || d.endsWith('.' + s); }); } catch (e) { return []; }
-}
-function setupMediaIpc() {
-  const okPage = e => { try { return mediaWinPart.has(e.sender.id) && same(e.senderFrame.url, pathToFileURL(MEDIA_FILE).href); } catch (x) { return false; } };
-  const okList = e => okPage(e) || (() => { try { return isDownloads(e.senderFrame.url); } catch (x) { return false; } })();   // trimming list files
-  // the downloader window of a private session uses that session's cookies; the normal one uses yours
-  const sesFor = e => {
-    const part = mediaWinPart.get(e.sender.id) || null;
-    return { ses: part ? e.sender.session : session.defaultSession, partition: part };
-  };
-  const cleanUrl = u => { try { const x = new URL(String(u || '').trim()); return /^https?:$/.test(x.protocol) ? x.href : null; } catch (e) { return null; } };
-  // the address-bar button: open the downloads page with this page's link
-  ipcMain.on('media:open', async e => {
-    const w = uiWin(e); if (!w) return;
-    const t = w.active(); if (!t || !/^https?:/i.test(t.url)) return;
-    openMediaWindow(await currentMediaUrl(t), w.private ? w.partition : null);
-  });
-  ipcMain.on('media:window', e => { const t = tabOfWc(e.sender); if (!t || !isDownloads(t.url)) return; openMediaWindow('', t.win.private ? t.win.partition : null); });
-  ipcMain.handle('media:info', async (e, u) => {
-    if (!okPage(e)) return { error: 'denied' };
-    const url = cleanUrl(u); if (!url) return { error: 'bad-url' };
-    const { ses } = sesFor(e);
-    try {
-      const r = await mediaEngine().info({ url, cookies: await mediaCookies(url, ses), key: e.sender.id });
-      if (r && r.preview && r.previewHeaders) { r.previewDirect = r.preview; r.preview = previewLink(e.sender, r.preview, r.previewHeaders); }
-      if (r) delete r.previewHeaders;
-      return r;
-    } catch (x) { return { error: String(x.message || x) }; }
-  });
-  // the link from the address-bar button, given once (a reload of the page does not fill it again)
-  ipcMain.handle('media:take', e => { if (!okPage(e)) return null; const p = mediaPending.get(e.sender.id); if (!p || p.taken) return null; p.taken = true; return p.url; });
-  ipcMain.handle('media:list', e => (okPage(e) ? { jobs: media ? media.list(mediaWinPart.get(e.sender.id) || null) : [], tools: media ? media.toolsInfo() : { ready: mediaEngine().ready(), setup: null }, folder: settings.data.mediaDir || path.join(app.getPath('downloads'), '3zT') } : null));
-  ipcMain.handle('media:start', async (e, o) => {
-    if (!okPage(e) || !o) return { error: 'denied' };
-    const url = cleanUrl(o.url); if (!url) return { error: 'bad-url' };
-    const { ses, partition } = sesFor(e);
-    const cookies = await mediaCookies(url, ses);
-    try {
-      const m = mediaEngine();
-      const winId = (() => { const w = wins.find(x => (x.private ? x.partition : null) === partition); return w ? w.id : null; })();
-      return o.mode === 'images' ? await m.startImages({ url, cookies, partition, winId }) : await m.startVideo({ url, mode: o.mode, q: o.q, trim: !!o.trim, cookies, partition, winId, start: o.start, end: o.end, exact: !!o.exact, infoId: o.infoId });
-    } catch (x) { return { error: String(x.message || x) }; }
-  });
-  ipcMain.handle('media:cancel', (e, id) => (okPage(e) && media ? media.cancel(String(id)) : false));
-  ipcMain.handle('media:save', (e, id, idx) => {
-    if (!okPage(e) || !media) return { error: 'expired' };
-    try {
-      const files = media.saveImages(String(id), idx);
-      const j = media.jobs.get(String(id));
-      for (const f of files) { const r = dl.addFile({ name: path.basename(f), path: f, url: j && j.url, partition: j && j.partition }); dlNotify(r, 'refresh'); }
-      return { saved: files.length, files };
-    } catch (x) { return { error: String(x.message || x) }; }
-  });
-  ipcMain.handle('media:trim', async (e, id, o) => {
-    if (!okPage(e) || !media || !o) return { error: 'expired' };
-    try { return await media.finishTrim(String(id), { start: +o.start || 0, end: +o.end || 0, exact: !!o.exact, whole: !!o.whole }); }
-    catch (x) { return { error: String(x.message || x) }; }
-  });
-  // trim a finished download from the list: a new "(clip)" file next to it
-  ipcMain.handle('media:trimFile', async (e, id, o) => {
-    if (!okList(e) || !o) return { error: 'denied' };
-    const r = dl.get(String(id));
-    if (!r || r.state !== 'completed' || !r.path || !fs.existsSync(r.path) || !/\.(mp4|webm|mov|m4v|mkv)$/i.test(r.path)) return { error: 'not-video' };
-    const owner = {}; trimOwners.set(String(id), owner);
-    try {
-      const out = await mediaEngine().trimExisting(r.path, { start: +o.start || 0, end: +o.end || 0, exact: !!o.exact }, pc => { try { e.sender.send('media:trimPct', id, pc); } catch (x) {} }, owner);
-      trimOwners.delete(String(id));
-      const nr = dl.addFile({ name: path.basename(out), path: out, url: r.url, partition: r.partition || null }); dlNotify(nr, 'refresh');
-      return { file: out };
-    } catch (x) { trimOwners.delete(String(id)); return { error: owner.cancelled ? 'cancelled' : String(x.message || x) }; }
-  });
-  ipcMain.handle('media:trimCancel', (e, id) => {
-    if (!okList(e)) return false;
-    const o = trimOwners.get(String(id)); if (!o) return false;
-    o.cancelled = true; if (media && o.proc) media.killTree(o.proc);
-    return true;
-  });
-  ipcMain.handle('media:update', async e => { if (!okPage(e)) return null; try { return await mediaEngine().updateTools(); } catch (x) { return { error: String(x.message || x) }; } });
-  ipcMain.handle('media:show', (e, f) => {
-    if (!okPage(e) || typeof f !== 'string' || !media) return false;
-    const known = [...media.jobs.values()].some(j => j.file === f || (j.items || []).some(x => x.path === f));
-    if (known && fs.existsSync(f)) shell.showItemInFolder(f);
-    return known;
-  });
-  ipcMain.handle('media:folder', async (e, choose) => {
-    if (!okPage(e)) return null;
-    const cur = settings.data.mediaDir || path.join(app.getPath('downloads'), '3zT');
-    if (!choose) { fs.mkdirSync(cur, { recursive: true }); shell.openPath(cur); return cur; }
-    const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender) || undefined, { title: T('اختر مجلد الحفظ', 'Choose a folder'), defaultPath: cur, properties: ['openDirectory', 'createDirectory'] });
-    if (!r.canceled && r.filePaths[0]) { settings.data.mediaDir = r.filePaths[0]; settings.save(); }
-    return settings.data.mediaDir || cur;
-  });
+/* the video downloader's window */
+const MEDIA = makeDownloaderWindows({ wins, icon: ICON_OPT, dl: () => dl, dlNotify, isDownloads, tabOfWc, uiWin: e => uiWin(e), newWindow: o => newWindow(o), quitting: () => quitting, look: sendWinLook });
+/* where a window's buttons are (ui/winbuttons.js) */
+const winLook = win => ({ side: settings.data.winSide === 'left' || settings.data.winSide === 'right' ? settings.data.winSide : settings.data.lang === 'en' ? 'right' : 'left', y: settings.data.winY, maximized: win.isMaximized(), lang: settings.data.lang });
+function sendWinLook(win) { win.webContents.send('win:look', winLook(win)); }
+function setupReaderIpc() {
   /* ---------- reader view ----------
      The page says whether it looks like an article (Mozilla's isProbablyReaderable, after it has loaded). Pressing the
      button: the page's own preload takes the article out with Mozilla Readability (beside the page, not in it) and the
@@ -1854,20 +1642,20 @@ function setupMediaIpc() {
     const t = tabOfWc(e.sender); if (!t || e.senderFrame !== e.sender.mainFrame || t.mediaSeen) return;
     t.mediaSeen = true; if (t.id === t.win.activeId) t.win.pushState();
   });
+}
+const dragIcons = new Map();   // file path -> its Windows icon (filled when the list shows it)
+function setupDownloadIpc() {
+  const okPage = e => { try { return isDownloads(e.senderFrame.url); } catch (x) { return false; } };
   // drag a finished download out of the list onto a website, the desktop or a folder (a real Windows drag)
   const dragIcon = (() => { let i = null; return () => i || (i = nativeImage.createFromPath(path.join(SRC, 'ui', 'app.png')).resize({ width: 32, height: 32 })); })();
   ipcMain.on('dl:drag', (e, id) => {
-    if (!uiWin(e) && !okList(e)) return;
+    if (!uiWin(e) && !okPage(e)) return;
     const r = dl.get(String(id));
     if (!r || r.state !== 'completed' || !r.path || !fs.existsSync(r.path)) return;
     let icon = dragIcon();
     try { const u = dragIcons.get(r.path); if (u) icon = u; } catch (x) {}
     try { e.sender.startDrag({ file: r.path, icon }); } catch (x) {}
   });
-}
-const dragIcons = new Map();   // file path -> its Windows icon (filled when the list shows it)
-function setupDownloadIpc() {
-  const okPage = e => { try { return isDownloads(e.senderFrame.url); } catch (x) { return false; } };
   ipcMain.handle('dl:list', async e => (okPage(e) && await ready() ? {
     items: dl.list().filter(r => samePart(r, partOfSender(e))).map(r => (r.state === 'completed' && r.path ? Object.assign({}, r, { exists: fs.existsSync(r.path) }) : r)),
     folder: dl.folder(), ask: settings.data.dlAsk !== false } : null));
@@ -2346,6 +2134,7 @@ function setupSongIpc() {
       return { status: 'error' };
     } finally { songBusy = false; }
   });
+  ipcMain.on('note', (e, text) => { const t = tabOfWc(e.sender); if (t && isNewtab(t.url)) t.win.ui.webContents.send('note', String(text).slice(0, 200)); });
   ipcMain.on('song:copy', (e, text) => { if (uiWin(e) && typeof text === 'string' && text.length < 700) clipboard.writeText(text); });
 }
 
@@ -2388,10 +2177,11 @@ function setupIpc() {
   ipcMain.on('ui:ready', e => { const w = uiWin(e); if (w) { w.uiReady = true; w.sendState(); } });
   ipcMain.on('ui:expand', (e, on) => { const w = uiWin(e); if (!w) return; w.uiExpanded = typeof on === 'number' ? on : !!on; w.layout(); });
   ipcMain.on('win', (e, cmd) => {
-    const w = uiWin(e); if (!w) return;
-    if (cmd === 'min') w.win.minimize();
-    else if (cmd === 'max') w.win.isMaximized() ? w.win.unmaximize() : w.win.maximize();
-    else if (cmd === 'close') w.win.close();
+    const w = uiWin(e), win = w ? w.win : MEDIA.windowOf(e.sender); if (!win) return;
+    if (cmd === 'min') win.minimize();
+    else if (cmd === 'max') win.isMaximized() ? win.unmaximize() : win.maximize();
+    else if (cmd === 'close') win.close();
+    else if (cmd === 'look' && !w) sendWinLook(win);
   });
 
   ipcMain.on('tab', (e, cmd, arg) => {
@@ -2500,36 +2290,24 @@ function setupIpc() {
     saveSessionSoon();
   });
 
+  const SWITCHES = new Set(['sponsorBlock', 'ytMaxQuality', 'ytDislikes', 'cookiePopups', 'hqVideo', 'socialView', 'twitchAds', 'restoreTabs', 'hwAccel', 'darkPages', 'adblock', 'ytAds', 'dlAsk', 'passkeys', 'cleanLinks', 'fpProtect', 'reader']);
   ipcMain.on('set', (e, key, val) => {
     const dlPage = (() => { try { return isDownloads(e.senderFrame.url); } catch (x) { return false; } })();
     if (!uiWin(e) && !settingsPage(e) && !(internalPage(e) && key === 'lang') && !(dlPage && key === 'dlAsk')) return;
+    if (SWITCHES.has(key)) settings.data[key] = !!val;
     if (key === 'perfMode' && ['normal', 'fast'].includes(val)) settings.data.perfMode = val;
-    if (key === 'sponsorBlock') settings.data.sponsorBlock = !!val;
     if (key === 'sbCats' && Array.isArray(val)) settings.data.sbCats = val.filter(c => FEAT.SB_CATS.includes(c));
-    if (key === 'ytMaxQuality') settings.data.ytMaxQuality = !!val;
-    if (key === 'ytDislikes') settings.data.ytDislikes = !!val;
-    if (key === 'cookiePopups') settings.data.cookiePopups = !!val;
-    if (key === 'hqVideo') settings.data.hqVideo = !!val;
-    if (key === 'socialView') settings.data.socialView = !!val;
-    if (key === 'reader') { settings.data.reader = !!val; for (const x of wins) x.pushState(); }
-    if (key === 'twitchAds') settings.data.twitchAds = !!val;
     if (key === 'ytClean' && val && typeof val === 'object') { const o = {}; for (const k of Object.keys(FEAT.YT_CLEAN)) if (val[k]) o[k] = true; settings.data.ytClean = o; pushSiteCfg(); }
     if (key === 'lang' && (val === 'ar' || val === 'en')) settings.data.lang = val;
+    if (key === 'winSide' && ['auto', 'left', 'right'].includes(val)) settings.data.winSide = val;
+    if (key === 'winY' && val >= -4 && val <= 54) settings.data.winY = Math.round(val);
     if (key === 'memorySaverMin' && [0, 5, 15, 30, 60].includes(+val)) settings.data.memorySaverMin = +val;
-    if (key === 'restoreTabs') settings.data.restoreTabs = !!val;
-    if (key === 'hwAccel') settings.data.hwAccel = !!val;
-    if (key === 'darkPages') settings.data.darkPages = !!val;
     if (key === 'siteFont') { settings.data.siteFont = !!val; for (const t of allTabs()) applySiteFont(t); }
-    if (key === 'adblock') settings.data.adblock = !!val;
-    if (key === 'ytAds') settings.data.ytAds = !!val;
-    if (key === 'dlAsk') settings.data.dlAsk = !!val;
-    if (key === 'passkeys') settings.data.passkeys = !!val;
-    if (key === 'cleanLinks') settings.data.cleanLinks = !!val;
-    if (key === 'fpProtect') settings.data.fpProtect = !!val;
-    settings.save(); settings.flush();
+    settings.save(); if (key !== 'winY') settings.flush();   // (a slider sends many)
     for (const w of wins) w.pushState();
+    for (const mw of MEDIA.windows()) sendWinLook(mw);
     settingsChanged();
-    if (key === 'lang') { for (const t of allTabs()) if (t.view && isInternal(t.url)) t.view.webContents.send('lang', settings.data.lang); for (const mw of mediaWins.values()) mw.webContents.send('lang', settings.data.lang); if (pip) pip.lang(); }
+    if (key === 'lang') { for (const t of allTabs()) if (t.view && isInternal(t.url)) t.view.webContents.send('lang', settings.data.lang); for (const mw of MEDIA.windows()) mw.webContents.send('lang', settings.data.lang); if (pip) pip.lang(); }
   });
 
   ipcMain.handle('ext:list', e => (uiWin(e) ? EXT.listExtensions() : []));
@@ -2642,7 +2420,7 @@ function setupIpc() {
 
   ipcMain.on('misc', (e, cmd) => { const w = uiWin(e); if (w) runMisc(w, cmd); });
   setupSettingsIpc();
-  setupDownloadIpc(); setupMediaIpc();
+  setupDownloadIpc(); MEDIA.setup(); setupReaderIpc();
   ipcMain.on('download:show', (e, p) => { if (uiWin(e) && typeof p === 'string') shell.showItemInFolder(p); });
 }
 async function runMisc(w, cmd) {
@@ -2677,7 +2455,7 @@ function setupSettingsIpc() {
     await ready();
     const d = settings.data;
     return {
-      lang: d.lang, perfMode: d.perfMode || 'normal', perfActive: FAST ? 'fast' : 'normal',
+      lang: d.lang, winSide: d.winSide, winY: d.winY, perfMode: d.perfMode || 'normal', perfActive: FAST ? 'fast' : 'normal',
       memorySaverMin: d.memorySaverMin, hwAccel: d.hwAccel !== false, hwAccelActive: early.hwAccel !== false, darkPages: d.darkPages !== false, darkPagesActive: DARK_PAGES, siteFont: !!d.siteFont, restoreTabs: !!d.restoreTabs,
       adblock: d.adblock !== false, cookiePopups: d.cookiePopups !== false, hqVideo: d.hqVideo !== false, socialView: d.socialView !== false, reader: d.reader !== false, ytAds: d.ytAds !== false, twitchAds: d.twitchAds !== false, adAllow: d.adAllow || [],
       blockedTotal: d.adBlockedTotal || 0, adRules: adblock.ruleCount,
@@ -2752,7 +2530,7 @@ const relaunch = () => app.relaunch({ args: process.argv.slice(1).filter(a => !W
 let ariaClosing = false;
 app.on('before-quit', e => {
   saveAll();
-  if (media) media.close();
+  MEDIA.close();
   // aria2 first closes cleanly (a few hundred ms), then the browser quits
   if (dl && dl.ariaRunning() && !ariaClosing) { ariaClosing = true; e.preventDefault(); dl.stopAll().finally(() => app.quit()); }
 });

@@ -6,7 +6,6 @@ const L = (ar, e) => (en() ? e : ar);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const TIPS = {
-  min: ['تصغير', 'Minimize'], max: ['تكبير', 'Maximize'], close: ['إغلاق', 'Close'],
   back: ['رجوع (Alt+←)', 'Back (Alt+←)'], forward: ['للأمام (Alt+→)', 'Forward (Alt+→)'], reload: ['تحديث (F5)', 'Reload (F5)'],
   star: ['حفظ في المفضلة (Ctrl+D)', 'Bookmark (Ctrl+D)'], ext: ['الإضافات', 'Extensions'], menu: ['القائمة', 'Menu'], downloads: ['التنزيلات', 'Downloads'],
   newtab: ['تبويب جديد (Ctrl+T)', 'New tab (Ctrl+T)'], translate: ['ترجمة الصفحة', 'Translate page'],
@@ -47,6 +46,10 @@ const ICO = {
   check: '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>'
 };
 
+/* ---------- the window's buttons (winbuttons.js), in their place from the first picture ---------- */
+const placeButtons = winButtons($('winctl'), cmd => ui.send('win', cmd));
+try { placeButtons(JSON.parse(new URLSearchParams(location.search).get('look'))); } catch (e) {}
+
 /* ---------- state from the main process ---------- */
 let addrTab = null, addrDirty = false;   // the tab the address bar text belongs to; dirty = you typed in it
 ui.on('state', st => {
@@ -70,9 +73,7 @@ ui.on('state', st => {
   if (S.pipHere) { $('pipMsg').textContent = L('الفيديو شغّال في صورة داخل صورة', 'This video is playing in picture in picture'); $('pipBack').textContent = L('رجّعه هنا', 'Bring it back'); }
   $('act').title = S.isWeb ? (S.translated ? L('عرض الصفحة الأصلية', 'Show original') : TIPS.translate[en() ? 1 : 0]) : '';
   $('act').disabled = !S.isWeb;
-  $('maxIco').innerHTML = S.maximized
-    ? '<rect x="2" y="4" width="6" height="6" rx="1"/><path d="M4 4V2.6c0-.3.3-.6.6-.6h4.8c.3 0 .6.3.6.6v4.8c0 .3-.3.6-.6.6H8"/>'
-    : '<rect x="2" y="2" width="8" height="8" rx="1.2"/>';
+  placeButtons(S.buttons);
   // another tab: the bar always shows that tab's address (nothing from the previous tab stays behind);
   // the same tab: what you are typing is kept, otherwise it follows the page
   const focused = document.activeElement === $('addr') && document.hasFocus();
@@ -94,8 +95,7 @@ ui.on('state', st => {
 function applyTips() {
   document.querySelectorAll('[data-tip]').forEach(el => {
     const k = el.dataset.tip;
-    if (k === 'max') el.title = S.maximized ? L('استعادة', 'Restore') : TIPS.max[en() ? 1 : 0];
-    else if (k === 'reader' && S.readerOn) el.title = L('رجوع للصفحة الأصلية', 'Back to the page');
+    if (k === 'reader' && S.readerOn) el.title = L('رجوع للصفحة الأصلية', 'Back to the page');
     else if (TIPS[k]) el.title = TIPS[k][en() ? 1 : 0];
   });
 }
@@ -254,11 +254,6 @@ function openExt(id, anchor) {
 $('pins').addEventListener('click', e => { const b = e.target.closest('[data-pin]'); if (b) openExt(b.dataset.pin, b); });
 // any click in the toolbar (except on a pinned icon) closes an open extension popup
 document.addEventListener('pointerdown', e => { if (!e.target.closest('[data-pin],[data-ext]')) ui.send('ext:popupClose'); }, true);
-
-/* ---------- window buttons ---------- */
-$('wMin').onclick = () => ui.send('win', 'min');
-$('wMax').onclick = () => ui.send('win', 'max');
-$('wClose').onclick = () => ui.send('win', 'close');
 
 /* ---------- navigation ---------- */
 $('back').onclick = () => ui.send('tab', 'back');
@@ -655,6 +650,7 @@ function toast(text, btn, opts = {}) {
   if (!openKind && !permOn) ui.send('ui:expand', stripH + 80);
   clearTimeout(toastT); toastT = setTimeout(() => { hideToast(); opts.onTimeout && opts.onTimeout(); }, opts.ms || 5000);
 }
+ui.on('note', text => toast(text));   // from the new tab page: stays while the next page opens
 ui.on('pw-offer', o => {
   const answer = choice => ui.send('pw:answer', { id: o.id, choice });
   toast(o.update ? L('تحديث كلمة السر المحفوظة؟', 'Update saved password?') : L('حفظ كلمة السر؟', 'Save password?'),

@@ -6,16 +6,13 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https: http: chrome-extension:; style-src 'self' 'unsafe-inline'; script-src 'self'">
 <title>toolbar</title>
 <link rel="stylesheet" href="../fonts/thmanyah.css">
+<link rel="stylesheet" href="winbuttons.css">
 <link rel="stylesheet" href="toolbar.css">
 </head>
 <body>
 <div id="tprev" hidden><div class="img"></div></div>
 <div id="strip">
-  <div id="winctl">
-    <button class="wb" id="wMin" data-tip="min"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button>
-    <button class="wb" id="wMax" data-tip="max"><svg viewBox="0 0 12 12" id="maxIco"><rect x="2" y="2" width="8" height="8" rx="1.2"/></svg></button>
-    <button class="wb" id="wClose" data-tip="close"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button>
-  </div>
+  <div id="winctl"></div>
 
   <div id="row">
     <div id="tabs">
@@ -66,6 +63,7 @@
 <div id="drop" hidden></div>
 <div id="toast" hidden></div>
 <div id="perm" hidden></div>
+<script src="winbuttons.js"></script>
 <script src="toolbar.js"></script>
 </body>
 </html>

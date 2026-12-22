@@ -7,6 +7,7 @@
 <title>محمّل 3zT</title>
 <link rel="icon" href="../ui/dl-fox.png">
 <link rel="stylesheet" href="../fonts/thmanyah.css">
+<link rel="stylesheet" href="../ui/winbuttons.css">
 <style>
 *{box-sizing:border-box}
 :root{--bg:#0b0b0f;--card:#131318;--card2:#191920;--line:rgba(255,255,255,.08);--line2:rgba(255,255,255,.16);--muted:rgba(255,255,255,.56);--acc:#8ab4f8;--acc2:#a8c7fa;--ok:#7ee2a8;--bad:#ff8a80}
@@ -16,9 +17,10 @@ button:hover{background:rgba(255,255,255,.07)}
 button:disabled{opacity:.45;cursor:default}
 svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
 [hidden]{display:none!important}
-/* title bar (clear of Windows' minimize / close buttons) */
-.top{height:40px;display:flex;align-items:center;gap:9px;-webkit-app-region:drag;font-weight:600;font-size:13px;color:#d8d8de;
-  padding-left:calc(env(titlebar-area-x, 0px) + 16px);padding-right:calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 16px)}
+/* the bar: the window's own buttons are in one of its corners (ui/winbuttons.css) */
+.top{--strip:40px;--usual:3px;position:relative;height:var(--strip);display:flex;align-items:center;gap:9px;padding:0 16px;-webkit-app-region:drag;font-weight:600;font-size:13px;color:#d8d8de}
+.top:has([data-side=left]){padding-left:130px}
+.top:has([data-side=right]){padding-right:130px}
 .top img{width:18px;height:18px;border-radius:50%}
 body{display:flex;flex-direction:column;overflow:hidden}
 /* one column exactly the window's height: the preview takes what the rest leaves, nothing scrolls */
@@ -130,7 +132,7 @@ select{height:38px;font:inherit;color:inherit;background:var(--card);border:1px 
 </style>
 </head>
 <body>
-<div class="top"><img src="../ui/dl-fox.png" alt=""><span id="wt"></span></div>
+<div class="top"><img src="../ui/dl-fox.png" alt=""><span id="wt"></span><div id="winctl"></div></div>
 <main>
   <div class="url">
     <input id="murl" spellcheck="false" autocomplete="off">
@@ -171,6 +173,7 @@ select{height:38px;font:inherit;color:inherit;background:var(--card);border:1px 
 </main>
 <div class="foot"><span id="mwhereL"></span><span class="p" id="mwhere"></span><button id="mchg"></button><button id="mopen"></button><span style="flex:1"></span><button id="mupd"></button></div>
 <script src="page.js"></script>
+<script src="../ui/winbuttons.js"></script>
 <script src="media.js"></script>
 </body>
 </html>

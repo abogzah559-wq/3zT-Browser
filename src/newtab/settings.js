@@ -62,6 +62,10 @@ function render() {
   const sec = {};
   sec.general = card('general', L('عام', 'General'),
     row(L('اللغة', 'Language'), '', `<div class="seg"><button class="${lang === 'ar' ? 'on' : ''}" data-set="lang" data-v="ar">عربي</button><button class="${lang === 'en' ? 'on' : ''}" data-set="lang" data-v="en">English</button></div>`) +
+    row(L('مكان أزرار النافذة', 'Window buttons'), L('التصغير والتكبير والإغلاق. «تلقائي»: يسار مع العربي ويمين مع الإنجليزي.', 'Minimize, maximize and close. Automatic: left in Arabic, right in English.'),
+      `<div class="seg">${[['auto', L('تلقائي', 'Automatic')], ['left', L('يسار', 'Left')], ['right', L('يمين', 'Right')]].map(([v, l]) => `<button class="${S.winSide === v ? 'on' : ''}" data-set="winSide" data-v="${v}">${l}</button>`).join('')}</div>`) +
+    row(L('ارتفاع أزرار النافذة', 'Height of the window buttons'), L('حرّكه عشان تنزّل الأزرار أو ترفعها داخل الشريط.', 'Move it to lower or raise the buttons inside the bar.'),
+      `<input type="range" data-range="winY" min="-4" max="54" value="${S.winY}" aria-label="${L('ارتفاع أزرار النافذة', 'Height of the window buttons')}"><button data-set="winY" data-v="0">${L('الافتراضي', 'Default')}</button>`) +
     (S.canDefault ? row(L('المتصفح الافتراضي', 'Default browser'), L('أي رابط تضغطه برا المتصفح (ديسكورد مثلاً) يفتح هنا.', 'Links you click outside the browser open here.'),
       S.isDefault ? `<span class="muted">✓ ${L('هو الافتراضي', 'It is the default')}</span>` : `<button class="pri" data-act="makeDefault">${L('خلّه الافتراضي', 'Make default')}</button>`) : '') +
     row(L('كل المواقع داكنة', 'Dark mode for every site'), L('المواقع اللي فيها وضع داكن تستخدمه، والباقي يتحول داكن تلقائياً (الصور والفيديو تبقى زي ما هي). ما فيه شاشة بيضاء وقت التحميل.', 'Sites with a dark design use it; the rest are darkened automatically (photos and video stay as they are). No white flash while loading.'), sw(S.darkPages, 'data-tog="darkPages"')) +
@@ -133,7 +137,8 @@ function render() {
 
 let toastT = 0, upd = null;   // update check state
 function toast(t) { const x = $('toast'); x.textContent = t; x.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => x.classList.remove('on'), 2600); }
-async function load() { S = await tzt.settings(); render(); }
+// (a slider in use is not drawn again under the mouse)
+async function load() { S = await tzt.settings(); if (!document.activeElement || !document.activeElement.dataset.range) render(); }
 
 $('nav').addEventListener('click', e => { const a = e.target.closest('[data-nav]'); if (!a) return; cur = a.dataset.nav; history.replaceState(null, '', '#' + cur); render(); window.scrollTo(0, 0); });
 document.addEventListener('click', async e => {
@@ -146,7 +151,7 @@ document.addEventListener('click', async e => {
   }
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.tog) { tzt.set(b.dataset.tog, !S[b.dataset.tog]); return; }
-  if (b.dataset.set) { const k = b.dataset.set; tzt.set(k, k === 'memorySaverMin' ? +b.dataset.v : b.dataset.v); return; }
+  if (b.dataset.set) { const k = b.dataset.set; tzt.set(k, /^(memorySaverMin|winY)$/.test(k) ? +b.dataset.v : b.dataset.v); return; }
   if (b.dataset.yt) { const o = Object.assign({}, S.ytClean); o[b.dataset.yt] = !o[b.dataset.yt]; tzt.set('ytClean', o); return; }
   if (b.dataset.sb) { const c = new Set(S.sbCats); c.has(b.dataset.sb) ? c.delete(b.dataset.sb) : c.add(b.dataset.sb); tzt.set('sbCats', [...c]); return; }
   if (b.dataset.open) { tzt.act('open', b.dataset.open); return; }
@@ -172,6 +177,7 @@ document.addEventListener('click', async e => {
   if (act === 'clearData' && r) toast(L('تم المسح', 'Cleared'));
   load();
 });
+document.addEventListener('input', e => { const k = e.target.dataset.range; if (k) tzt.set(k, +e.target.value); });
 tzt.onSettings(load);
 tzt.onLang(() => load());
 addEventListener('hashchange', () => { cur = location.hash.slice(1) || 'general'; render(); });

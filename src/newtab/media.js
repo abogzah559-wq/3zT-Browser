@@ -318,6 +318,7 @@ $('mjobs').addEventListener('click', async e => {
 });
 async function load() { const d = await tzt.mediaList(); if (d) M = d; draw(); }
 const take = u => { if (!u) return; $('murl').value = u; if (isPhotoLink(u)) setMode('images'); window.scrollTo(0, 0); preview(u); };
+tzt.onWinLook(winButtons($('winctl'), tzt.win)); tzt.win('look');
 tzt.onMedia(load);
 tzt.onMediaUrl(take);
 tzt.mediaTake().then(take);
