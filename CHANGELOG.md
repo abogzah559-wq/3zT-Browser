@@ -25,7 +25,8 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
 - The clock and the date are centred by what is drawn, not by the box around it, with every font; the space between them
   follows the clock's size.
 - The toolbar takes a site's colour once the page has settled, and never shows the light colour of a page still loading.
-- The new tab page shows its clock and search box before its video, and asks Google Fonts only for a font you chose.
+- The new tab page shows its clock and search box before its video, and asks Google Fonts for nothing until you
+  choose a font from its list or open the list.
 - What 3zT adds to web pages rests while a tab is hidden: empty ad boxes, sponsor segments and the dislike count are looked
   at when something happens, not every second or two.
 - The block lists are kept as tables that need no parsing: ready in 2 ms instead of 33, with a tenth of the memory.
@@ -37,9 +38,9 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
 
 ### Fixed
 - The downloader stopped working with YouTube when YouTube changed: its yt-dlp stayed as old as the setup until you
-  pressed *Update*. yt-dlp and gallery-dl are now looked for while the downloader is used, once a day and when a download fails, checked
-  against the checksum of their release, and a failed download is tried again with the newer one. YouTube is asked
-  without your account first, and with it only for a video that needs it.
+  pressed *Update*. yt-dlp and gallery-dl are now looked for while the downloader is used, once a day and when a
+  download fails, checked against the checksum of their release, and a failed download is tried again with the newer
+  one. YouTube is asked without your account first, and with it only when that fails.
 - Fingerprinting protection: on about one site in fifty the changed points of a hidden canvas were all see-through, and
   the site read it unchanged. Solid points are chosen now.
 - Dark websites that do not say they are dark had white parts turned black when they were opened in the background,
@@ -47,7 +48,8 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
 - A tab that opened while its window was minimised, or was being minimised, could stay blank after the window came back,
   until its size was changed.
 - A tab opened by a page (a link that opens a new tab, for one) had none of 3zT's own page handling: dark websites,
-  the passkey setting, fingerprinting protection, the site features. It is a tab like any other now.
+  the passkey setting, fingerprinting protection, the site features. It is a tab like any other now, and a popup window
+  has the first three.
 - 3zT's own dark mode and Dark Reader no longer get in each other's way.
 - Extensions that use the `browser` name of Chrome's functions, uBlock Origin Lite for one, did not start: what Electron
   does not have is filled in under both names now.

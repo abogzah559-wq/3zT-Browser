@@ -24,6 +24,7 @@ body.ocean{background:linear-gradient(180deg,#001a33,#003d66,#006994,#001a33);ba
   color:rgba(240,240,232,.5);opacity:var(--clockOp,1);filter:drop-shadow(0 0 1px rgba(255,255,255,.55)) drop-shadow(0 6px 20px rgba(0,0,0,.35))}
 body.plainClock #clock{font-stretch:normal;font-variation-settings:normal;font-weight:var(--clockW,600);letter-spacing:1px}
 #date{--gap:calc(var(--clock) * .19);font:var(--dateW,500) var(--date)/1.2 var(--dateFont);letter-spacing:.5px;direction:rtl;unicode-bidi:plaintext;opacity:calc(.9 * var(--dateOp,1));text-shadow:0 2px 10px rgba(0,0,0,.5)}
+#clock.last,#date.last{--gap:0px}   /* nothing comes after it: no space kept */
 #search{position:relative;width:min(560px,86vw)}
 #q{display:block;width:100%;margin:0;padding:14px;padding-inline:22px 164px;border-radius:30px;border:1px solid rgba(255,255,255,.25);background:rgba(0,0,0,.45);color:#fff;font-size:17px;outline:none;backdrop-filter:blur(8px)}
 #q:focus{border-color:var(--accent);box-shadow:0 0 18px var(--accent)}

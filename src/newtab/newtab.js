@@ -111,6 +111,7 @@ function apply(){
   document.body.style.background = S.theme==='black' ? '#000' : S.theme==='custom' ? S.color : '';
   $('clock').style.display = S.clockOn ? '' : 'none';
   $('search').style.display = S.searchOn ? '' : 'none';
+  const shown = ['clock','date','search'].filter(id => $(id).style.display!=='none'); for (const id of shown) $(id).classList.toggle('last', id===shown.at(-1));
   if (canvasThemes.includes(S.theme)){ init(); frame(); }
   fillPanel(); save();
 }

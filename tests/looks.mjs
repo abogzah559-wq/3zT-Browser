@@ -81,6 +81,7 @@ async function buttons() {
   ok('the downloader: close', await poll(async () => !(await b.targets()).some(t => t.url.includes('newtab/media.html')), 10000));
   const two = windows[1][1].id; await (async () => { const c = await connect((await b.targets()).find(t => t.id === two)); await c.ev(`document.getElementById('wClose').click(), 1`); c.close(); })();
   ok('a browser window: close', await poll(async () => !(await b.targets()).some(t => t.id === two), 10000));
+  if (WIN) { b.open(''); await sleep(2500); }   // the one left may still be minimised: the other parts look at its pages
 }
 
 /* ---------- the clock and the date ---------- */
@@ -93,18 +94,25 @@ async function clock() {
   const ink = async (id, scale) => {
     await c.ev(`(s => { s.id = 'alone'; s.textContent = '*{transition:none!important}body{background:#000!important}body *{visibility:hidden!important}#${id}{visibility:visible!important;color:#fff!important;opacity:1!important;filter:none!important;text-shadow:none!important}'; document.head.append(s); })(document.createElement('style')), new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
     const r = await c.send('Page.captureScreenshot', { format: 'png' }), p = pixels(Buffer.from(r.result.data, 'base64')); await c.ev(`document.getElementById('alone').remove(), 1`);
-    let [l, t, x, y] = [1e9, 1e9, -1, -1];
-    for (let j = 0; j < p.height; j++) for (let i = 0; i < p.width; i++) if (p.at(i, j)[0] > 100) { if (i < l) l = i; if (i > x) x = i; if (j < t) t = j; if (j > y) y = j; }
-    return [l, t, x + 1, y + 1].map(v => v / scale);
+    // (a pixel at the edge that is only half covered is half as bright: it counts as half a pixel)
+    const rows = new Array(p.height).fill(0), cols = new Array(p.width).fill(0);
+    for (let j = 0; j < p.height; j++) for (let i = 0; i < p.width; i++) { const v = p.at(i, j)[0]; if (v > rows[j]) rows[j] = v; if (v > cols[i]) cols[i] = v; }
+    const edges = a => { const from = a.findIndex(v => v > 40), to = a.findLastIndex(v => v > 40); return [from + 1 - a[from] / 255, to + a[to] / 255]; }, [t, y] = edges(rows), [l, x] = edges(cols);
+    return [l, t, x, y].map(v => v / scale);
   };
+  // it does not become a minute later between two looks: narrow, wide and long times in turn
+  const TIMES = [[10, 8], [23, 58], [11, 11], [4, 30], [0, 0]]; await c.ev(`{ const D = Date; window.at = Date.now(); Date = class extends D { constructor(...a) { a.length ? super(...a) : super(window.at); } }; } 1`);
   let k = 0;
   const look = async (o, wh, s, name) => {
     await size(c, wh, s);
-    await c.ev(`Object.assign(S, ${JSON.stringify({ theme: 'black', src: 'off', ...o })}), apply(), 1`);
+    await c.ev(`window.at = +new Date(2026, 11, 22, ...${JSON.stringify(TIMES[(o.n || 0) % TIMES.length])}); Object.assign(S, ${JSON.stringify({ theme: 'black', src: 'off', ...o, n: undefined })}), apply(), tick(), 1`);
     // the fonts it asks for are here and used (a style sheet of Google Fonts first, then the font itself)
     await c.ev(`(async () => { await Promise.all([...document.querySelectorAll('link[href^=https]')].filter(l => !l.sheet).map(l => new Promise(r => { l.onload = l.onerror = r; setTimeout(r, 15000); })));
-      await Promise.all(['clock', 'date'].map(id => { const e = $(id), x = getComputedStyle(e); return document.fonts.load(x.fontWeight + ' ' + x.fontSize + ' ' + x.fontFamily, e.textContent); })); await document.fonts.ready; await new Promise(r => setTimeout(r, 80)); })()`);
-    const now = o.at ? await c.ev(`(d => { tick = () => { $('clock').textContent = d[0]; $('date').textContent = d[1]; place(); }; tick(); })(${JSON.stringify(o.at)}), 1`) : 0;
+      const font = id => { const e = $(id), x = getComputedStyle(e); return [x.fontWeight + ' ' + x.fontSize + ' ' + x.fontFamily, e.textContent]; }, all = ['clock', 'date'],
+        f = FONTS[S.clockFont], first = f.g ? f.css.split(',')[0].replace(/"/g, '') : (f.css || '').includes('Tajawal') && 'Tajawal', came = () => !first || [...document.fonts].some(x => x.status === 'loaded' && x.family.replace(/["']/g, '') === first);
+      for (let calm = 0, i = 0; calm < 3 && i < 200; i++) { await Promise.all(all.map(id => document.fonts.load(...font(id)).catch(() => 0))); await new Promise(r => setTimeout(r, 50)); calm = document.fonts.status === 'loaded' && came() ? calm + 1 : 0; } })()`);
+    const here = await c.ev(`(f => !f.g || [...document.fonts].some(x => x.status === 'loaded' && x.family.replace(/["']/g, '') === f.css.split(',')[0].replace(/"/g, '')))(FONTS['${o.clockFont}'])`);
+    check('the font itself was there', here, o.clockFont);
     const a = await ink('clock', s), d = await ink('date', s), [w, h] = wh, x = o.shiftX || 0, em = +(await c.ev(`parseFloat(getComputedStyle($('clock')).fontSize)`)), q = JSON.parse(await c.ev(`(r => JSON.stringify([r.top, r.bottom]))($('q').getBoundingClientRect())`));
     const at = `${name} ${wh}×${s} ${o.lang} ${o.clock}/${o.dateSize}: clock ${a.map(v => v.toFixed(1))} date ${d.map(v => v.toFixed(1))} box ${q}`;
     check('the ink of the clock is in the middle', Math.abs((a[0] + a[2]) / 2 - w / 2 - x) <= 1.5, at);
@@ -118,13 +126,19 @@ async function clock() {
   for (const f of fonts) {
     if (f === 'mine' && !process.env.LOOKS_FONT) continue;
     for (const [i, [cs, ds]] of [[180, 24], [60, 14], [320, 60]].entries()) for (const lang of LANGS) {
-      const n = k++; await look({ clockFont: f, dateFont: f, clock: cs, dateSize: ds, lang, h24: n % 4 > 1, shiftX: 0, shiftY: 0 }, SIZES[(i + n) % 3], SCALES[n % 3], f);
+      const n = k++; await look({ clockFont: f, dateFont: f, clock: cs, dateSize: ds, lang, n, h24: n % 4 > 1, shiftX: 0, shiftY: 0 }, SIZES[(i + n) % 3], SCALES[n % 3], f);
     }
   }
   tell();
   const one = { clockFont: 'def', dateFont: 'thmanyah', clock: 180, dateSize: 24, lang: 'ar', shiftX: 0, shiftY: 0 }, z = await look(one, SIZES[1], 1, 'offsets'), m = await look({ ...one, shiftX: 37, shiftY: -41 }, SIZES[1], 1, 'offsets');
   ok('the two offsets move all three by exactly that much', [[0, 37], [1, -41], [2, 37], [3, -41]].every(([i, by]) => Math.abs(m.a[i] - z.a[i] - by) < 1.1 && Math.abs(m.d[i] - z.d[i] - by) < 1.1) && m.q[0] - z.q[0] === -41, JSON.stringify([z, m]));
   await look(one, SIZES[1], 1, 'default'); await shot(c, 'looks-clock'); tell();
+  // with a part switched off, what is left is in the middle
+  const mid = {}; for (const [name, off] of Object.entries({ 'no search box': { searchOn: false }, 'the clock alone': { searchOn: false, dateOn: false }, 'no date': { dateOn: false }, 'the date alone': { clockOn: false, searchOn: false } })) {
+    await size(c, SIZES[1], 1); await c.ev(`Object.assign(S, ${JSON.stringify({ ...one, clockOn: true, dateOn: true, searchOn: true, ...off })}), apply(), 1`); await sleep(150); const on = { clockOn: true, dateOn: true, searchOn: true, ...off };
+    const box = async id => (id === 'search' ? JSON.parse(await c.ev(`(r => JSON.stringify([r.left, r.top, r.right, r.bottom]))($('q').getBoundingClientRect())`)) : ink(id, 1)), ids = [on.clockOn && 'clock', on.dateOn && 'date', on.searchOn && 'search'].filter(Boolean);
+    mid[name] = (((await box(ids[0]))[1] + (await box(ids.at(-1)))[3]) / 2 - SIZES[1][1] / 2).toFixed(1); }
+  ok('with a part switched off, the rest is in the middle', Object.values(mid).every(v => Math.abs(v) <= 1.5), JSON.stringify(mid)); await c.ev(`Object.assign(S, { clockOn: true, dateOn: true, searchOn: true }), apply(), 1`);
   await c.ev(`S.shiftY = 25, save(), $('gear').click(), 1`); ok('the vertical offset has its slider', await c.ev(`$('shiftY').type === 'range' && !$('panel').hidden`)); await shot(c, 'looks-panel');
   await c.ev(`localStorage.removeItem('ntp'), 1`); c.close();
 }

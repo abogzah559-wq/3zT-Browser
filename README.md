@@ -131,9 +131,9 @@ delete it.
   their visible shape with every font.
 - A moving background (a video, a picture of your own, or one of the drawn themes). It stops while the page is not on
   screen.
-- The search box sends to Google, or to an assistant when the AI button is on: ChatGPT, Gemini or Google AI, chosen from
-  the list beside it. Gemini takes no text from an address, so the text is copied and the page says to paste it. A
-  picture dropped on the page is handled the same way.
+- The search box sends to Google, and its AI button (or Ctrl+Enter) to an assistant: ChatGPT, Gemini or Google AI, chosen
+  from the list beside it. Gemini takes no text from an address, so the text is copied and the page says to paste it. A
+  picture pasted into the box is handled the same way.
 
 ### Ad blocking and privacy protection
 
@@ -275,7 +275,7 @@ video). It opens the downloader window with the link filled in.
   video currently on screen.
 - Content that requires signing in works with the site's own cookies, passed to the tools in a
   temporary file readable only by the current user and deleted after use. YouTube is asked without them first,
-  so only a private, members-only or age-restricted video is downloaded with your account.
+  and with them only when that fails (a private, members-only or age-restricted video, for one).
 - The preview volume starts at 25 % and remembers the last level.
 - Closing the window stops every process it started, deletes its temporary files and clears its list.
 
@@ -447,7 +447,8 @@ trackers.
   - `github.com` (and `api.github.com` as a fallback), every few hours, to check for updates (installed copies only);
   - for the video downloader, the site being downloaded from, and GitHub / Codeberg for newer tools (once a day while
     the downloader is used, and when a download fails);
-  - `fonts.googleapis.com` and `fonts.gstatic.com`, only for a Google font you chose for the new tab page.
+  - `fonts.googleapis.com` and `fonts.gstatic.com`, only when you give the new tab page a font from its list
+    (not the default one or one of your own) or open the list, which shows each font in its own letters.
 - Cookie-popup rules and the reader view run locally; nothing is sent anywhere.
 - Private windows keep no history, cookies or downloads list after they close.
 
