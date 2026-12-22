@@ -19,6 +19,7 @@ const PAGES = {
   dark: { html: page('<style>body{margin:0;background:#101418;color:#ddd}</style>'), wait: 2500, dark: true },
   light: { html: page('<style>body{margin:0;background:#fafafa;color:#222}</style>'), wait: 2500, dark: false },
   turns: { html: page('<style>body{margin:0;background:#fafafa;color:#222}body.night{background:#101418;color:#ddd}</style>', '<script>setTimeout(() => document.body.classList.add("night"), 2000)</script>'), wait: 5000, dark: true },
+  brightens: { html: page('<style>body{margin:0;background:#101418;color:#ddd}body.day{background:#fafafa;color:#222}</style>', '<script>setTimeout(() => document.body.classList.add("day"), 2000)</script>'), wait: 6000, dark: false },
   late: { html: page('') + '<link rel="stylesheet" href="/late.css">', wait: 6000, dark: true },
   reader: { html: page('<style class="darkreader">html{background:#181a1b!important}body{margin:0;color:#e8e6e3}</style>').replace('<!doctype html>', '<!doctype html><html data-darkreader-mode="dynamic" data-darkreader-scheme="dark">'), wait: 2500, dark: true }
 };
@@ -37,19 +38,24 @@ const fine = {}, bad = [];
 const count = (what, good, detail) => { const f = fine[what] = fine[what] || [0, 0]; f[1]++; if (good) f[0]++; else bad.push(`${what}: ${detail}`); };
 
 const AT = `(r => JSON.stringify([r.x + r.width / 2, r.y + r.height / 2, devicePixelRatio, innerWidth]))(document.getElementById('bar').getBoundingClientRect())`;
-const picture = async c => pixels(Buffer.from((await c.send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64'));
-/* the page as it is now, and the bar over it */
+const picture = async c => {   // (a window that is just coming back has no picture yet)
+  let r; for (let i = 0; i < 10; i++) { r = await c.send('Page.captureScreenshot', { format: 'png' }); if (r.result && r.result.data) return pixels(Buffer.from(r.result.data, 'base64')); await sleep(1000); }
+  throw new Error('no picture: ' + JSON.stringify(r.error || r).slice(0, 300) + ' ' + await c.ev('location.href + " " + document.visibilityState + " " + innerWidth'));
+};
+/* the page as it is now, and the bar over it. -> the colour its white bar should have: white, unless Dark Reader (heavy
+   profile) made the page over by itself; then its styles say what it wants, and nothing may change that a second time */
 async function judge(b, name, how, host) {
-  const c = await connect(await b.find(host)), [x, y, d] = JSON.parse(await c.ev(AT)), p = await picture(c), white = p.at(x * d, y * d), ground = p.at(x * d, (y - 60) * d), edge = p.at(p.width / 2, 8 * d); c.close();
-  if (PAGES[name].dark) count(`${name}, ${how}: white parts stay white`, far(white, [255, 255, 255]) <= 14 && lum(ground) < 0.25, `${host} bar ${white}, page ${ground}`);
+  const c = await connect(await b.find(host)), [x, y, d] = JSON.parse(await c.ev(AT)), p = await picture(c), want = KIND === 'heavy' ? JSON.parse(await c.ev(`JSON.stringify(getComputedStyle(document.getElementById('bar')).backgroundColor.match(/\\d+/g).slice(0, 3).map(Number))`)) : [255, 255, 255], white = p.at(x * d, y * d), ground = p.at(x * d, (y - 60) * d), edge = p.at(p.width / 2, 8 * d); c.close();
+  if (PAGES[name].dark) count(`${name}, ${how}: white parts stay white`, far(white, want) <= 14 && lum(ground) < 0.25, `${host} bar ${white} (its style: ${want}), page ${ground}`);
   else count(`${name}, ${how}: darkened`, lum(ground) < 0.25, `${host} page ${ground}`);
   await sleep(1000);
   const tb = await b.toolbar(), tint = await tb.ev(`document.body.classList.contains('tinted') ? getComputedStyle(document.documentElement).getPropertyValue('--tint') : ''`); tb.close();
   const t = (tint.match(/\d+/g) || []).map(Number);
   count(`the bar's colour, ${how}`, !t.length || (far(t, edge) <= 12 && lum(t) <= 0.6), `${host} bar ${tint}, page's edge ${edge}`);
+  return want;
 }
 /* the second visit: every picture of the first moments */
-async function again(b, host) {
+async function again(b, host, want) {
   const c = await connect(await b.find(host)), [x, y, d] = JSON.parse(await c.ev(AT)), shots = [];
   c.on(m => { if (m.method === 'Page.screencastFrame') { shots.push(m.params.data); c.send('Page.screencastFrameAck', { sessionId: m.params.sessionId }); } });
   await c.send('Page.enable'); await c.send('Page.navigate', { url: 'about:blank' }); await sleep(300);
@@ -57,9 +63,9 @@ async function again(b, host) {
   c.send('Page.navigate', { url: `http://${host}/` }); await sleep(900); await c.send('Page.stopScreencast');
   const seen = shots.slice(old).map(s => { const p = pixels(Buffer.from(s, 'base64')); return [p.at(x * d, y * d), p.at(x * d, (y - 60) * d)]; });
   c.close();
-  // (before the page's first picture there is only the empty ground)
-  const flipped = seen.filter(([w, g]) => lum(w) < 0.9 && far(w, g) > 6);
-  count('second visit: right from the first picture', !flipped.length && seen.some(([w]) => lum(w) > 0.95), `${host} ${seen.length} pictures, ${JSON.stringify(flipped.slice(0, 2))}`);
+  // (before the page's first picture there is only the empty ground; Dark Reader takes its own time in the first second)
+  const flipped = seen.filter(([w, g]) => far(w, want) > 25 && far(w, g) > 6);
+  count('second visit: right from the first picture', !flipped.length && (KIND === 'heavy' || seen.some(([w]) => far(w, want) <= 25)), `${host} ${seen.length} pictures, ${JSON.stringify(flipped.slice(0, 2))}`);
 }
 const names = Object.keys(PAGES), hostOf = (name, how, i) => `${name}-${how}-${i}.dark${i}${how}.test`, url = h => `http://${h}/`;
 const win = async (b, cmd) => { const tb = await b.toolbar(); await tb.ev(`ui.send('win', '${cmd}'), 1`); tb.close(); };
@@ -71,8 +77,8 @@ for (let i = 0; i < REPEAT; i++) for (const name of names) {
     if (how === 'minimised') { await b.go(url(host)); await win(b, 'min'); await sleep(PAGES[name].wait); b.open(''); await sleep(1500); }
     else if (how === 'resized') { await b.go(url(host)); for (let k = 0; k < 4; k++) { await sleep(250); await win(b, 'max'); } }
     else await b.go(url(host));
-    await sleep(PAGES[name].wait); await judge(b, name, how, host);
-    if (how === 'front' && PAGES[name].dark) await again(b, host);
+    await sleep(PAGES[name].wait); const want = await judge(b, name, how, host);
+    if (how === 'front' && PAGES[name].dark) await again(b, host, want);
     const tb = await b.toolbar(); await tb.ev(`ui.send('tab', 'close', S.activeId), 1`); tb.close(); await sleep(500);
   }
 }

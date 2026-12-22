@@ -342,7 +342,7 @@ src/
   vendor/              Readability, tldts, Chrome Web Store support; Autoconsent (added at build time)
 scripts/               build_win.py, fetch_tools.mjs, fetch_autoconsent.mjs, make_app_bundle.py, sign-update.mjs, latest-json.mjs, check-commits.mjs
 tests/                 e2e.mjs, songid.mjs, social.mjs, update-test.mjs, upgrade.mjs, contract.mjs, startup.mjs, adblock.mjs, dark.mjs,
-                       media-real.mjs, bench.mjs, speed.mjs, resources.mjs, site-check.mjs, site-report.mjs, fp-check.mjs; lib/ starts and stops browsers for them
+                       media-real.mjs, bench.mjs, speed.mjs, resources.mjs, dark-sites.mjs, site-check.mjs, site-report.mjs, fp-check.mjs; lib/ starts and stops browsers for them
 installer/             Inno Setup script, wizard images, in-app release notes (Arabic)
 ```
 

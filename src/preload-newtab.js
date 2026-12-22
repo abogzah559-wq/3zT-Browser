@@ -33,11 +33,12 @@ function darkMode(state, tell) {
   // ("only dark" and not "dark": Dark Reader takes a page of plain "dark" for one that needs nothing, and leaves)
   const DARK = ':root{color-scheme:only dark!important}', RULE = { native: DARK, reader: DARK, light: ':root{color-scheme:only light!important}' };
   const POINTS = [[0.5, 0.5], [0.5, 0.12], [0.2, 0.7], [0.8, 0.7], [0.5, 0.9]];
-  let rule = '', key = null;   // in use now (a style sheet of the browser's: the page does not see it)
+  // the rule in use now, in a style sheet the page does not see (not one of `cssOrigin: 'user'`: those cannot be removed again)
+  let rule = '', key = null;
   const use = r => {
     if (r === rule) return;
     if (key !== null) webFrame.removeInsertedCSS(key);
-    key = RULE[r] ? webFrame.insertCSS(RULE[r], { cssOrigin: 'user' }) : null; rule = r;
+    key = RULE[r] ? webFrame.insertCSS(RULE[r]) : null; rule = r;
   };
   use(RULE[state] ? state : '');
   /* how light a CSS colour is, 0 to 1; null: see-through */
@@ -83,11 +84,14 @@ function darkMode(state, tell) {
     if (state === 'light') { if (document.body) use(says() || reader() ? '' : 'light'); if (painted()) answer('light'); return; }
     const v = look(); if (!v) return;
     if (v !== 'forced') use(v);   // at once; taken back below if the next looks do not agree
-    // a site known to be dark is not light because it is still loading
-    if (!painted() || (v === 'forced' && state === 'native' && document.readyState !== 'complete')) return;
     const now = performance.now();
+    if (!painted()) return;
+    // a site known to be dark is not light because it is still loading, or turns dark by a script a moment later
+    if (v === 'forced' && state === 'native' && (now < 4000 || document.readyState !== 'complete')) { if (now < 4000) timer = setTimeout(check, 4000 - now); return; }
     if (v !== seen) { seen = v; times = 1; at = now; } else if (now - at > 280) { times++; at = now; }
     if (times < (v === state ? 1 : state === 'native' ? 3 : 2)) { timer = setTimeout(check, 300); return; }
+    // (from dark to darkened: Chromium only paints everything anew when the page is "light" in between)
+    if (v === 'forced' && rule) { use('light'); getComputedStyle(document.documentElement).colorScheme; }
     use(v === 'forced' ? '' : v); answer(v);
   };
   const soon = ms => { if (!timer) timer = setTimeout(check, ms); };

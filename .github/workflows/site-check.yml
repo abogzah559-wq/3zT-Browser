@@ -2,9 +2,34 @@ name: Site check (3zT vs Chrome on widely used websites)
 
 on:
   workflow_dispatch:
+  push:
+    branches: ['check/dark-sites*']   # only the dark mode on them
+
+permissions:
+  contents: read
 
 jobs:
+  dark:
+    name: Dark mode on them (${{ matrix.part }} of 4)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: { part: [1, 2, 3, 4] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/electron
+      - env:
+          TZT_PROFILE: ${{ runner.temp }}\profile
+        run: node tests/dark-sites.mjs electron-bin/electron.exe . ${{ matrix.part }} 4
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dark-sites-${{ matrix.part }}
+          path: tests/out/
+
   check:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     timeout-minutes: 60
     strategy:
@@ -51,7 +76,7 @@ jobs:
 
   report:
     needs: check
-    if: always()
+    if: always() && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

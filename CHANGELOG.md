@@ -37,7 +37,7 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
 
 ### Removed
 - Ambient light, the glow around YouTube videos. It was half of 3zT's source and added 777 KB of script to every
-  YouTube page.
+  YouTube page. The extension it came from can be installed from the Chrome Web Store.
 
 ## 0.22.1
 

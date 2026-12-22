@@ -746,7 +746,8 @@ async function tint() {
   } finally { srv.close(); }
 }
 
-/* "This site" in the menu: a light website is darkened until you want it the way it was made (tests/dark.mjs has the rest) */
+/* "This site" in the menu: a light website is darkened until you want it the way it was made (tests/dark.mjs has the rest).
+   With Dark Reader (heavy profile) it stays dark: that is Dark Reader's own switch */
 async function darkSwitch() {
   const srv = http.createServer((q, r) => { r.setHeader('Content-Type', 'text/html; charset=utf-8'); r.end('<!doctype html><title>light</title><body style="background:#fff;color:#111">text</body>'); }).listen(8802);
   const url = 'http://light.localhost:8802/';
@@ -755,7 +756,7 @@ async function darkSwitch() {
     const light = async () => { const p = pixels(Buffer.from((await c.send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64')); return lum(p.at(p.width / 2, p.height / 2)); };
     const press = async () => { const tb = await toolbar(); const t = await tb.ev(`openDrop('menu', document.getElementById('menuBtn')), document.querySelector('[data-a=darkSite]').textContent`); await tb.ev(`document.querySelector('[data-a=darkSite]').click()`); await sleep(1500); tb.close(); return t; };
     await sleep(2000); const was = await light(), auto = await press(), made = await light(), own = await press(), back = await light();
-    ok('menu: "This site" shows a website the way it was made, and darkens it again', was < 0.25 && made > 0.9 && back < 0.25 && auto !== own, `${[was, made, back].map(v => v.toFixed(2))} ${auto} / ${own}`);
+    ok('menu: "This site" shows a website the way it was made, and darkens it again', was < 0.25 && (KIND === 'heavy' ? made < 0.25 : made > 0.9) && back < 0.25 && auto !== own, `${[was, made, back].map(v => v.toFixed(2))} ${auto} / ${own}`);
     c.close();
   } finally { srv.close(); }
 }
@@ -886,7 +887,7 @@ async function socialView() {
   try {
     await go(B, true);
     const pc = await connect(await find(u => u.startsWith(B), 30));
-    const a = await poll(async () => { const st = await state(pc); return st.placed && st.video.w ? st : null; }, 15000, 300) || await state(pc);
+    const a = await poll(async () => { const st = await state(pc); return st.placed && st.video.w && st.act && st.act.vis === 'hidden' ? st : null; }, 15000, 300) || await state(pc);
     const near = (x, y) => Math.abs(x - y) <= 3;
     ok('TikTok layout: buttons and caption marked and placed in the bottom-right corner above the video bar, arrows fixed at the screen\'s left edge, buttons and caption hidden',
       a.placed && a.act && a.cap && a.nav && a.tog && a.ctl && near(a.act.r, a.ctl.r - 12) && near(a.cap.r, a.ctl.r - 12) && a.cap.b <= a.ctl.t && near(a.nav.l, 28) && a.act.vis === 'hidden' && a.cap.vis === 'hidden' && a.tog.vis === 'visible',
