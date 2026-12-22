@@ -90,7 +90,9 @@ delete it.
 
 - Chromium engine (via Electron), so pages render and behave as in Chrome.
 - Dark interface with no white flash while pages load. Optional *Dark mode for every site* uses a
-  site's own dark theme when it has one and Chromium's automatic dark mode otherwise.
+  site's own dark theme when it has one and Chromium's automatic dark mode otherwise. 3zT finds out which sites are
+  dark by themselves and remembers it, so they are left alone from their first picture on. *This site* in the menu
+  shows one website the way it was made.
 - Tabs above a floating toolbar that takes the colour of the current site. Pinned tabs, drag a tab out
   into a new window or onto another window, and edge snapping while dragging.
 - **Tab hover cards:** hovering a tab shows a small preview image of its page (no text overlay).
@@ -307,6 +309,8 @@ src/
   settings.js          the settings file; store.js reads and saves this and the other JSON files
   startlog.js          how long each start took (logs/startup.jsonl)
   extensions.js        extensions from Chrome, the Web Store and folders (ext-import.js adapts them to Electron)
+  darkmode.js          which websites are dark by themselves (found out in preload-newtab.js)
+  striptint.js         the current site's colour for the toolbar
   autoconsent.js       cookie popups: DuckDuckGo's Autoconsent and the rules a page needs
   default-browser.js   3zT as a browser of Windows
   pip.js               picture in picture: the tab's page moves into a small framed window showing only
@@ -336,8 +340,8 @@ src/
                        downloader window, reader view)
   inject/              scripts injected into Twitch (third-party) and TikTok / Instagram
   vendor/              Readability, tldts, Chrome Web Store support; Autoconsent (added at build time)
-scripts/               build_win.py, fetch_tools.mjs, fetch_autoconsent.mjs, make_app_bundle.py, sign-update.mjs, check-commits.mjs
-tests/                 e2e.mjs, songid.mjs, social.mjs, update-test.mjs, upgrade.mjs, contract.mjs, startup.mjs, adblock.mjs,
+scripts/               build_win.py, fetch_tools.mjs, fetch_autoconsent.mjs, make_app_bundle.py, sign-update.mjs, latest-json.mjs, check-commits.mjs
+tests/                 e2e.mjs, songid.mjs, social.mjs, update-test.mjs, upgrade.mjs, contract.mjs, startup.mjs, adblock.mjs, dark.mjs,
                        media-real.mjs, bench.mjs, speed.mjs, resources.mjs, site-check.mjs, site-report.mjs, fp-check.mjs; lib/ starts and stops browsers for them
 installer/             Inno Setup script, wizard images, in-app release notes (Arabic)
 ```
@@ -463,6 +467,7 @@ Everything is stored locally in `%APPDATA%\3zT Browser`:
 | `bookmarks.json`, `history.json`, `favicons.json` | Bookmarks, history, site icons (kept at 32 px) |
 | `session.json` | Open windows and tabs |
 | `downloads.json` | Downloads list |
+| `dark-sites.json` | Which of the last 2,000 websites are dark by themselves, and those you want as they were made (cleared with the history) |
 | `passwords.json` | Saved passwords (encrypted) |
 | `extensions\`, `webstore\` | Installed extensions |
 | `adblock\` | Downloaded filter lists and a parsed cache |
@@ -549,15 +554,17 @@ folder with an Arabic name. It
     button, finding the parts again after TikTok's names change, nothing moved without a video, and the setting
     ([`tests/social.mjs`](tests/social.mjs) checks the names file, its limits and the copy on GitHub);
 11. tests silent updating with a locally signed fake release ([`tests/update-test.mjs`](tests/update-test.mjs)): the full
-    installer, the light update, and going back from a version that cannot start;
+    installer, the light update, an app folder that another program is using, and going back from a version that cannot start;
 12. installs older releases, uses them and lets them update to this version
     ([`tests/upgrade.mjs`](tests/upgrade.mjs)): history, bookmarks, tabs, settings, an extension and a running download
     are compared before and after. The update check of every release so far is also run against this version's files
     ([`tests/contract.mjs`](tests/contract.mjs));
 13. opens the browser with a link 20 times ([`tests/startup.mjs`](tests/startup.mjs)): only that link loads, the block
     lists and extensions are in place for it, and nothing is left running after closing;
-14. uninstalls and verifies removal, then runs the memory, speed and resource benchmarks;
-15. after publishing, installs older releases from GitHub and checks that they get the new one
+14. opens websites that are dark, light, turn dark or get their styles late, in front, behind, with a link, minimised and
+    while resizing ([`tests/dark.mjs`](tests/dark.mjs)), and compares their pictures and the toolbar's colour;
+15. uninstalls and verifies removal, then runs the memory, speed and resource benchmarks;
+16. after publishing, installs older releases from GitHub and checks that they get the new one
     ([`tests/after-release.mjs`](tests/after-release.mjs)).
 
 [`tests/media-real.mjs`](tests/media-real.mjs) runs the downloader engine against real YouTube and

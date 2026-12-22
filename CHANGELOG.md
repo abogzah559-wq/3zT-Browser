@@ -7,12 +7,16 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
 ### Added
 - An update that cannot start no longer leaves the browser broken: when a light update does not show a window twice in a
   row, the version before it is put back and opens, and the failed one is not downloaded again.
+- *This site* in the menu: shows one website the way it was made, or darkens it automatically again.
 
 ### Changed
 - The window opens first, and the rest is read behind it: history, icons, downloads, extensions, the block lists and the
   cookie popup rules. Websites still wait for the last three, so nothing gets past them on the first page.
 - Opening 3zT with a link loads that link alone; the tabs of last time sleep until they are opened.
 - A tab opened in the background has its real size from the beginning (sites used to be laid out for a width of zero).
+- Websites that are dark by themselves are recognised from what is on the screen, not guessed from their first moment,
+  and remembered: the next visit is right from the first picture. It is looked at only when something changed.
+- The toolbar takes a site's colour once the page has settled, and never shows the light colour of a page still loading.
 - The new tab page shows its clock and search box before its video, and asks Google Fonts only for a font you chose.
 - The block lists are kept as tables that need no parsing: ready in 2 ms instead of 33, with a tenth of the memory.
 - `logs\startup.jsonl` keeps the times of the last 30 starts, on the computer only.
@@ -22,6 +26,14 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
 ### Fixed
 - Fingerprinting protection: on about one site in fifty the changed points of a hidden canvas were all see-through, and
   the site read it unchanged. Solid points are chosen now.
+- Dark websites that do not say they are dark had white parts turned black when they were opened in the background,
+  changed their theme later or got their styles late.
+- 3zT's own dark mode and Dark Reader no longer get in each other's way.
+- Extensions that use the `browser` name of Chrome's functions, uBlock Origin Lite for one, did not start: what Electron
+  does not have is filled in under both names now.
+- Settings or bookmarks that could not be written because another program held the file are written again a moment later.
+- The setup: an app folder that another program is using stays whole and the update goes in the next time, the browser is
+  opened again only after the new version is in place, and two setups cannot run at the same time.
 
 ### Removed
 - Ambient light, the glow around YouTube videos. It was half of 3zT's source and added 777 KB of script to every
