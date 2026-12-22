@@ -1,1 +1,17 @@
-{}
+{
+  "Page where nothing moves, clean: CPU": [0,0.03],
+  "Page where nothing moves, heavy: CPU": [0,0.04],
+  "New tab page, nobody there, clean: CPU": [0.41,0],
+  "New tab page, nobody there, clean: pictures drawn in 30 s": [0.02,0],
+  "New tab page, nobody there, heavy: CPU": [0.3,0],
+  "New tab page, nobody there, heavy: pictures drawn in 30 s": [0.02,0],
+  "Just opened, clean: memory": [0.02,0],
+  "Just opened, heavy: memory": [0.03,0],
+  "Our work in hidden tabs, one minute": [0.33,0],
+  "Ten pages, clean: memory above Electron alone": [0.05,0],
+  "Ten pages, clean: CPU time to load them above Electron alone": [0,359],
+  "Ten pages, clean: CPU afterwards above Electron alone": [0,0.47],
+  "Ten pages, heavy: memory above Electron alone": [0.02,0],
+  "Ten pages, heavy: CPU time to load them above Electron alone": [0.14,0],
+  "Ten pages, heavy: CPU afterwards above Electron alone": [0,0.75]
+}
