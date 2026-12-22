@@ -744,15 +744,20 @@ if (SUB) {
     }, 700);
   })();`);
 
-  /* --- empty ad slots (FOLD above): checked a few times while the page settles, then when it changes --- */
+  /* --- empty ad slots (FOLD above): looked for while the page settles, then when it changes. A hidden tab
+     is only looked at twice (once loaded, or left), so that they are gone by the time it is shown --- */
   if (cfg.collapse && FOLD) {
-    let n = 0, t = 0;
+    let n = 0, t = 0, iv = 0;
     const tick = () => { FOLD.sweepBlocked(); FOLD.scanSlots(); };
-    const iv = setInterval(() => { tick(); if (++n >= 30) clearInterval(iv); }, 1000);   // the first 30 seconds
-    addEventListener('DOMContentLoaded', () => {
-      tick();
-      try { new MutationObserver(() => { clearTimeout(t); t = setTimeout(() => { tick(); setTimeout(tick, 2200); }, 500); }).observe(document.documentElement, { childList: true, subtree: true }); } catch (e) {}
-    }, { once: true });
+    const mo = new MutationObserver(() => { clearTimeout(t); t = setTimeout(() => { tick(); setTimeout(tick, 2200); }, 500); });
+    const go = () => {
+      clearInterval(iv); mo.disconnect();
+      if (document.hidden) { if (document.readyState === 'complete') for (const ms of [500, 3500]) setTimeout(tick, ms); return; }
+      tick(); if (n < 30) iv = setInterval(() => { tick(); if (++n >= 30) clearInterval(iv); }, 1000);   // the first 30 seconds
+      if (document.readyState !== 'loading') mo.observe(document.documentElement, { childList: true, subtree: true });
+    };
+    go(); for (const ev of ['visibilitychange', 'DOMContentLoaded']) document.addEventListener(ev, go);
+    addEventListener('load', () => { if (document.hidden) go(); }, { once: true });
   }
 
   /* --- Twitch ads (TwitchAdSolutions "vaft", runs before Twitch's own player) --- */
@@ -1029,7 +1034,8 @@ if (SUB) {
     };
     document.addEventListener('yt-navigate-finish', refresh);
     document.addEventListener('DOMContentLoaded', refresh);
-    setInterval(() => { if (vid() !== segFor) refresh(); else bind(); }, 2000);
+    // (a video that starts in another player, or without YouTube saying that it went to another page; also in a hidden tab)
+    for (const ev of ['loadstart', 'playing']) document.addEventListener(ev, () => { if (vid() !== segFor) refresh(); else bind(); }, true);
 
     /* --- Return YouTube Dislike: the count next to the dislike button --- */
     if (yt.dislikes) {
@@ -1056,7 +1062,9 @@ if (SUB) {
         paint();
       };
       document.addEventListener('yt-navigate-finish', rydRefresh);
-      setInterval(rydRefresh, 1500);   // YouTube redraws the buttons: cheap check, nothing is fetched twice
+      // YouTube redraws the buttons: cheap check while the tab is shown, nothing is fetched twice
+      let iv = 0; const shown = () => { clearInterval(iv); if (!document.hidden) { rydRefresh(); iv = setInterval(rydRefresh, 1500); } };
+      shown(); document.addEventListener('visibilitychange', shown);
     }
 
     /* --- the best quality from the start: YouTube's own player functions, from the page's world.

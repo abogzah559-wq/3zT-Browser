@@ -662,7 +662,7 @@ async function adSlots() {
     <div id=w5><script src="http://localhost:8798/taUwXay04girK/156759"></script></div>
     <p id=txt>كلام الصفحة</p></body>`;
   const srv = http.createServer((q, r) => {
-    if (q.url === '/slots') { r.setHeader('Content-Type', 'text/html; charset=utf-8'); return r.end(page); }
+    if (q.url.startsWith('/slots')) { r.setHeader('Content-Type', 'text/html; charset=utf-8'); return r.end(page); }
     if (q.url === '/taUwXay04girK/156759') { r.setHeader('Content-Type', 'text/javascript'); return r.end('document.title = "rotating ad ran"; ' + slot('')); }
     if (q.url === '/ad.js' || q.url === '/own.js') { r.setHeader('Content-Type', 'text/javascript'); return r.end(slot('')); }
     if (q.url === '/adimg.js') { r.setHeader('Content-Type', 'text/javascript'); return r.end(slot('<img src="http://localhost:8798/c.png" style="width:300px;height:100px">')); }
@@ -682,6 +682,12 @@ async function adSlots() {
     const rot = await c.ev(`JSON.stringify({ ran: document.title === 'rotating ad ran', frame: !!document.querySelector('#w5 iframe') })`);
     ok('ad networks on rotating domains are stopped by the shape of their addresses', rot === JSON.stringify({ ran: false, frame: false }), rot);
     c.close();
+    // the same page in a tab nobody has looked at yet: the empty boxes are gone before it is shown
+    const tb = await toolbar(), first = await tb.ev('S.activeId');
+    await go('http://127.0.0.1:8798/slots?behind', true); await tb.ev(`ui.send('tab', 'activate', ${first}), 1`);
+    const h = await connect(await find(u => u.endsWith('/slots?behind'), 30));
+    const gone = await poll(async () => { const v = JSON.parse(await h.ev(`JSON.stringify({ hidden: document.hidden, w1: ${vis('w1')}, w2: ${vis('w2')}, bn: ${vis('bn')} })`)); return v.hidden && !v.w1 && !v.bn ? v : null; }, 9000);
+    ok('empty ad slots: folded in a tab in the background too', !!gone && gone.w2, JSON.stringify(gone)); h.close();
   } finally { srv.close(); }
 }
 

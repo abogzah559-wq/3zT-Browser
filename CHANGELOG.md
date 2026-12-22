@@ -25,6 +25,8 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
   follows the clock's size.
 - The toolbar takes a site's colour once the page has settled, and never shows the light colour of a page still loading.
 - The new tab page shows its clock and search box before its video, and asks Google Fonts only for a font you chose.
+- What 3zT adds to web pages rests while a tab is hidden: empty ad boxes, sponsor segments and the dislike count are looked
+  at when something happens, not every second or two.
 - The block lists are kept as tables that need no parsing: ready in 2 ms instead of 33, with a tenth of the memory.
 - Extensions from the Chrome Web Store are opened by a small reader of 3zT's own instead of two libraries (3,400 lines);
   a large extension no longer holds the browser still while it is unpacked.
