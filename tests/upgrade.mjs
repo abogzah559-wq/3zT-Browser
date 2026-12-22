@@ -72,20 +72,23 @@ async function run() {
   ok(`${name}: the session is back and the extension works`, again === 'here', String(again));
   const tabs = JSON.parse(await ev(9342, 'ui/toolbar.html', 'JSON.stringify(S.tabs.map(t => t.url))') || '[]'), had = before.session.windows.flatMap(w => w.tabs.map(t => t.url));
   ok(`${name}: every tab is back`, had.length >= 8 && had.every(u => tabs.includes(u)), `${tabs.length} of ${had.length}`);
-  // the download goes on from where it was
+  // the download goes on (the releases without aria2 delete what they had when they close: then from the beginning,
+  // as a new entry in place of the old one)
   await ev(9342, 'ui/toolbar.html', `ui.send('tab','go',{text:'3zt://downloads',newTab:true}), 1`);
   await poll(() => ev(9342, 'newtab/downloads.html', `tzt.dlAct('${dl && dl.id}', 'resume').then(() => 1)`), 15000);
-  const done = await poll(() => { const d = (json(path.join(PROFILE, 'downloads.json')) || []).find(x => dl && x.id === dl.id); return d && d.state === 'completed' ? d : null; }, 60000);
+  const done = await poll(() => { const d = (json(path.join(PROFILE, 'downloads.json')) || []).find(x => dl && x.url === dl.url); return d && d.state === 'completed' ? d : null; }, 60000);
   ok(`${name}: the download continues and is complete`, !!done && fs.readFileSync(done.path).equals(DATA), done ? `${fs.statSync(done.path).size} bytes` : JSON.stringify((json(path.join(PROFILE, 'downloads.json')) || [])[0]).slice(0, 300));
   await sleep(22000);   // (work left for after the start: the settings of removed features go 20 s in)
   await close();
 
   const after = read(), has = (a, b, key) => { const s = new Set(b.map(x => JSON.stringify(key(x)))); return a.filter(x => !s.has(JSON.stringify(key(x)))); };
   const lost = has(before.history, after.history, h => [h.url, h.t]);
-  ok(`${name}: history is complete`, before.history.length >= 7900 && !lost.length, `${before.history.length} before, ${after.history.length} after, ${lost.length} lost`);
+  // (it holds 8,000 entries: the pages opened since push the oldest ones out)
+  while (lost.length && lost[0].t < after.history[0].t) lost.shift();
+  ok(`${name}: history is complete`, before.history.length >= 7900 && after.history.length === before.history.length && !lost.length, `${before.history.length} before, ${after.history.length} after, ${lost.length} lost`);
   ok(`${name}: bookmarks are the same`, JSON.stringify(before.bookmarks) === JSON.stringify(after.bookmarks) && JSON.stringify(after.bookmarks).length > 20000);
   ok(`${name}: site icons are still there`, Object.keys(before.favicons).filter(k => !(k in after.favicons)).length === 0, `${Object.keys(after.favicons).length}`);
-  const gone = has(before.downloads, after.downloads, d => [d.id, d.url, d.name]);
+  const gone = has(before.downloads, after.downloads, d => [d.url, d.name]);
   ok(`${name}: the download list is complete`, before.downloads.length > 200 && !gone.length, `${after.downloads.length} entries, ${gone.length} lost`);
   // (counters and the window's place change with use; what this version removed or did again is named here)
   const own = new Set(['adBlockedTotal', 'bounds', 'maximized', 'ambient', 'registeredExe', 'extPatchLevel']);
