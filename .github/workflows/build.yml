@@ -315,7 +315,6 @@ jobs:
     continue-on-error: true
     env:
       CHROME: C:\Program Files\Google\Chrome\Application\chrome.exe
-      BRAVE: C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/install
@@ -324,7 +323,11 @@ jobs:
       - name: Install Brave
         continue-on-error: true
         timeout-minutes: 6
-        run: choco install brave -y --no-progress
+        run: |
+          choco install brave -y --no-progress
+          # (its setup has moved from the computer's programs to the user's)
+          $exe = "$env:ProgramFiles", "$env:LOCALAPPDATA" | ForEach-Object { "$_\BraveSoftware\Brave-Browser\Application\brave.exe" } | Where-Object { Test-Path $_ } | Select-Object -First 1
+          "BRAVE=$exe" >> $env:GITHUB_ENV
       - name: Memory
         continue-on-error: true
         timeout-minutes: 10
