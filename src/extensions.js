@@ -15,15 +15,15 @@ const PROFILE = require('./profile');
 let windowOf = () => undefined, logError = console.warn;   // (from main.js, see loadAll)
 
 const extApi = () => session.defaultSession.extensions;
+/* the folder with the manifest: this one, or one just inside it */
+function folderOf(dir) {
+  const d = [dir, ...fs.readdirSync(dir).map(n => path.join(dir, n))].find(p => fs.existsSync(path.join(p, 'manifest.json')));
+  if (!d) throw new Error('no manifest.json');
+  return d;
+}
 async function loadExtensionDir(dir) {
-  let d = dir;
-  if (!fs.existsSync(path.join(d, 'manifest.json'))) {
-    const sub = fs.readdirSync(d).map(n => path.join(d, n)).find(p => fs.existsSync(path.join(p, 'manifest.json')));
-    if (!sub) throw new Error('no manifest.json');
-    d = sub;
-  }
   // websites only: never our new tab / toolbar (file:// pages)
-  return extApi().loadExtension(d, { allowFileAccess: false });
+  return extApi().loadExtension(folderOf(dir), { allowFileAccess: false });
 }
 const icons = new Map();   // path + version -> its picture (the bar asks for it with every change)
 function extIcon(ext) {
@@ -76,12 +76,7 @@ function importChromeExtensions() {
 }
 /* the user picked a folder: copy it into our extensions folder and patch the copy (the original folder is not changed) */
 async function addExtensionFolder(dir) {
-  let d = dir;
-  if (!fs.existsSync(path.join(d, 'manifest.json'))) {
-    const sub = fs.readdirSync(d).map(n => path.join(d, n)).find(p => fs.existsSync(path.join(p, 'manifest.json')));
-    if (!sub) throw new Error('no manifest.json');
-    d = sub;
-  }
+  const d = folderOf(dir);
   const slug = (path.basename(d === dir ? dir : path.dirname(d)) + '-' + Date.now().toString(36)).replace(/[^\w.-]+/g, '_');
   const dst = path.join(extRoot(), 'manual', slug);
   fs.mkdirSync(dst, { recursive: true });
@@ -165,7 +160,8 @@ function retireTikTokView() {   // (every start: a few small files read; Chrome'
 }
 
 /* the copies already on disk, when the patcher improved (also refreshes the shim)
-   (level 3: the files the patcher adds were renamed; Chrome Web Store installs are included, they keep their update address) */
+   (level 4: what is missing in `chrome` is filled in for `browser` too, 3: the files it adds were renamed;
+   Chrome Web Store installs are included, they keep their update address) */
 function repatchAll() {
   const repatch = (base, opts) => {
     let names = []; try { names = fs.readdirSync(base); } catch (e) {}
@@ -190,7 +186,7 @@ async function importAgain() {
      changed    one was added or removed */
 async function loadAll(from) {
   ({ windowOf, logError } = from);
-  if ((settings.data.extPatchLevel || 0) < 3) { repatchAll(); settings.data.extPatchLevel = 3; settings.save(); }
+  if ((settings.data.extPatchLevel || 0) < 4) { repatchAll(); settings.data.extPatchLevel = 4; settings.save(); }
   if (!settings.data.extImported) {
     try { const r = importChromeExtensions(); console.log('[3zT] extensions imported:', r.imported.map(x => x.name).join(', ')); } catch (e) { console.warn('extension import failed', e.message); }
     settings.data.extImported = true; settings.save();
@@ -205,4 +201,4 @@ async function loadAll(from) {
   for (const ev of ['extension-loaded', 'extension-unloaded']) extApi().on(ev, from.changed);
 }
 
-module.exports = { STORE_URL, extApi, extInfo, listExtensions, pinnedExtensions, importChromeExtensions, importAgain, addExtensionFolder, loadExtensionDir, removeExtension, loadAll };
+module.exports = { STORE_URL, extApi, extInfo, listExtensions, pinnedExtensions, importAgain, addExtensionFolder, loadExtensionDir, removeExtension, loadAll };

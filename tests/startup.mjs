@@ -36,7 +36,7 @@ await new Promise(done => srv.listen(0, '127.0.0.1', done));
 
 /* somebody with 8 open tabs, an extension and the full block lists */
 const dir = profileDir(), ext = path.join(dir, 'extensions', 'marker');
-const settings = { extensions: [ext], extPatchLevel: 3, extImported: true, bookmarksImported: true, favImported: true, ntpImported: true, mergedExt: true, restoreTabs: true };
+const settings = { extensions: [ext], extPatchLevel: 4, extImported: true, bookmarksImported: true, favImported: true, ntpImported: true, mergedExt: true, restoreTabs: true };
 const session = { windows: [{ bounds: { x: 60, y: 40, width: 1200, height: 700 }, active: 7, tabs: Array.from({ length: 8 }, (_, i) => ({ url: `http://site.test/tab${i}`, title: 'Tab ' + i })) }] };
 await freshProfile({ 'settings.json': settings, 'session.json': session });
 fs.mkdirSync(ext, { recursive: true });

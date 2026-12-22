@@ -2,7 +2,8 @@
    Fills small Chrome APIs Electron does not have, so extensions don't crash on them. */
 (function () {
   try {
-    var c = globalThis.chrome; if (!c) return;
+    // Chromium has the same APIs under two names, as two objects: extensions use either
+    var names = [globalThis.chrome, globalThis.browser].filter(function (c) { return c; }), ls = [], nativeFired = false;
     var ret = function (v) {
       return function () {
         var a = Array.prototype.slice.call(arguments);
@@ -15,6 +16,7 @@
     var ev = function () { return { addListener: function () {}, removeListener: function () {}, hasListener: function () { return false; }, hasListeners: function () { return false; } }; };
     var def = function (obj, key, val) { try { Object.defineProperty(obj, key, { value: val, configurable: true, writable: true }); } catch (e) {} };
 
+    names.forEach(function (c) {
     // storage.sync exists in Electron but every call fails ("sync is not available"): always use local
     if (c.storage && c.storage.local) def(c.storage, 'sync', c.storage.local);
     // keyboard shortcuts list
@@ -36,14 +38,19 @@
     }
     if (!c.fontSettings) def(c, 'fontSettings', { getFontList: ret([]) });
     if (!c.contextMenus) def(c, 'contextMenus', { create: ret(undefined), update: ret(undefined), remove: ret(undefined), removeAll: ret(undefined), onClicked: ev() });
+    if (c.action && !c.action.setBadgeText) { def(c.action, 'setBadgeText', ret(undefined)); def(c.action, 'setBadgeBackgroundColor', ret(undefined)); }
+    });
     // Electron never fires runtime.onInstalled for extensions added from the Chrome Web Store:
     // fire it once per version from the background worker (remembered in the worker's own IndexedDB)
     if (globalThis.__tztStore && typeof ServiceWorkerGlobalScope !== 'undefined' && self instanceof ServiceWorkerGlobalScope &&
-        c.runtime && c.runtime.onInstalled && self.indexedDB) {
-      var oi = c.runtime.onInstalled, ls = [], nativeFired = false, origAdd = oi.addListener.bind(oi);
-      def(oi, 'addListener', function (f) { if (typeof f !== 'function') return; ls.push(f); try { origAdd(function (d) { nativeFired = true; f(d); }); } catch (e) {} });
+        names[0] && names[0].runtime && names[0].runtime.onInstalled && self.indexedDB) {
+      names.forEach(function (c) {
+        var oi = c.runtime && c.runtime.onInstalled; if (!oi) return;
+        var origAdd = oi.addListener.bind(oi);
+        def(oi, 'addListener', function (f) { if (typeof f !== 'function') return; ls.push(f); try { origAdd(function (d) { nativeFired = true; f(d); }); } catch (e) {} });
+      });
       setTimeout(function () {
-        var ver = ''; try { ver = c.runtime.getManifest().version || ''; } catch (e) {}
+        var ver = ''; try { ver = names[0].runtime.getManifest().version || ''; } catch (e) {}
         var rq = indexedDB.open('__tzt_ext', 1);
         rq.onupgradeneeded = function () { rq.result.createObjectStore('kv'); };
         rq.onsuccess = function () {
@@ -75,6 +82,5 @@
         };
       }, 250);
     }
-    if (c.action && !c.action.setBadgeText) { def(c.action, 'setBadgeText', ret(undefined)); def(c.action, 'setBadgeBackgroundColor', ret(undefined)); }
   } catch (e) {}
 })();

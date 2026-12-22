@@ -15,6 +15,7 @@ runs:
       run: |
         git fetch -q --depth=1 origin '${{ inputs.base }}'
         git worktree add base FETCH_HEAD
+        cp src/ext-shim.js base/src/   # both run the same extensions (before 0.23.0 those that use `browser` did not start)
     - uses: ./.github/actions/electron
       with: { dir: base }
     - name: Build both

@@ -117,8 +117,9 @@ function blockEntries(block, cb) {
 }
 function sstEntries(file, cb) {
   const f = file.subarray(file.length - 48);
-  let p = 0, mo, ms, io, is;
-  [mo, p] = varint(f, p); [ms, p] = varint(f, p); [io, p] = varint(f, p); [is, p] = varint(f, p);
+  let p = 0, io, is;
+  for (let i = 0; i < 2; i++) [, p] = varint(f, p);   // (where the index of the index is)
+  [io, p] = varint(f, p); [is, p] = varint(f, p);
   blockEntries(sstBlock(file, io, is), (k, v) => {
     let q, o, s; [o, q] = varint(v, 0); [s, q] = varint(v, q);
     try { blockEntries(sstBlock(file, o, s), (key, val) => {
@@ -161,29 +162,24 @@ const lsValue = v => {
   try { return new TextDecoder('utf-8', { fatal: true }).decode(v.subarray(1)); } catch (e) { return v.subarray(1).toString('latin1'); }
 };
 
+/* every entry of a LevelDB folder */
+function eachEntry(dir, take) {
+  let files = []; try { files = fs.readdirSync(dir).filter(n => /\.(log|ldb)$/.test(n)); } catch (e) {}
+  for (const n of files) try { (n.endsWith('.log') ? logEntries : sstEntries)(fs.readFileSync(path.join(dir, n)), take); } catch (e) {}
+}
 /* Find the Black Chrome / Zeus new tab settings: key "_chrome-extension://<id>\0\1ntp" */
 function readNewtabSettings(app) {
   let best = null;
   for (const p of profiles(app)) {
-    const dir = path.join(p, 'Local Storage', 'leveldb');
-    let files = [];
-    try { files = fs.readdirSync(dir).filter(n => /\.(log|ldb)$/.test(n)); } catch (e) { continue; }
-    const take = (key, val, seq) => {
-      const ks = key.toString('latin1');
-      const m = /^_chrome-extension:\/\/([a-p]{32})\u0000\u0001ntp$/.exec(ks);
+    eachEntry(path.join(p, 'Local Storage', 'leveldb'), (key, val, seq) => {
+      const m = /^_chrome-extension:\/\/([a-p]{32})\u0000\u0001ntp$/.exec(key.toString('latin1'));
       if (!m) return;
       try {
         const s = JSON.parse(lsValue(val));
         if (!s || typeof s !== 'object' || !('clockFont' in s || 'theme' in s)) return;
         if (!best || seq > best.seq) best = { seq, settings: s, extId: m[1], profile: p };
       } catch (e) {}
-    };
-    for (const n of files) {
-      try {
-        const buf = fs.readFileSync(path.join(dir, n));
-        if (n.endsWith('.log')) logEntries(buf, take); else sstEntries(buf, take);
-      } catch (e) {}
-    }
+    });
   }
   return best;
 }
@@ -226,16 +222,11 @@ function readNewtabBlobs(profileDir, extId) {
 /* an extension's chrome.storage (LevelDB: key = setting name, value = JSON text); newest write wins */
 function readExtStorage(dir) {
   const out = {}, seqs = {};
-  let files = [];
-  try { files = fs.readdirSync(dir).filter(n => /\.(log|ldb)$/.test(n)); } catch (e) { return out; }
-  const take = (key, val, seq) => {
+  eachEntry(dir, (key, val, seq) => {
     const k = key.toString('utf8');
     if (seqs[k] !== undefined && seqs[k] > seq) return;
     try { out[k] = JSON.parse(val.toString('utf8')); seqs[k] = seq; } catch (e) {}
-  };
-  for (const n of files) {
-    try { const buf = fs.readFileSync(path.join(dir, n)); if (n.endsWith('.log')) logEntries(buf, take); else sstEntries(buf, take); } catch (e) {}
-  }
+  });
   return out;
 }
 

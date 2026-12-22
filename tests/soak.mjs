@@ -33,9 +33,10 @@ async function note() {
   const r = await probe('read', 120000).catch(() => null); if (!r) return void minutes.push({ min: Math.round((Date.now() - begun) / 60000), silent: true });
   await probe('reset');
   const u = br.usage(), mem = {}; for (const p of r.processes) mem[p.name || p.type] = Math.round((mem[p.name || p.type] || 0) + (p.privateKB || p.workingSetKB) / 1024);
-  const log = fs.existsSync(LOG) ? fs.readFileSync(LOG, 'utf8') : '';
+  // what websites' and extensions' own workers report ("Extension Error" and its lines) is counted on its own
+  const log = fs.existsSync(LOG) ? fs.readFileSync(LOG, 'utf8') : '', own = log.replace(/Extension Error:.*(\r?\n(  .*|$))*/gm, '');
   const m = { min: Math.round((Date.now() - begun) / 60000), tabs: (await ids()).length, processes: u.n, memory: u.priv, byKind: mem, mainHeap: Math.round(r.heap / 1048576), barHeap: Math.round((await bar.ev('performance.memory.usedJSHeapSize')) / 1048576),
-    delay99: Math.round(r.loop.p99), delayMax: Math.round(r.loop.max), toBarKB: Math.round(Object.entries(r.sent).filter(([k]) => k.startsWith('toolbar ')).reduce((a, [, x]) => a + x.bytes, 0) / 1024), errors: (log.match(/uncaught|unhandled|TypeError|ReferenceError/gi) || []).length };
+    delay99: Math.round(r.loop.p99), delayMax: Math.round(r.loop.max), toBarKB: Math.round(Object.entries(r.sent).filter(([k]) => k.startsWith('toolbar ')).reduce((a, [, x]) => a + x.bytes, 0) / 1024), errors: (own.match(/uncaught|unhandled|TypeError|ReferenceError/gi) || []).length, theirs: (log.match(/Extension Error:/g) || []).length };
   minutes.push(m); console.log(JSON.stringify(m)); fs.writeFileSync(path.join(OUT, 'soak.json'), JSON.stringify({ kind: KIND, minutes }, null, 1));
 }
 const timer = setInterval(() => note().catch(e => console.log(e.message)), 60000);
@@ -62,7 +63,7 @@ const good = minutes.filter(m => !m.silent), hours = (good.at(-1).min - good[Mat
 function avg(a, k) { return a.length ? a.reduce((x, m) => x + (typeof k === 'function' ? k(m) : m[k]), 0) / a.length : 0; }
 const main = m => m.byKind.Browser || 0;
 table(`soak ${KIND} ${MINUTES} min`, `| | first half hour | last quarter of an hour | per hour |\n|---|---|---|---|\n` + [['Memory, all processes (MB)', 'memory'], ['Memory, main process (MB)', main], ['JavaScript memory, main process (MB)', 'mainHeap'], ['JavaScript memory, toolbar (MB)', 'barHeap'], ['Processes', 'processes'], ['Main process delay, 99% (ms)', 'delay99']].map(([n, k]) => `| ${n} | ${Math.round(avg(good.slice(15, 30), k))} | ${Math.round(avg(good.slice(-15), k))} | ${grow(k)} |\n`).join('')
-  + `\nErrors in the log: ${good.at(-1).errors}. Minutes without an answer: ${minutes.length - good.length}. At the end, one tab: ${good.at(-1).memory} MB, ${good.at(-1).processes} processes.\n`);
+  + `\nErrors in the log: ${good.at(-1).errors} (of extensions and websites: ${good.at(-1).theirs}). Minutes without an answer: ${minutes.length - good.length}. At the end, one tab: ${good.at(-1).memory} MB, ${good.at(-1).processes} processes.\n`);
 ok('no errors in the log', good.at(-1).errors === 0, String(good.at(-1).errors)); ok('the browser answered every minute', minutes.length === good.length);
 ok('main process delay stays under 30 ms (99%)', good.slice(5).every(m => m.delay99 <= 30), `highest ${Math.max(...good.slice(5).map(m => m.delay99))} ms`);
 bar.close(); await br.quit(); site.stop();
