@@ -125,7 +125,7 @@ const shownUrl = u => (isNewtab(u) ? '' : isHistory(u) ? '3zt://history' : isTas
 const sessionStore = makeStore('session.json', { windows: [] });
 const bookmarks = makeStore('bookmarks.json', { children: [] }, { later: true });
 const history = makeStore('history.json', [], { later: true });
-const favStore = makeStore('favicons.json', {}, { later: true });
+const favStore = makeStore('favicons.json', {}, { later: true, wait: 15000 });
 const stores = () => [settings, bookmarks, history, sessionStore, favStore, DARK.store, ...(dl ? [dl.store] : [])];
 const adblock = new AdBlocker(path.join(app.getPath('userData'), 'adblock'));
 let dl = null;             // downloads (src/downloads.js)
@@ -716,13 +716,17 @@ function importChromeFavicons() {
 }
 
 /* ---------- bookmarks (one "bar" folder like Chrome's bookmarks bar) ---------- */
-function findBookmark(url, node = bookmarks.data) {
-  const n = normUrl(url);
-  for (const c of node.children || []) {
-    if (c.url && normUrl(c.url) === n) return { parent: node, item: c };
-    if (c.children) { const r = findBookmark(url, c); if (r) return r; }
-  }
-  return null;
+const bmUrls = new WeakMap();   // bookmark -> its address, compared with the page's every time the bar is drawn
+function findBookmark(url) {
+  const n = normUrl(url), norm = c => { let v = bmUrls.get(c); if (!v || v.of !== c.url) bmUrls.set(c, v = { of: c.url, n: normUrl(c.url) }); return v.n; };
+  const look = node => {
+    for (const c of node.children || []) {
+      if (c.url && norm(c) === n) return { parent: node, item: c };
+      const r = c.children && look(c); if (r) return r;
+    }
+    return null;
+  };
+  return look(bookmarks.data);
 }
 function importChromeBookmarks() {
   const items = chromeImport().readBookmarksBar(app);

@@ -18,8 +18,10 @@ const start = () => launch({ exe, app: app[0], profile: dir, port: 9451, args: J
 let b = start(); await b.firstPage(); await sleep(5000);
 
 /* many small checks under one name: one line in the report, with the first ones that failed */
-const tally = {}, check = (what, good, detail) => { const t = tally[what] = tally[what] || { n: 0, bad: [] }; t.n++; if (!good) t.bad.push(detail); };
-const tell = () => { for (const [what, t] of Object.entries(tally)) { ok(what, !t.bad.length, `${t.n - t.bad.length} of ${t.n}${t.bad.length ? ': ' + t.bad.slice(0, 4).join(' | ') : ''}`); delete tally[what]; } };
+const tally = {}, check = (what, good, detail) => { const t = tally[what] = tally[what] || { n: 0, bad: [], worst: 0 }; t.n++; if (!good) t.bad.push(detail); },
+  // ... of a distance that may be `most` pixels off
+  within = (what, off, most, detail) => { check(what, Math.abs(off) <= most, detail); tally[what].worst = Math.max(tally[what].worst, Math.abs(off)); };
+const tell = () => { for (const [what, t] of Object.entries(tally)) { ok(what, !t.bad.length, `${t.n - t.bad.length} of ${t.n}${t.worst ? `, ${t.worst.toFixed(1)} px off at most` : ''}${t.bad.length ? ': ' + t.bad.slice(0, 4).join(' | ') : ''}`); delete tally[what]; } };
 const size = (c, [width, height], deviceScaleFactor) => c.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor, mobile: false });
 const bar = async code => { const tb = await b.toolbar(); try { return await tb.ev(code, true); } finally { tb.close(); } };
 const newTab = async () => { await bar(`ui.send('tab', 'new'), 1`); await sleep(500); };
@@ -115,12 +117,13 @@ async function clock() {
     check('the font itself was there', here, o.clockFont);
     const a = await ink('clock', s), d = await ink('date', s), [w, h] = wh, x = o.shiftX || 0, em = +(await c.ev(`parseFloat(getComputedStyle($('clock')).fontSize)`)), q = JSON.parse(await c.ev(`(r => JSON.stringify([r.top, r.bottom]))($('q').getBoundingClientRect())`));
     const at = `${name} ${wh}×${s} ${o.lang} ${o.clock}/${o.dateSize}: clock ${a.map(v => v.toFixed(1))} date ${d.map(v => v.toFixed(1))} box ${q}`;
-    check('the ink of the clock is in the middle', Math.abs((a[0] + a[2]) / 2 - w / 2 - x) <= 1.5, at);
-    check('the ink of the date is in the middle', Math.abs((d[0] + d[2]) / 2 - w / 2 - x) <= 1.5, at);
-    check('the space between them is its part of the clock\'s size', Math.abs(d[1] - a[3] - em * .25) <= 2 && d[1] > a[3], `${at} (${(d[1] - a[3]).toFixed(1)} for ${(em * .25).toFixed(1)})`);
-    check('so is the one above the search box', Math.abs(q[0] - d[3] - em * .19) <= 2, `${at} (${(q[0] - d[3]).toFixed(1)} for ${(em * .19).toFixed(1)})`);
+    within('the ink of the clock is in the middle', (a[0] + a[2]) / 2 - w / 2 - x, 1.5, at);
+    within('the ink of the date is in the middle', (d[0] + d[2]) / 2 - w / 2 - x, 1.5, at);
+    check('they do not touch', d[1] > a[3], at);
+    within('the space between them is its part of the clock\'s size', d[1] - a[3] - em * .25, 2, `${at} (${(d[1] - a[3]).toFixed(1)} for ${(em * .25).toFixed(1)})`);
+    within('so is the one above the search box', q[0] - d[3] - em * .19, 2, `${at} (${(q[0] - d[3]).toFixed(1)} for ${(em * .19).toFixed(1)})`);
     check('nothing is cut off by the window', a[0] > 1 && d[0] > 1 && a[2] < w - 1 && d[2] < w - 1 && a[1] > 0 && q[1] < h, at);
-    check('the three together are in the middle, up and down', Math.abs((a[1] + q[1]) / 2 - h / 2 - (o.shiftY || 0)) <= 1.5, at);
+    within('the three together are in the middle, up and down', (a[1] + q[1]) / 2 - h / 2 - (o.shiftY || 0), 1.5, at);
     return { a, d, q };
   };
   for (const f of fonts) {
@@ -172,7 +175,7 @@ async function ai() {
     if (dest === 'gemini') { const note = await bar(`$('toast').hidden ? '' : $('toast').textContent`), type = 'keyDown'; await c.ev(`$('q').value = '', $('q').focus(), 1`); await c.send('Input.dispatchKeyEvent', { type, key: 'v', code: 'KeyV', modifiers: 2, windowsVirtualKeyCode: 86, commands: ['paste'] }); await sleep(300);
       ok('Gemini takes no text in its address: it is copied, and a note says so', /Ctrl\+V/.test(note) && await c.ev(`$('q').value`) === text, `${note} / ${await c.ev(`$('q').value`)}`); }
   }
-  await c.ev(`S.aiDest = 'google', save(), 1`); c.close(); await b.stop(); b = start(); await b.firstPage(); await sleep(4000);
+  await c.ev(`S.aiDest = 'google', save(), 1`); c.close(); await b.quit(); b = start(); await b.firstPage(); await sleep(4000);   // (closed as a person closes it)
   c = await page(); ok('the choice is still there after a restart', (await st())[2] === '✦ Google AI', String(await st())); c.close();
 }
 

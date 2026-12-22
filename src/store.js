@@ -5,12 +5,13 @@
  *   later   the file is read while the browser goes on; who needs it before it is there reads it on the spot, so
  *           what is asked for is always the real thing
  *   fix     sees what was read first
+ *   wait    how long after a change it is saved: longer for a large file that can be made again
  */
 const fs = require('fs');
 const path = require('path');
 const { app } = require('electron');
 
-module.exports = function makeStore(name, def, { later, fix } = {}) {
+module.exports = function makeStore(name, def, { later, fix, wait = 800 } = {}) {
   const file = path.join(app.getPath('userData'), name);
   let data, timer = null;
   const take = text => {
@@ -25,7 +26,7 @@ module.exports = function makeStore(name, def, { later, fix } = {}) {
     set data(v) { data = v; store.save(); },
     get loaded() { return data !== undefined; },
     ready: later && fs.promises.readFile(file, 'utf8').catch(() => '').then(text => { if (data === undefined) take(text); }),
-    save() { if (!timer) timer = setTimeout(store.flush, 800); },
+    save() { if (!timer) timer = setTimeout(store.flush, wait); },
     flush() {
       if (!timer) return;   // nothing changed
       clearTimeout(timer); timer = null;

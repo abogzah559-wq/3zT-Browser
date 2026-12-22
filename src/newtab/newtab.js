@@ -275,23 +275,37 @@ function tick(){const d=new Date(),p=n=>String(n).padStart(2,'0');let h=d.getHou
   if(text[0]!==$('clock').textContent||text[1]!==$('date').textContent){ $('clock').textContent=text[0]; $('date').textContent=text[1]; place(); }}
 /* Where the ink of the clock and the date really is, for newtab.css: a font says how tall its capitals are, but not how far
    the digits and the Arabic letters of today's text go around them, nor how much air is beside the first and the last one.
-   Asked again only when something changed: the text, a font (also one that has just arrived), a size, the window. */
-const ink=document.createElement('canvas').getContext('2d'), R=document.documentElement.style;
-function measure(el){   // (always at 250 px: smaller letters are rounded to whole pixels, larger ones are measured loosely)
-  const c=getComputedStyle(el), k=parseFloat(c.fontSize)/250; ink.font=`${c.fontWeight} 250px ${c.fontFamily}`; ink.fontStretch=el.id==='clock'&&S.clockFont==='def'?'condensed':'normal';
-  ink.letterSpacing=(parseFloat(c.letterSpacing)||0)/k+'px'; ink.direction=c.direction; ink.textAlign='center';
-  const m=ink.measureText(el.textContent); return {up:m.actualBoundingBoxAscent*k,down:m.actualBoundingBoxDescent*k,left:m.actualBoundingBoxLeft*k,right:m.actualBoundingBoxRight*k};
+   Every system rounds letters its own way, so the text is drawn once, unseen, and its edges are looked for. Asked again only
+   when something changed: the text, a font (also one that has just arrived), a size, the window. */
+const ink=document.createElement('canvas').getContext('2d',{willReadFrequently:true}), R=document.documentElement.style, known={};
+function measure(el){
+  const c=getComputedStyle(el), px=devicePixelRatio, text=el.textContent, font=`${c.fontWeight} ${parseFloat(c.fontSize)*px}px ${c.fontFamily}`, key=text+font+S.clockFont, set=()=>{
+    ink.font=font; ink.fontStretch=el.id==='clock'&&S.clockFont==='def'?'condensed':'normal';
+    ink.letterSpacing=(parseFloat(c.letterSpacing)||0)*px+'px'; ink.direction=c.direction; ink.textAlign='center'; };
+  if(known[el.id]?.key===key) return known[el.id];
+  set(); const m=ink.measureText(text), x=Math.ceil(m.actualBoundingBoxLeft)+2, y=Math.ceil(m.actualBoundingBoxAscent)+2,   // (roughly, with room to spare)
+    w=ink.canvas.width=x+Math.ceil(m.actualBoundingBoxRight)+2, h=ink.canvas.height=y+Math.ceil(m.actualBoundingBoxDescent)+2;
+  set(); ink.fillText(text,x,y); const d=ink.getImageData(0,0,w,h).data;
+  // from one side inwards, to the first line of points with ink: a faint one is only partly covered
+  const edge=(n,len,at)=>{ for(let k=0;k<n;k++){ let a=0; for(let i=0;i<len;i++) a=Math.max(a,d[at(k,i)*4+3]); if(a>8) return k+1-a/255; } return n/2; };
+  return known[el.id]={key,up:(y-edge(h,w,(k,i)=>k*w+i))/px,down:(h-y-edge(h,w,(k,i)=>(h-1-k)*w+i))/px,left:(x-edge(w,h,(k,i)=>i*w+k))/px,right:(w-x-edge(w,h,(k,i)=>i*w+w-1-k))/px};
 }
 function place(){
+  const px=devicePixelRatio; let above=null; R.setProperty('--snap','0px');
   for(const [id,name,size] of [['clock','--clock',S.clock],['date','--date',S.dateSize]]){
     const el=$(id); R.setProperty(name,size+'px'); if(el.style.display==='none') continue;
     let m=measure(el);
     const room=innerWidth-32, wide=m.left+m.right;   // (a very wide font at a very large size: smaller, so that it is not cut off)
     if(wide>room){ R.setProperty(name,Math.floor(size*room/wide)+'px'); m=measure(el); }
     el.style.setProperty('--up',m.up+'px'); el.style.setProperty('--down',m.down+'px'); el.style.setProperty('--side',(m.left-m.right)/2+'px');
+    // letters stand on whole points of the screen: the lines are put there, or each would be rounded its own way
+    if(above){ const far=parseFloat(getComputedStyle(above.el).marginBottom)+m.up; above.el.style.setProperty('--down',above.down+Math.round(far*px)/px-far+'px'); }
+    else above={el,down:m.down};
   }
+  if(above){ const line=above.el.getBoundingClientRect().bottom*px; R.setProperty('--snap',(Math.round(line)-line)/px+'px'); }
 }
-addEventListener('resize',place); document.fonts.addEventListener('loadingdone',place);
+const fontCame=()=>{ delete known.clock; delete known.date; place(); };
+addEventListener('resize',place); document.fonts.addEventListener('loadingdone',fontCame);
 setInterval(tick,1000);
 
 /* ---- storage for uploaded media + font ---- */
@@ -318,7 +332,7 @@ async function showMedia(kind){
 let userFontLoaded=false;
 async function loadUserFont(){
   if(userFontLoaded) return; const b=await get('font'); if(!b) return;
-  try{ const ff=new FontFace('TztUserFont',await b.arrayBuffer()); await ff.load(); document.fonts.add(ff); userFontLoaded=true; place(); }catch(e){ console.warn('font',e); }
+  try{ const ff=new FontFace('TztUserFont',await b.arrayBuffer()); await ff.load(); document.fonts.add(ff); userFontLoaded=true; fontCame(); }catch(e){ console.warn('font',e); }
 }
 const fontCss=k=>{ if(k==='sys') return S.fontName?`"${S.fontName.replace(/"/g,'')}",system-ui,sans-serif`:FONTS.def.css; return (FONTS[k]||FONTS.def).css; };
 /* Google fonts: one <link> per font, injected only when used (or when a font menu is opened, to preview them), so the
