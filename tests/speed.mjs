@@ -1,21 +1,21 @@
 // Page-load speed: 3zT vs Google Chrome vs Brave (Windows CI).
-//   node tests/speed.mjs <3zT.exe> [chrome.exe] [brave.exe]
+//   node tests/speed.mjs <3zT.exe> [chrome.exe] [brave.exe] [an older 3zT.exe]
 // Each browser starts with a new profile and opens the same websites one after another,
 // first with an empty cache (cold) and then again (warm). Times come from the page itself
 // (Navigation Timing): when the page is usable (DOMContentLoaded) and fully loaded (load event).
-// Two passes in opposite browser order; medians are reported. Writes tests/out/speed.md.
+// Two passes (PASSES) in opposite browser order; medians are reported. Writes tests/out/speed.md.
 import fs from 'node:fs';
 import path from 'node:path';
 import { OUT, sleep, median, launch, connect, freshProfile } from './lib/browser.mjs';
 import { table } from './lib/report.mjs';
 
-const [zt, chrome, brave] = process.argv.slice(2);
+const [zt, chrome, brave, older] = process.argv.slice(2);
 const SITES = ['https://en.wikipedia.org/wiki/Web_browser', 'https://github.com/microsoft/vscode', 'https://stackoverflow.com/questions',
   'https://www.bbc.com/news', 'https://www.cnn.com/', 'https://www.amazon.com/'];
 
 async function run(label, exe) {
   if (!exe || !fs.existsSync(exe)) return null;
-  const is3zt = label === '3zT';
+  const is3zt = /3zT/.test(label);
   if (is3zt) freshProfile();
   const br = launch({ exe, port: 9400, other: !is3zt, args: is3zt ? [] : ['about:blank'] });
   const page = await br.firstPage(60);
@@ -38,8 +38,8 @@ async function run(label, exe) {
 }
 
 const all = [];
-const order = [['3zT', zt], ['Google Chrome', chrome], ['Brave', brave]];
-for (const pass of [order, [...order].reverse()]) for (const [l, e] of pass) { const r = await run(l, e); if (r) all.push(r); }
+const order = [['3zT', zt], ['Google Chrome', chrome], ['Brave', brave], ['Older 3zT', older]], PASSES = +process.env.PASSES || 2;
+for (const pass of Array.from({ length: PASSES }, (_, i) => (i % 2 ? [...order].reverse() : order))) for (const [l, e] of pass) { const r = await run(l, e); if (r) all.push(r); }
 const by = {};
 for (const r of all) (by[r.label] = by[r.label] || []).push(...r.rows);
 let md = '| Browser | Usable, empty cache | Fully loaded, empty cache | Usable, cached | Fully loaded, cached |\n|---|---|---|---|---|\n';
@@ -50,7 +50,7 @@ for (const [label, rows] of Object.entries(by)) {
   res.push(o);
   md += `| ${label} | ${o.coldDcl} ms | ${o.coldLoad} ms | ${o.warmDcl} ms | ${o.warmLoad} ms |\n`;
 }
-md += `\nMedian over ${SITES.length} websites × 2 passes (${SITES.map(u => new URL(u).host).join(', ')}).\n`;
+md += `\nMedian over ${SITES.length} websites × ${PASSES} passes (${SITES.map(u => new URL(u).host).join(', ')}).\n`;
 fs.writeFileSync(path.join(OUT, 'speed.md'), md);
 fs.writeFileSync(path.join(OUT, 'speed.json'), JSON.stringify({ res, all }, null, 1));
 table('speed', md);

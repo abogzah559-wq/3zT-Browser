@@ -1,0 +1,81 @@
+name: Before and after
+
+# Speed and use of the computer, this version against an older one on the same machine (tests/measure.mjs,
+# tests/lightness.mjs, tests/soak.mjs). Started by pushing one of these branches:
+#   check/measure      speed of starting, opening links and pages
+#   check/lightness    CPU time, memory, disk; fails when something got worse
+#   check/noise        check/lightness, comparing this version with itself: how much the numbers move by themselves
+#   check/soak         a session of several hours
+
+on:
+  workflow_dispatch:
+    inputs:
+      what: { description: 'measure, lightness, noise or soak', default: lightness }
+  push:
+    branches: ['check/measure*', 'check/lightness*', 'check/noise*', 'check/soak*']
+
+permissions:
+  contents: read
+
+env:
+  BASE: f5d7a32aac0d6bab1c56982a5e234a6d551cb254   # 0.22.1, able to run on a separate profile
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      what: ${{ steps.p.outputs.what }}
+      list: ${{ steps.p.outputs.list }}
+    steps:
+      - id: p
+        env:
+          WHAT: ${{ inputs.what || github.ref_name }}
+        run: |
+          what=$(echo "$WHAT" | sed -E 's#^check/##; s#-.*##')
+          case $what in
+            measure) list='["start","start weak","link","second","pages","pages weak","browse","exit","speed"]' ;;
+            lightness|noise) list='["L1 clean","L1 heavy","L2 clean","L2 heavy","L3","L4","L5","L6","L7","L8"]' ;;
+            soak) list='["clean","heavy"]' ;;
+          esac
+          echo "what=$what" >> "$GITHUB_OUTPUT"; echo "list=$list" >> "$GITHUB_OUTPUT"
+
+  run:
+    needs: plan
+    runs-on: windows-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        what: ${{ fromJSON(needs.plan.outputs.list) }}
+    name: ${{ needs.plan.outputs.what }} ${{ matrix.what }}
+    env:
+      TZT_PROFILE: ${{ runner.temp }}\profile
+      WHAT: ${{ needs.plan.outputs.what }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - uses: ./.github/actions/two-versions
+        with:
+          base: ${{ needs.plan.outputs.what == 'noise' && github.sha || env.BASE }}
+      - name: Run
+        shell: pwsh
+        run: |
+          $what, $kind = '${{ matrix.what }}' -split ' '
+          # a weaker computer: two processor cores (programs started from here get the same two)
+          if ($kind -eq 'weak') { [Diagnostics.Process]::GetCurrentProcess().ProcessorAffinity = 3 } elseif ($kind) { $env:PROFILES = $kind }
+          if ($env:WHAT -eq 'noise') { $env:ROUNDS = 5; $env:ONLY_MEASURE = 1 }
+          if ($env:WHAT -eq 'soak') { $env:PROFILE = $what; node tests/soak.mjs . }
+          elseif ($what -eq 'speed') { $env:PASSES = 3; node tests/speed.mjs dist\3zT\3zT.exe "$env:ProgramFiles\Google\Chrome\Application\chrome.exe" none base\dist\3zT\3zT.exe }
+          elseif ($env:WHAT -eq 'measure') { node tests/measure.mjs $what . base }
+          else { node tests/lightness.mjs $what . base }
+          exit $LASTEXITCODE
+      - name: Artifact name
+        if: always()
+        shell: bash
+        run: echo "NAME=$(echo '${{ matrix.what }}' | tr ' ' '-')" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ needs.plan.outputs.what }}-${{ env.NAME }}
+          path: tests/out/

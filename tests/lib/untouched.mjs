@@ -44,7 +44,12 @@ if (process.argv[2] === 'plant') {
 } else {
   const was = JSON.parse(fs.readFileSync(STATE, 'utf8')), now = snapshot(), alive = processes();
   DIRS.forEach((d, i) => ok(`${d} is as it was`, JSON.stringify(was.dirs[i]) === JSON.stringify(now.dirs[i]), `${was.dirs[i].length} files before, ${now.dirs[i].length} after`));
-  KEYS.forEach((k, i) => ok(`${k} is as it was`, !!was.keys[i] && was.keys[i] === now.keys[i], was.keys[i] === now.keys[i] ? '' : now.keys[i].slice(0, 300)));
+  // (Windows keeps its Store apps, named AppX…, in the same list of programs and updates them by itself: shown, not counted)
+  const lines = t => t.split(/\r?\n/).map(l => l.trim()).filter(Boolean), store = l => /^AppX[a-z0-9]+\s/.test(l);
+  KEYS.forEach((k, i) => {
+    const a = lines(was.keys[i]), b = lines(now.keys[i]), changed = [...a.filter(l => !b.includes(l)).map(l => '- ' + l), ...b.filter(l => !a.includes(l)).map(l => '+ ' + l)];
+    ok(`${k} is as it was`, a.length && !changed.some(l => !store(l.slice(2))), changed.join('\n'));
+  });
   NAMES.forEach((n, i) => ok(`somebody else's ${n} is still running`, alive.some(p => p.pid === was.pids[i] && p.name.toLowerCase() === n.toLowerCase())));
   process.exit(report('untouched'));
 }

@@ -140,9 +140,16 @@ class Browser {
   async toolbar() { return connect(await this.find('ui/toolbar.html')); }
   async go(text, newTab = true) { const tb = await this.toolbar(); await tb.ev(`ui.send('tab','go',${JSON.stringify({ text, newTab })}),1`); tb.close(); }
   // the way Windows opens a link: the program again, with the address
-  open(url) { return spawn(this.exe, [...(this.app ? [this.app] : []), ...this.args.filter(a => a.startsWith('--') && !a.startsWith('--remote')), url], { env: this.env, stdio: 'ignore' }); }
+  open(url) { return spawn(this.exe, [...[].concat(this.app || []), ...this.args.filter(a => a.startsWith('--') && !a.startsWith('--remote')), url], { env: this.env, stdio: 'ignore' }); }
   tree() { return tree(this.pid, this.mark); }
   usage() { return usage(this.tree().map(p => p.pid)); }
+  // the way a person closes it: its windows are asked to close, and it ends by itself
+  async quit(ms = 15000) {
+    if (WIN) try { execFileSync('taskkill', ['/PID', String(this.pid)], { stdio: 'ignore' }); } catch (e) {} else try { process.kill(this.pid, 'SIGTERM'); } catch (e) {}
+    const gone = await poll(() => { try { process.kill(this.pid, 0); return false; } catch (e) { return true; } }, ms, 100);
+    if (!gone) return this.stop();
+    this.stopped = true;
+  }
   async stop() {
     if (this.stopped) return; this.stopped = true;
     if (WIN) end(this.pid); else { try { process.kill(this.pid, 'SIGTERM'); } catch (e) {} await sleep(1500); }
@@ -153,20 +160,30 @@ class Browser {
 
 /* start a browser.
      exe      3zT.exe, or Electron with `app` (the source folder)
-     other    true for Chrome / Brave: a new temporary profile each time
+     other    Chrome / Brave: true for a new temporary profile, or the folder of a temporary profile to use again
      profile  3zT's profile folder (default: TZT_PROFILE)
      log      file in tests/out for what it prints */
-export function launch({ exe, app, port, args = [], env = {}, other = false, profile, log }) {
+export function launch(o) {
+  const { exe, args, env, log } = o = command(o);
+  const child = spawn(exe, args.all, { env, stdio: ['ignore', log ? 'pipe' : 'ignore', log ? 'pipe' : 'ignore'] });
+  if (log) { const f = fs.createWriteStream(path.join(OUT, log), { flags: 'a' }); child.stdout.pipe(f); child.stderr.pipe(f); }
+  child.on('error', err => console.error('could not start', exe, err.message));
+  return new Browser(child, { ...o, args: args.own });
+}
+/* the same, timed from outside until its first window is on screen: the browser has `.windowMs` (Windows only) */
+export function launchTimed({ cold = false, ...o }) {
+  o = command(o);
+  const r = JSON.parse(execFileSync('python', [path.join(OUT, '..', 'lib', 'windows.py'), 'start', ...(cold ? ['--cold'] : []), o.exe, ...o.args.all], { env: o.env }).toString());
+  return new Browser({ pid: r.pid }, { ...o, args: o.args.own, windowMs: r.ms });
+}
+function command({ exe, app, port, args = [], env = {}, other = false, profile, log }) {
   let mark;
   const e = { ...process.env, ...env };
   if (other) {
-    mark = fs.mkdtempSync(path.join(os.tmpdir(), '3zt-other-'));
+    mark = other === true ? fs.mkdtempSync(path.join(os.tmpdir(), '3zt-other-')) : profileDir(other);
     // (Chrome would start itself again without administrator rights on test machines, and the first copy would end)
     args = ['--no-first-run', '--no-default-browser-check', '--disable-sync', '--do-not-de-elevate', `--user-data-dir=${mark}`, ...args];
   } else e.TZT_PROFILE = profileDir(profile);
-  args = [...(app && !other ? [app] : []), ...(port ? [`--remote-debugging-port=${port}`] : []), ...args];
-  const child = spawn(exe, args, { env: e, stdio: ['ignore', log ? 'pipe' : 'ignore', log ? 'pipe' : 'ignore'] });
-  if (log) { const f = fs.createWriteStream(path.join(OUT, log), { flags: 'a' }); child.stdout.pipe(f); child.stderr.pipe(f); }
-  child.on('error', err => console.error('could not start', exe, err.message));
-  return new Browser(child, { exe, app, port, args, env: e, mark, is3zt: !other });
+  if (port) args = [`--remote-debugging-port=${port}`, ...args];
+  return { exe, app, port, env: e, mark, log, is3zt: !other, args: { own: args, all: [...(app && !other ? [].concat(app) : []), ...args] } };
 }

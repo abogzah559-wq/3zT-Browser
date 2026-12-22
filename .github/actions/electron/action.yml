@@ -1,6 +1,11 @@
 name: Electron and the download tools
 description: Puts Electron (electron-bin/), the download tools (tools-cache/) and the cookie-popup rules in place, to run 3zT from source on Windows
 
+inputs:
+  dir:
+    description: The copy of the source to prepare
+    default: .
+
 runs:
   using: composite
   steps:
@@ -10,16 +15,17 @@ runs:
       id: v
       shell: bash
       run: |
-        echo "electron=$(node -p "require('./package.json').devDependencies.electron")" >> "$GITHUB_OUTPUT"
+        echo "electron=$(node -p "require('./${{ inputs.dir }}/package.json').devDependencies.electron")" >> "$GITHUB_OUTPUT"
         echo "week=$(date +%G-%V)" >> "$GITHUB_OUTPUT"
     - uses: actions/cache@v4
       id: electron
       with:
-        path: electron-bin
+        path: ${{ inputs.dir }}/electron-bin
         key: electron-${{ steps.v.outputs.electron }}-win32-x64
     - name: Electron (checksum verified)
       if: steps.electron.outputs.cache-hit != 'true'
       shell: bash
+      working-directory: ${{ inputs.dir }}
       run: |
         base=https://github.com/electron/electron/releases/download/v${{ steps.v.outputs.electron }}
         f=electron-v${{ steps.v.outputs.electron }}-win32-x64.zip
@@ -31,14 +37,16 @@ runs:
     - uses: actions/cache@v4
       id: tools
       with:
-        path: tools-cache
+        path: ${{ inputs.dir }}/tools-cache
         key: tools-${{ hashFiles('scripts/fetch_tools.mjs') }}-${{ steps.v.outputs.week }}
     - name: Download tools (checksums verified)
       if: steps.tools.outputs.cache-hit != 'true'
       shell: bash
+      working-directory: ${{ inputs.dir }}
       env:
         GH_TOKEN: ${{ github.token }}
       run: node scripts/fetch_tools.mjs tools-cache
     - name: Cookie-popup rules
       shell: bash
+      working-directory: ${{ inputs.dir }}
       run: node scripts/fetch_autoconsent.mjs

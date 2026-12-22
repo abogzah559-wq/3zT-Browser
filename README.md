@@ -542,6 +542,12 @@ the browser itself there: TikTok's playback resolution with and without the qual
 picture on a real YouTube page. YouTube frequently refuses GitHub's datacenter addresses, so those results
 are informational.
 
+[`measure.yml`](.github/workflows/measure.yml) compares a version with an older one on the same machine, taking turns:
+[`tests/measure.mjs`](tests/measure.mjs) times starting, opening links and loading pages,
+[`tests/lightness.mjs`](tests/lightness.mjs) measures CPU time, memory and disk and fails when one got worse, and
+[`tests/soak.mjs`](tests/soak.mjs) uses the browser for hours. 3zT has no measuring code of its own: the counters are
+wrapped around it by [`tests/lib/probe`](tests/lib/probe).
+
 [`tests/site-check.mjs`](tests/site-check.mjs) opens about 200 widely used websites (about half global, half Arabic, in
 [`tests/site-list.mjs`](tests/site-list.mjs)) one after another in one 3zT session and in Google Chrome on the
 same machine, and records per page the HTTP status, load time, script errors, failed and blocked requests, bot
