@@ -2671,3 +2671,11 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', () => app.quit());
+
+{ const D = require('path').join(process.env.TZT_PROFILE || '.', 'diag'), F = require('fs'), say = (...a) => F.appendFileSync(D + '.log', Date.now() % 1e6 + ' ' + a.join(' ') + '\n');
+  const look = w => `min=${w.win.isMinimized()} vis=${w.win.isVisible()} focused=${w.win.isFocused()} bounds=${JSON.stringify(w.win.getBounds())} view=${w.active() && w.active().view ? w.active().view.getVisible() + JSON.stringify(w.active().view.getBounds()) : ''}`;
+  app.on('second-instance', (e, argv) => { say('second', JSON.stringify(argv)); for (const ms of [0, 500, 2000]) setTimeout(() => say('  after', ms, look(wins[0])), ms); });
+  app.on('browser-window-created', (e, w) => { for (const ev of ['minimize', 'restore', 'show', 'hide', 'focus', 'blur']) w.on(ev, () => say('event', ev)); });
+  setInterval(() => { let c = ''; try { c = F.readFileSync(D + '.cmd', 'utf8'); } catch (e) {} if (!c) return; F.writeFileSync(D + '.cmd', ''); const w = wins[0], v = w.active().view; say('cmd', c, look(w));
+    if (c === 'restore') w.win.restore(); if (c === 'toggle') { v.setVisible(false); v.setVisible(true); } if (c === 'again') { w.win.minimize(); setTimeout(() => w.win.restore(), 800); }
+    setTimeout(() => say('  then', look(w)), 1200); }, 200); }

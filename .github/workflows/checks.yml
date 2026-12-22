@@ -28,4 +28,4 @@ jobs:
           REPEAT: '3'
           DARK_ONLY: minimised,front
           DARK_PAGES: brightens,turns
-        run: node tests/dark.mjs electron-bin/electron.exe .
+        run: node tests/min-diag.mjs electron-bin/electron.exe .
