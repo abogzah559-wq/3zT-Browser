@@ -91,6 +91,19 @@ jobs:
         if: always()
         with: { name: looks, path: tests/out/ }
 
+  layout:
+    name: The TikTok layout while the window changes size
+    needs: static
+    if: contains(needs.static.outputs.groups, 'social')
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/electron
+      - env:
+          TZT_PROFILE: ${{ runner.temp }}\profile
+        run: node tests/social-layout.mjs electron-bin/electron.exe .
+
   browser:
     name: Browser (${{ matrix.group }})
     needs: static

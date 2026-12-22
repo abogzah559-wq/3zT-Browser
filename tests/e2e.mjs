@@ -878,7 +878,7 @@ async function song() {
     const audible = await poll(async () => { const t = await toolbar(); const v = await t.ev(`S.tabs.some(x => x.audible)`); t.close(); return v; }, 10000);
     if (!audible) {
       console.log(`::notice title=music button::the test tone is not "audible" here (no sound device on this machine?): play ${played}`);
-      ok('music button: a playing tab is heard (skipped: no sound device)', true, `play ${played}`);
+      ok('music button: a playing tab is heard', !process.env.GITHUB_ACTIONS, `no sound device: play ${played}`);   // (GitHub's machines have one)
     } else {
       // another tab is active: the button still finds the playing one
       await go('about:blank', true); await sleep(600);
@@ -912,7 +912,7 @@ async function song() {
    what they contain; with no video nothing is moved; the setting turns it off (tests/social-layout.mjs: nothing jumps while the window changes size) */
 async function socialView() {
   const vid = path.join(OUT, 'clip.mp4');
-  if (!fs.existsSync(vid)) { console.log('::notice title=tiktok layout::no test video (made by the downloader test on Windows); skipped'); return; }
+  if (!fs.existsSync(vid)) { console.log('::notice title=tiktok layout::no test video (made by the downloader test on Windows); skipped'); if (process.env.GITHUB_ACTIONS && process.platform === 'win32') ok('TikTok layout: there is a video to test with', false); return; }
   const srv = http.createServer((q, r) => {
     if (q.url.startsWith('/clip.mp4')) { const b = fs.readFileSync(vid); r.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': b.length }); return r.end(b); }
     r.setHeader('Content-Type', 'text/html; charset=utf-8'); r.end(TT_PAGE);

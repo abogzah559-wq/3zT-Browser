@@ -58,5 +58,8 @@ async function check(tag) {
   ok(`${tag}: it holds the same public key`, k === NOW || (!k && tag === 'v0.9.0'), k ? '' : 'no signatures yet in this release');
   fs.rmSync(src, { recursive: true, force: true });
 }
-for (const t of tags.length ? tags : fs.readdirSync(folder)) await check(t);
+// (this version, once it is published, and a newer one have nothing to update to)
+const num = v => v.replace(/^v/, '').split('.').reduce((n, x) => n * 1000 + +x, 0), older = tags.length ? tags : fs.readdirSync(folder).filter(t => num(t) < num(V));
+for (const t of older) await check(t);
+ok('there are older releases', older.length > 0, older.length + '');
 process.exit(report('update contract'));

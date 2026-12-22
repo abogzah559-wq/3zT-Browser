@@ -161,10 +161,15 @@ begin
     if DirExists(ExpandConstant('{userappdata}\3zT Browser')) then ForceDirectories(UpdFile(''));
     SaveStringToFile(UpdFile('installing.lock'), '', False);
   end;
-  if (CurStep = ssPostInstall) and SwapApp() then DeleteFile(UpdFile('pending.json'));
+  if CurStep = ssPostInstall then
+  begin
+    if SwapApp() then DeleteFile(UpdFile('pending.json'));
+    { from here on 3zT starts normally: a person may leave the last page of this setup open }
+    DeleteFile(UpdFile('installing.lock'));
+  end;
 end;
 
-{ the very end, also after an error: the browser may start again, and does if it was opened meanwhile }
+{ the very end, also after an error: the browser may start again, and does if it was opened while files were copied }
 procedure DeinitializeSetup();
 var
   Params: AnsiString;
@@ -174,5 +179,5 @@ begin
   DeleteFile(UpdFile('installing.lock'));
   if not LoadStringFromFile(UpdFile('relaunch.flag'), Params) then Exit;
   DeleteFile(UpdFile('relaunch.flag'));
-  Exec(ExpandConstant('{app}\{#AppExe}'), String(Params), '', SW_SHOWNORMAL, ewNoWait, Code);
+  Exec(ExpandConstant('{app}\{#AppExe}'), UTF8Decode(Params), '', SW_SHOWNORMAL, ewNoWait, Code);
 end;
