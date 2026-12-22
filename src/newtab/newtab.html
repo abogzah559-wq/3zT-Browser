@@ -16,7 +16,7 @@
 <main id="ui">
   <div id="clock"></div>
   <div id="date"></div>
-  <form id="search"><input id="q" type="text" placeholder="ابحث في Google أو اكتب رابط" autocomplete="off"><button type="button" id="ai">✦ وضع AI</button><div id="sug" hidden></div><div id="thumb" hidden><img id="thumbImg" alt=""><button type="button" id="thumbX">✕</button></div></form>
+  <form id="search"><input id="q" type="text" placeholder="ابحث في Google أو اكتب رابط" autocomplete="off"><div id="aiBox"><button type="button" id="ai"></button><button type="button" id="aiMore" aria-haspopup="menu" aria-expanded="false" aria-controls="aiMenu"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button></div><div id="aiMenu" role="menu" hidden></div><div id="sug" hidden></div><div id="thumb" hidden><img id="thumbImg" alt=""><button type="button" id="thumbX">✕</button></div></form>
 </main>
 <button id="gear" title="تخصيص">⚙</button>
 <aside id="panel" hidden>
@@ -36,6 +36,7 @@
   <label>شفافية الساعة <input type="range" id="clockOp" min="0" max="100"></label>
   <label>شفافية التاريخ <input type="range" id="dateOp" min="0" max="100"></label>
   <label>إزاحة أفقية (محاذاة مع البار العلوي) <input type="range" id="shiftX" min="-150" max="150"></label>
+  <label>إزاحة عمودية <input type="range" id="shiftY" min="-150" max="150"></label>
   <label>خط الساعة <select id="clockFont" class="fontSel"></select></label>
   <label>خط التاريخ <select id="dateFont" class="fontSel"></select></label>
   <label class="file">⬆ ارفع خطك (TTF / OTF / WOFF)<input type="file" id="fontFile" accept=".ttf,.otf,.woff,.woff2,font/*" hidden></label>
@@ -44,7 +45,6 @@
   <label><input type="checkbox" id="dateOn"> إظهار التاريخ</label>
   <label><input type="checkbox" id="h24"> نظام 24 ساعة</label>
   <label><input type="checkbox" id="searchOn"> إظهار البحث</label>
-  <label>وجهة زر AI <select id="aiDest"><option value="gemini">جمناي (Gemini)</option><option value="google">وضع AI من Google</option></select></label>
 
   <h3>الاختصارات</h3>
   <label>المصدر <select id="src"><option value="bm">شريط المفضلة</option><option value="off">إخفاء</option></select></label>

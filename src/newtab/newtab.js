@@ -25,7 +25,7 @@ const FONTS = {
   Object.assign(FONTS,tail);
 })();
 const DEF = {theme:'anime',density:160,speed:1,accent:'#8ab4f8',color:'#000000',clockOn:true,searchOn:true,clock:180,h24:false,dim:35,src:'bm',lang:'ar',dateOn:true,
-  dateSize:24,shiftX:0,clockFont:'def',dateFont:'def',fontName:'',maxTiles:999,tileSize:40,names:false,hidden:[],mine:[],order:[],aiDest:'gemini',clockOp:100,dateOp:100};
+  dateSize:24,shiftX:0,shiftY:0,clockFont:'def',dateFont:'def',fontName:'',maxTiles:999,tileSize:40,names:false,hidden:[],mine:[],order:[],aiDest:'gemini',clockOp:100,dateOp:100};
 let S = Object.assign({}, DEF);
 try { Object.assign(S, JSON.parse(localStorage.getItem('ntp') || '{}')); } catch(e){}
 if(S.v!==2){S.clock=180;S.v=2;}
@@ -105,7 +105,6 @@ function frame(){
 function apply(){
   cancelAnimationFrame(raf);
   document.body.className = ['aurora','sunset','ocean'].includes(S.theme) ? S.theme : '';
-  fs();
   document.documentElement.style.setProperty('--accent', S.accent); extraApply();
   const canvasThemes = ['space','galaxy','matrix','fireflies'];
   cv.style.display = canvasThemes.includes(S.theme) ? 'block' : 'none';
@@ -143,11 +142,19 @@ $('reset').onclick = () => {
 
 /* ---- search + AI mode ---- */
 const looksUrl = t => /^(https?:\/\/|www\.)\S+$/i.test(t) || /^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(t);
+/* where the AI button goes (S.aiDest). ask: an address that carries the text; Gemini has none: the text is copied for it */
+const AI={
+  chatgpt:{name:'ChatGPT',home:'https://chatgpt.com/',ask:t=>'https://chatgpt.com/?q='+encodeURIComponent(t)},
+  gemini:{name:'Gemini',home:'https://gemini.google.com/app'},
+  google:{name:'Google AI',home:'https://www.google.com/ai',ask:t=>'https://www.google.com/search?udm=50&q='+encodeURIComponent(t)}
+};
+if(!AI[S.aiDest]) S.aiDest=DEF.aiDest;
 /* ---- AI Mode state: toggle button, paste an image, Enter ---- */
 let aiMode=false, aiImg=null, aiThumbURL=null;
 function updPh(){
-  $('q').placeholder = aiImg ? (en()?'Image ready: press Enter, then Ctrl+V in AI Mode':'الصورة جاهزة: اضغط Enter ثم الصقها (Ctrl+V) في وضع AI')
-    : aiMode ? (en()?'Ask Google AI Mode':'اسأل وضع AI من Google')
+  const to=AI[S.aiDest].name;
+  $('q').placeholder = aiImg ? (en()?`Image ready: press Enter, then Ctrl+V in ${to}`:`الصورة جاهزة: اضغط Enter ثم الصقها (Ctrl+V) في ${to}`)
+    : aiMode ? (en()?'Ask ':'اسأل ')+to
     : (en()?'Search Google or type a URL':'ابحث في Google أو اكتب رابط');
 }
 function clearImg(){ aiImg=null; if(aiThumbURL){ URL.revokeObjectURL(aiThumbURL); aiThumbURL=null; } $('thumb').hidden=true; $('search').classList.remove('hasImg'); updPh(); }
@@ -157,17 +164,13 @@ function setAI(on){
   $('q').focus(); loadRecent().then(updateSug);
 }
 async function toPng(f){ if(f.type==='image/png') return f; const bm=await createImageBitmap(f); const c=document.createElement('canvas'); c.width=bm.width; c.height=bm.height; c.getContext('2d').drawImage(bm,0,0); return new Promise(r=>c.toBlob(r,'image/png')); }
-/* destination of the AI button: Gemini or Google AI Mode (only Google AI Mode can carry typed text in the link) */
-const aiUrl=t=> S.aiDest==='gemini' ? 'https://gemini.google.com/app'
-  : (t ? 'https://www.google.com/search?udm=50&q='+encodeURIComponent(t) : 'https://www.google.com/ai');
-async function runAI(t,fromBtn){
-  t=(t||'').trim();
-  if(aiImg){ /* a link can't carry an image: copy it, open the AI page, then you press Ctrl+V there */
-    try{ const png=await toPng(aiImg); await navigator.clipboard.write([new ClipboardItem({'image/png':png})]); }catch(e){}
-    location.href=aiUrl(''); return;
-  }
-  /* Enter / Ctrl+Enter with text always searches Google AI Mode; the button itself goes to the chosen destination */
-  location.href = (!fromBtn && t) ? 'https://www.google.com/search?udm=50&q='+encodeURIComponent(t) : aiUrl(t);
+async function runAI(t){
+  t=(t||'').trim(); const to=AI[S.aiDest];
+  if(!aiImg&&t&&to.ask){ location.href=to.ask(t); return; }
+  if(aiImg||t){ /* an address can't carry a picture, nor text to Gemini: copied here, pasted there */
+    try{ if(aiImg) await navigator.clipboard.write([new ClipboardItem({'image/png':await toPng(aiImg)})]); else await navigator.clipboard.writeText(t);
+      tzt.note(en()?'Paste it with Ctrl+V':'الصق بـ Ctrl+V'); }catch(e){} }
+  location.href=to.home;
 }
 function go(t){
   t=(t||'').trim();
@@ -178,9 +181,30 @@ function go(t){
   location.href='https://www.google.com/search?q='+encodeURIComponent(t);
 }
 $('search').onsubmit = e => { e.preventDefault(); go($('q').value); };
-/* AI Mode = Google AI Mode (udm=50). Works with or without text */
 $('ai').addEventListener('mousedown',e=>e.preventDefault());
-$('ai').onclick = () => runAI($('q').value,true);
+$('ai').onclick = () => runAI($('q').value);
+/* the arrow beside it: the list of where it goes */
+const aiMenu=$('aiMenu'), aiMore=$('aiMore'), aiItems=()=>[...aiMenu.children];
+function showAiMenu(on,back){
+  if(on) aiMenu.replaceChildren(...Object.keys(AI).map(k=>{
+    const b=document.createElement('button'), i=document.createElement('i'), t=document.createElement('span');
+    b.type='button'; b.className='sg'; b.tabIndex=-1; b.setAttribute('role','menuitemradio'); b.setAttribute('aria-checked',k===S.aiDest);
+    i.textContent='✓'; t.textContent=AI[k].name; b.append(i,t);
+    b.onclick=()=>{ S.aiDest=k; save(); setLang(); showAiMenu(false,true); };
+    return b; }));
+  aiMenu.hidden=!on; aiMore.setAttribute('aria-expanded',on);
+  if(on) aiItems().find(b=>b.getAttribute('aria-checked')==='true').focus(); else if(back) aiMore.focus();
+}
+aiMore.onclick=()=>showAiMenu(aiMenu.hidden,true);
+aiMore.addEventListener('keydown',e=>{ if(e.key==='ArrowDown'||e.key==='ArrowUp'){ e.preventDefault(); showAiMenu(true); } });
+aiMenu.addEventListener('keydown',e=>{
+  const a=aiItems(), i=a.indexOf(document.activeElement), to={ArrowDown:(i+1)%a.length,ArrowUp:(i+a.length-1)%a.length,Home:0,End:a.length-1}[e.key];
+  if(to!==undefined){ e.preventDefault(); a[to].focus(); }
+  else if(e.key==='Escape'){ e.preventDefault(); showAiMenu(false,true); }
+});
+$('aiBox').parentNode.addEventListener('focusout',e=>{ if(!aiMenu.hidden&&!aiMenu.contains(e.relatedTarget)&&e.relatedTarget!==aiMore) showAiMenu(false); });
+document.addEventListener('pointerdown',e=>{ if(!aiMenu.hidden&&!aiMenu.contains(e.target)&&!aiMore.contains(e.target)) showAiMenu(false); });
+addEventListener('blur',()=>{ if(!aiMenu.hidden) showAiMenu(false); });
 $('thumbX').onclick = () => { clearImg(); setAI(false); };
 $('q').addEventListener('paste',e=>{
   const its=(e.clipboardData&&e.clipboardData.items)||[];
@@ -246,9 +270,28 @@ $('q').addEventListener('keydown',e=>{
 });
 
 function tick(){const d=new Date(),p=n=>String(n).padStart(2,'0');let h=d.getHours();if(!S.h24)h=h%12||12;
-  $('clock').textContent=(S.h24?p(h):h)+':'+p(d.getMinutes());
-  $('date').textContent=d.toLocaleDateString(en()?'en-GB':'ar-SA-u-ca-gregory-nu-latn',{weekday:'long',day:'numeric',month:'long'});}
-setInterval(tick,1000); tick();
+  const text=[(S.h24?p(h):h)+':'+p(d.getMinutes()),d.toLocaleDateString(en()?'en-GB':'ar-SA-u-ca-gregory-nu-latn',{weekday:'long',day:'numeric',month:'long'})];
+  if(text[0]!==$('clock').textContent||text[1]!==$('date').textContent){ $('clock').textContent=text[0]; $('date').textContent=text[1]; place(); }}
+/* Where the ink of the clock and the date really is, for newtab.css: a font says how tall its capitals are, but not how far
+   the digits and the Arabic letters of today's text go around them, nor how much air is beside the first and the last one.
+   Asked again only when something changed: the text, a font (also one that has just arrived), a size, the window. */
+const ink=document.createElement('canvas').getContext('2d'), R=document.documentElement.style;
+function measure(el){   // (always at 250 px: smaller letters are rounded to whole pixels, larger ones are measured loosely)
+  const c=getComputedStyle(el), k=parseFloat(c.fontSize)/250; ink.font=`${c.fontWeight} 250px ${c.fontFamily}`; ink.fontStretch=el.id==='clock'&&S.clockFont==='def'?'condensed':'normal';
+  ink.letterSpacing=(parseFloat(c.letterSpacing)||0)/k+'px'; ink.direction=c.direction; ink.textAlign='center';
+  const m=ink.measureText(el.textContent); return {up:m.actualBoundingBoxAscent*k,down:m.actualBoundingBoxDescent*k,left:m.actualBoundingBoxLeft*k,right:m.actualBoundingBoxRight*k};
+}
+function place(){
+  for(const [id,name,size] of [['clock','--clock',S.clock],['date','--date',S.dateSize]]){
+    const el=$(id); R.setProperty(name,size+'px'); if(el.style.display==='none') continue;
+    let m=measure(el);
+    const room=innerWidth-32, wide=m.left+m.right;   // (a very wide font at a very large size: smaller, so that it is not cut off)
+    if(wide>room){ R.setProperty(name,Math.floor(size*room/wide)+'px'); m=measure(el); }
+    el.style.setProperty('--up',m.up+'px'); el.style.setProperty('--down',m.down+'px'); el.style.setProperty('--side',(m.left-m.right)/2+'px');
+  }
+}
+addEventListener('resize',place); document.fonts.addEventListener('loadingdone',place);
+setInterval(tick,1000);
 
 /* ---- storage for uploaded media + font ---- */
 const idb=()=>new Promise((res,rej)=>{const r=indexedDB.open('ntp',1);r.onupgradeneeded=()=>r.result.createObjectStore('f');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});
@@ -291,7 +334,6 @@ function buildFontSelects(){
 function applyFonts(){
   if(S.clockFont==='mine'||S.dateFont==='mine') loadUserFont();
   loadG(S.clockFont); loadG(S.dateFont);
-  const R=document.documentElement.style;
   const w=k=>(FONTS[k]&&FONTS[k].w)||'';
   R.setProperty('--clockW',w(S.clockFont)); R.setProperty('--dateW',w(S.dateFont));
   R.setProperty('--clockFont',fontCss(S.clockFont)); R.setProperty('--dateFont',fontCss(S.dateFont));
@@ -400,16 +442,14 @@ function buildList(){
 $('scRestore').onclick=()=>{ S.hidden=[]; save(); loadTiles(); };
 
 function extraApply(){
-  const R=document.documentElement.style;
-  R.setProperty('--clock',S.clock+'px'); R.setProperty('--date',S.dateSize+'px'); R.setProperty('--tile',S.tileSize+'px'); R.setProperty('--shiftX',S.shiftX+'px');
-  $('shiftX').value=S.shiftX; $('clockOp').value=S.clockOp; $('dateOp').value=S.dateOp;
+  $('shiftX').value=S.shiftX; $('shiftY').value=S.shiftY; $('clockOp').value=S.clockOp; $('dateOp').value=S.dateOp;
   $('clockSize').value=S.clock; $('dateSize').value=S.dateSize; $('lang').value=S.lang; $('dateOn').checked=S.dateOn;
   $('date').style.display=S.dateOn?'':'none'; $('h24').checked=S.h24; $('dimR').value=S.dim; $('src').value=S.src;
-  $('maxTiles').value=S.maxTiles; $('tileSize').value=S.tileSize; $('names').checked=S.names; $('fontName').value=S.fontName; $('aiDest').value=S.aiDest;
+  $('maxTiles').value=S.maxTiles; $('tileSize').value=S.tileSize; $('names').checked=S.names; $('fontName').value=S.fontName;
   box.classList.toggle('names',S.names);
-  setLang(); applyFonts();
+  setLang(); applyFonts(); cssVars();
   const kind=S.theme==='media'?'media':S.theme==='anime'?'anime':null;
-  $('bgm').style.display=kind?'block':'none'; $('dim').style.opacity=(kind==='anime'?Math.min(S.dim,60):S.dim)/100;
+  $('bgm').style.display=kind?'block':'none';
   if(kind&&shownMedia!==kind){ shownMedia=kind; showMedia(kind); }
   if(!kind&&shownMedia){ shownMedia=null; bgv.pause(); }
   if(S.src!==lastSrc){ lastSrc=S.src; loadTiles(); }
@@ -419,8 +459,7 @@ let _saveT=0; const saveSoon=()=>{ clearTimeout(_saveT); _saveT=setTimeout(save,
 addEventListener('pagehide',save); document.addEventListener('visibilitychange',()=>{ if(document.hidden) save(); });
 const perFrame=fn=>{ let r=0; return ()=>{ if(r) return; r=requestAnimationFrame(()=>{ r=0; fn(); }); }; };
 function cssVars(){
-  const R=document.documentElement.style;
-  R.setProperty('--clock',S.clock+'px'); R.setProperty('--date',S.dateSize+'px'); R.setProperty('--tile',S.tileSize+'px'); R.setProperty('--shiftX',S.shiftX+'px');
+  R.setProperty('--tile',S.tileSize+'px'); R.setProperty('--shiftX',S.shiftX+'px'); R.setProperty('--shiftY',S.shiftY+'px'); place();
   R.setProperty('--clockOp',S.clockOp/100); R.setProperty('--dateOp',S.dateOp/100);
   const kind=S.theme==='media'?'media':S.theme==='anime'?'anime':null;
   $('dim').style.opacity=(kind==='anime'?Math.min(S.dim,60):S.dim)/100;
@@ -429,6 +468,7 @@ const cssVarsF=perFrame(cssVars), tilesF=perFrame(()=>{ if(srcCache&&S.src!=='of
 $('clockSize').oninput=e=>{S.clock=+e.target.value;cssVarsF();saveSoon();};
 $('dateSize').oninput=e=>{S.dateSize=+e.target.value;cssVarsF();saveSoon();};
 $('shiftX').oninput=e=>{S.shiftX=+e.target.value;cssVarsF();saveSoon();};
+$('shiftY').oninput=e=>{S.shiftY=+e.target.value;cssVarsF();saveSoon();};
 $('clockFont').onchange=e=>{S.clockFont=e.target.value;apply();};
 $('dateFont').onchange=e=>{S.dateFont=e.target.value;apply();};
 $('fontName').onchange=e=>{S.fontName=e.target.value.trim(); if(S.fontName){ if(S.clockFont!=='sys'&&S.dateFont!=='sys'){S.clockFont='sys';S.dateFont='sys';} } apply();};
@@ -440,16 +480,14 @@ $('clockOp').oninput=e=>{S.clockOp=+e.target.value;cssVarsF();saveSoon();};
 $('dateOp').oninput=e=>{S.dateOp=+e.target.value;cssVarsF();saveSoon();};
 $('dimR').oninput=e=>{S.dim=+e.target.value;cssVarsF();saveSoon();};
 $('src').onchange=e=>{S.src=e.target.value;apply();};
-$('aiDest').onchange=e=>{S.aiDest=e.target.value;apply();};
 $('maxTiles').oninput=e=>{S.maxTiles=(+e.target.value>=+e.target.max)?999:+e.target.value;tilesF();saveSoon();};
 $('tileSize').oninput=e=>{S.tileSize=+e.target.value;cssVarsF();saveSoon();};
 $('names').onchange=e=>{S.names=e.target.checked;apply();};
 $('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;await put('bg',f);S.theme='media';shownMedia=null;apply();};
 
 const EN={'الثيم':'Theme','⬆ ارفع صورة أو فيديو متحرك':'⬆ Upload animated image / video','تعتيم الصورة':'Background dim','عدد النجوم / الكثافة':'Stars / density','السرعة':'Speed','حجم الساعة':'Clock size','لون التمييز':'Accent color','لون الخلفية (لون مخصص)':'Background (custom color)','الاختصارات':'Shortcuts','الأكثر زيارة':'Most visited','شريط المفضلة':'Bookmarks bar','إخفاء':'Hidden','إظهار الساعة':'Show clock','إظهار التاريخ':'Show date','نظام 24 ساعة':'24-hour clock','إظهار البحث':'Show search','إعادة الضبط':'Reset',
- 'الساعة والتاريخ':'Clock & date','حجم التاريخ':'Date size','شفافية الساعة':'Clock opacity','شفافية التاريخ':'Date opacity','إزاحة أفقية (محاذاة مع البار العلوي)':'Horizontal offset (align with top bar)','خط الساعة':'Clock font','خط التاريخ':'Date font','⬆ ارفع خطك (TTF / OTF / WOFF)':'⬆ Upload your font (TTF / OTF / WOFF)','أو اكتب اسم خط من جهازك':'Or type a font installed on your PC',
+ 'الساعة والتاريخ':'Clock & date','حجم التاريخ':'Date size','شفافية الساعة':'Clock opacity','شفافية التاريخ':'Date opacity','إزاحة أفقية (محاذاة مع البار العلوي)':'Horizontal offset (align with top bar)','إزاحة عمودية':'Vertical offset','خط الساعة':'Clock font','خط التاريخ':'Date font','⬆ ارفع خطك (TTF / OTF / WOFF)':'⬆ Upload your font (TTF / OTF / WOFF)','أو اكتب اسم خط من جهازك':'Or type a font installed on your PC',
  'المصدر':'Source','اختصاراتي فقط':'My shortcuts only','عدد الاختصارات':'Number of shortcuts','حجم الأيقونات':'Icon size','إظهار الأسماء':'Show names',
- 'وجهة زر AI':'AI button goes to','جمناي (Gemini)':'Gemini','وضع AI من Google':'Google AI Mode',
  'فعّل أو ألغِ أي اختصار من القائمة، أو مرّر الماوس على الأيقونة واضغط ✕ لحذفها. اسحب الأيقونات في الشريط العلوي لترتيبها.':'Tick or untick any shortcut in the list, or hover an icon and press ✕ to remove it. Drag the icons in the top bar to reorder them.'};
 /* what is in the settings panel: filled in when it is open (an entry per font, twice) */
 function fillPanel(){
@@ -460,14 +498,11 @@ function fillPanel(){
 }
 function setLang(){
   $('panel').dir=en()?'ltr':'rtl'; updPh();
-  const gem=S.aiDest==='gemini';
-  $('ai').textContent=gem?'✦ Gemini':(en()?'✦ AI Mode':'✦ وضع AI');
-  $('ai').title=gem?(en()?'Open Gemini':'افتح Gemini'):(en()?'Google AI Mode (Ctrl+Enter)':'وضع AI من Google (Ctrl+Enter)');
+  const to=AI[S.aiDest].name; $('ai').textContent='✦ '+to; $('ai').title=en()?`Ask ${to} (Ctrl+Enter)`:`اسأل ${to} (Ctrl+Enter)`;
+  $('aiMore').title=en()?'Where the AI button goes':'وجهة زر الـ AI'; $('aiMore').setAttribute('aria-label',$('aiMore').title); showAiMenu(false);
   $('fontName').placeholder='Segoe UI';
   document.documentElement.lang=S.lang; document.documentElement.dir=en()?'ltr':'rtl'; tick();
 }
-function fs(){}
-addEventListener('resize',fs);
 $('lang').onchange=e=>{S.lang=e.target.value;try{tzt.setLang(S.lang);}catch(err){}apply();if(S.src!=='off')loadTiles();};
 /* the browser keeps one language for the toolbar and this page */
 try{ tzt.onLang(l=>{ if(l!==S.lang){ S.lang=l; apply(); } }); }catch(e){}
@@ -487,7 +522,7 @@ async function takeImport(){
     try{ document.fonts.forEach(ff=>{ if(ff.family==='TztUserFont') document.fonts.delete(ff); }); }catch(err){} }
   if(b.bg&&b.bg.data){ await put('bg',new Blob([b.bg.data],{type:b.bg.type})); }
   const lang=S.lang;
-  S=Object.assign({},DEF,imp.settings,{shiftX:0,lang});
+  S=Object.assign({},DEF,imp.settings,{shiftX:0,shiftY:0,lang});
   for(const k in DEF) if(S[k]===undefined) S[k]=Array.isArray(DEF[k])?[]:DEF[k];
   shownMedia=null; lastSrc=null; save(); syncPanel(); resize(); apply(); tick();
 }
