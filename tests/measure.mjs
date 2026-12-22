@@ -152,6 +152,8 @@ for (const w of what.split(',')) {
   const cell = v => (v ? `${median(v) || (v.some(x => x === null) ? '-' : 0)}` : '');
   const change = r => { const a = r.values.before && median(r.values.before), b = r.values.now && median(r.values.now); return a && b !== undefined ? `${b > a ? '+' : ''}${Math.round((b / a - 1) * 100) || 0}%` : ''; };
   table(`measure ${w}`, `| | ${names.join(' | ')} | change |\n|---|${names.map(() => '---|').join('')}---|\n` + rows.map(r => `| ${r.name}${r.unit ? ` (${r.unit})` : ''} | ${names.map(n => cell(r.values[n])).join(' | ')} | ${change(r)} |\n`).join(''));
+  // (where the time of each start went: src/startlog.js)
+  for (const s of sides) for (const kind of ['clean', 'heavy', 'link']) try { fs.copyFileSync(path.join(profile(s, kind), 'logs', 'startup.jsonl'), path.join(OUT, `startup-${s.name}-${kind}.jsonl`)); } catch (e) {}
   fs.writeFileSync(path.join(OUT, `measure-${w}.json`), JSON.stringify({ electron: process.env.ELECTRON_VERSIONS || '', rows }, null, 1));
 }
 process.exit(0);

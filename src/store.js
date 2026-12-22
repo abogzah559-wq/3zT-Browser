@@ -29,7 +29,10 @@ module.exports = function makeStore(name, def, { later, fix } = {}) {
     flush() {
       if (!timer) return;   // nothing changed
       clearTimeout(timer); timer = null;
-      try { fs.writeFileSync(file + '.tmp', JSON.stringify(data)); fs.renameSync(file + '.tmp', file); } catch (e) { console.error('save failed', name, e.message); }
+      try { fs.writeFileSync(file + '.tmp', JSON.stringify(data)); fs.renameSync(file + '.tmp', file); } catch (e) {
+        console.error('save failed', name, e.message);
+        timer = setTimeout(store.flush, 5000);   // held for a moment by another program: again, and at the latest when the browser closes
+      }
     }
   };
   if (!later) read();

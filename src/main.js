@@ -28,6 +28,8 @@ const { knownMediaPage } = require('./media/detect');
 const { site: siteOf } = require('./domains');
 const YTRULES = require('./ytrules');
 const WINDOWS = require('./default-browser');
+const DARK = require('./darkmode');
+const TINT = require('./striptint');
 
 if (process.platform === 'win32') app.setAppUserModelId(PROFILE.appId);
 if (early.hwAccel === false) app.disableHardwareAcceleration();
@@ -124,7 +126,7 @@ const sessionStore = makeStore('session.json', { windows: [] });
 const bookmarks = makeStore('bookmarks.json', { children: [] }, { later: true });
 const history = makeStore('history.json', [], { later: true });
 const favStore = makeStore('favicons.json', {}, { later: true });
-const stores = () => [settings, bookmarks, history, sessionStore, favStore, ...(dl ? [dl.store] : [])];
+const stores = () => [settings, bookmarks, history, sessionStore, favStore, DARK.store, ...(dl ? [dl.store] : [])];
 const adblock = new AdBlocker(path.join(app.getPath('userData'), 'adblock'));
 let dl = null;             // downloads (src/downloads.js)
 let socialLayout = null;   // where TikTok's parts are (src/sociallayout.js)
@@ -135,8 +137,9 @@ const passwords = () => passwordStore || (passwordStore = new (require('./passwo
 /* websites wait for this at the start: the full block lists, the extensions and the cookie popup rules are there for
    the very first page. The browser's own pages do not wait */
 let webOpen = false, openWeb, askWeb;
-const web = new Promise(done => { openWeb = () => { webOpen = true; done(); }; });
+const web = new Promise(done => { openWeb = () => { webOpen = true; done(true); }; });
 const webAsked = new Promise(done => { askWeb = done; });   // (one is waiting)
+const ready = () => { askWeb(); return web; };              // (for a page of 3zT's own that shows what is prepared then)
 
 /* ---------- windows + tabs ---------- */
 const wins = [];
@@ -149,33 +152,12 @@ const winOfUi = wc => wins.find(w => w.ui.webContents === wc);
 const tabOfWc = wc => allTabs().find(t => t.view && t.view.webContents === wc);
 const focusedWin = () => wins.find(w => !w.win.isDestroyed() && w.win.isFocused()) || lastFocused || wins[0];
 
-/* the strip behind the bar wears the colour of the site's top edge, sampled once per site and then kept */
-const tintCache = new Map();   // host -> [r,g,b], or 'none' (the site has no single colour there)
-const TINT_WORLD = 1998;
-// run in the page's own isolated world: waits (at most 1.5 s) for the first content on screen and two frames
-// after it, then gives the site's theme colour if it declares one
-const TINT_JS = `new Promise(done => {
-  const theme = () => { try {
-    const m = document.querySelector('meta[name="theme-color"]:not([media])') || document.querySelector('meta[name="theme-color"]');
-    if (!m || !m.content) return null;
-    // the browser reads the colour (any CSS form) on a canvas of its own; nothing is added to the page
-    const x = new OffscreenCanvas(1, 1).getContext('2d'); x.fillStyle = '#010203'; x.fillStyle = m.content.trim();
-    const v = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(x.fillStyle);
-    return v && x.fillStyle !== '#010203' ? [v[1], v[2], v[3]].map(h => parseInt(h, 16)) : null; } catch (e) { return null; } };
-  let left = false;
-  const finish = () => { if (left) return; left = true; requestAnimationFrame(() => requestAnimationFrame(() => done({ theme: theme() }))); };
-  try {
-    if (performance.getEntriesByName('first-contentful-paint').length) finish();
-    else { new PerformanceObserver((l, o) => { if (l.getEntriesByName('first-contentful-paint').length) { o.disconnect(); finish(); } }).observe({ type: 'paint', buffered: true }); }
-  } catch (e) { finish(); }
-  setTimeout(finish, 1500);
-})`;
-
 class Win {
   constructor(opts = {}) {
     this.id = nextWinId++;
     this.private = !!opts.private;
     this.partition = this.private ? `incog-${this.id}` : undefined;
+    this.darkSites = this.private ? new Map() : null;   // (darkmode.js: nothing of a private window is kept)
     this.tabs = [];
     this.activeId = null;
     this.uiExpanded = false;
@@ -208,7 +190,7 @@ class Win {
 
     const w = this.win;
     // (after a start with a link the other windows' tabs are asleep until their window is used)
-    w.on('focus', () => { lastFocused = this; const t = this.active(); if (t && t.discarded) this.activate(t.id); });
+    w.on('focus', () => { lastFocused = this; const t = this.active(); if (t && t.discarded && w.isFocused()) this.activate(t.id); });
     w.on('blur', () => { setTimeout(() => { if (!BrowserWindow.getFocusedWindow() && !wins.some(x => !x.win.isDestroyed() && x.win.isFocused())) closeExtPopup(); }, 150); });
     for (const ev of ['move', 'minimize']) w.on(ev, () => closeExtPopup());
     w.on('resize', () => this.layout());
@@ -284,59 +266,14 @@ class Win {
     this.ui.setBounds({ x: 0, y: 0, width, height: uh });
   }
 
-  /* colour behind the bar: from the cache, or read once per site from the page's own top edge (see sampleTint) */
+  /* the site's colour behind the bar (striptint.js) */
   applyTint() {
-    if (this.ui.webContents.isDestroyed()) return;
-    const t = this.active();
-    const host = t && !isNewtab(t.url) && /^https?:/i.test(t.url) ? hostOf(t.url) : '';
-    const got = host ? tintCache.get(host) : undefined;
-    // sampled as soon as the page's document is ready (not after every image and ad has loaded)
-    if (host && got === undefined && t.tintReady && !t.tintBusy && t.view && !t.pip) {
-      if (t.tintSeq !== t.navSeq) { t.tintSeq = t.navSeq; t.tintTries = 0; }
-      if (t.tintTries++ < 3) this.sampleTint(t, host);   // a page that cannot be read is not retried forever
-    }
-    const col = Array.isArray(got) ? got : null;
-    const key = col ? col.join(',') : '';
+    if (this.win.isDestroyed() || this.ui.webContents.isDestroyed()) return;
+    const t = this.active(), shown = () => t.id === this.activeId && !this.win.isDestroyed() && !this.win.isMinimized();
+    const col = t ? TINT.colourOf(t, shown, () => this.applyTint()) : null, key = String(col || '');
     if (key === (this.tint || '')) return;
     this.tint = key;
-    this.ui.webContents.send('tint', col || null);
-  }
-  /* Once per site. The page itself says when its first content is on screen (no fixed wait, no guessing from a
-     blank page); then a thin band just under the top edge is read - below the first few pixels, where loading
-     bars and borders sit - and its main colour is used only if it really covers the band. A header that is a
-     picture or a gradient has no such colour: then the site's own theme colour (<meta name="theme-color">), or
-     the bar keeps its own look. The answer, colour or none, is kept for the site, so this never runs twice. */
-  async sampleTint(t, host) {
-    t.tintBusy = true;
-    const seq = t.navSeq;
-    try {
-      const wc = t.view.webContents;
-      const info = await Promise.race([wc.executeJavaScriptInIsolatedWorld(TINT_WORLD, [{ code: TINT_JS }]), new Promise(r => setTimeout(() => r(null), 2500))]).catch(() => null);
-      if (!t.view || wc.isDestroyed() || t.navSeq !== seq || hostOf(t.url) !== host || tintCache.has(host)) return;
-      if (t.id !== this.activeId) return;                  // read again when the tab is shown (only what is on screen can be read)
-      const { width } = t.view.getBounds(); if (width < 40) return;
-      const img = await wc.capturePage({ x: 0, y: 0, width, height: 12 });
-      if (t.navSeq !== seq || tintCache.has(host)) return;
-      const sz = img.getSize(), bmp = img.toBitmap();      // BGRA
-      if (sz.width < 20 || sz.height < 8 || bmp.length < sz.width * sz.height * 4) return;
-      const cnt = new Map(); let total = 0;
-      const x0 = Math.round(sz.width * 0.02), x1 = sz.width - x0, step = Math.max(1, Math.round(sz.width / 400));
-      for (let y = Math.round(sz.height / 3); y < sz.height; y++) {
-        for (let x = x0; x < x1; x += step) {
-          const i = (y * sz.width + x) * 4, k = ((bmp[i + 2] >> 3) << 10) | ((bmp[i + 1] >> 3) << 5) | (bmp[i] >> 3);
-          const c = cnt.get(k); total++;
-          if (c) { c.n++; c.r += bmp[i + 2]; c.g += bmp[i + 1]; c.b += bmp[i]; } else cnt.set(k, { n: 1, r: bmp[i + 2], g: bmp[i + 1], b: bmp[i] });
-        }
-      }
-      let best = null; for (const c of cnt.values()) if (!best || c.n > best.n) best = c;
-      let col = null;
-      if (best && best.n >= total * 0.4) col = [best.r, best.g, best.b].map(v => Math.round(v / best.n));
-      // (with dark pages on, Chromium darkens light sites, but not their declared theme colour: a light one is left out)
-      else if (info && Array.isArray(info.theme) && !(DARK_PAGES && (0.299 * info.theme[0] + 0.587 * info.theme[1] + 0.114 * info.theme[2]) / 255 > 0.5)) col = info.theme;
-      if (tintCache.size > 500) tintCache.clear();   // (a long session: kept small)
-      tintCache.set(host, col || 'none');
-    } catch (e) {} finally { t.tintBusy = false; }
-    if (!this.win.isDestroyed()) this.applyTint();
+    this.ui.webContents.send('tint', col);
   }
 
   pushState() {
@@ -389,6 +326,7 @@ class Win {
         const asked = t && t.permAskedOrigin === o && t.permAsked ? [...t.permAsked] : [];
         return { origin: o, site, asked, denied: t && t.permOrigin === o && t.permDenied ? [...t.permDenied] : [] };
       })(),
+      asMade: DARK_PAGES && /^https?:/i.test(url) ? DARK.chosen(hostOf(url)) : null,
       ytAds: settings.data.ytAds !== false,
       media: !!(t && (t.media || t.mediaSeen) && /^https?:/i.test(url)),
       reader: !!(t && t.readerable && /^https?:/i.test(url) && settings.data.reader !== false), readerOn: isReader(url),
@@ -524,7 +462,7 @@ function makeView(tab, fromOpener) {
     webPreferences: {
       preload: PRELOAD_TAB,            // gives an API only to our own internal pages (checked inside)
       nodeIntegrationInSubFrames: true,   // only so the preload also reaches iframes (passkey fix); Node stays off, sandbox on
-      additionalArguments: ['--3zt-pk=' + pkMode()],   // frames read passkeys on/off from here (no message per frame); the page itself asks live
+      additionalArguments: ['--3zt-pk=' + pkMode(), ...(DARK_PAGES ? ['--3zt-dark'] : [])],   // frames read passkeys on/off from here (no message per frame); the page itself asks live
       partition: tab.win.partition,
       contextIsolation: true, sandbox: true, nodeIntegration: false,
       plugins: true,                   // built-in PDF viewer
@@ -550,6 +488,7 @@ function makeView(tab, fromOpener) {
     if (d.disposition === 'new-window' && d.features) {
       return { action: 'allow', overrideBrowserWindowOptions: Object.assign({ autoHideMenuBar: true, backgroundColor: '#111' }, ICON_OPT) };
     }
+    if (!webOpen) { tab.win.createTab(d.url, { activate: d.disposition !== 'background-tab', after: tab.id }); return { action: 'deny' }; }   // (it waits its turn)
     // a new tab made by Chromium itself, like Chrome: the site's exact request (form POST data, Referer)
     // and window.opener are kept. Download sites depend on this; a plain loadURL of the address loses them.
     return {
@@ -565,13 +504,6 @@ function makeView(tab, fromOpener) {
 
   const upd = () => tab.win.pushState();
   wc.on('did-start-loading', () => { tab.loading = true; upd(); });
-  // the bar's colour is read from a page only once its document is there (see Win.sampleTint)
-  wc.on('did-start-navigation', (e, ...rest) => {
-    const isMain = e && e.isMainFrame !== undefined ? e.isMainFrame : rest[2];
-    const same = e && e.isSameDocument !== undefined ? e.isSameDocument : rest[1];
-    if (isMain && !same) tab.tintReady = false;
-  });
-  wc.on('dom-ready', () => { tab.tintReady = true; upd(); });
   wc.on('did-stop-loading', () => { tab.loading = false; upd(); });
   wc.on('page-title-updated', (e, title) => {
     tab.title = title; upd();
@@ -598,20 +530,16 @@ function makeView(tab, fromOpener) {
     upd(); saveSessionSoon();
   };
   wc.on('did-navigate', (e, url) => nav(e, url, false));   // (its third argument is the HTTP status, not "same page")
-  const popHop = (e, ...rest) => {
-    if (!tab.popWatch) return;
-    const isMain = e && e.isMainFrame !== undefined ? e.isMainFrame : rest[2];
-    const url = e && e.url !== undefined ? e.url : rest[0];
-    if (!isMain || !/^https?:/i.test(url || '')) return;
-    if (Date.now() > tab.popWatch.until) { tab.popWatch = null; return; }
-    if (popupHopIsAd(tab.popWatch, url)) { const w = tab.popWatch; tab.popWatch = null; if (e && e.preventDefault) e.preventDefault(); closePopupTab(tab, w, url); }
+  const popHop = d => {
+    const w = tab.popWatch; if (!w || !d.isMainFrame || !/^https?:/i.test(d.url)) return;
+    const late = Date.now() > w.until, ad = !late && popupHopIsAd(w, d.url);
+    if (late || ad) tab.popWatch = null;
+    if (ad) closePopupTab(tab, w, d.url);
   };
-  wc.on('did-start-navigation', popHop);
   wc.on('did-redirect-navigation', popHop);
-  wc.on('did-start-navigation', (e, ...rest) => {
-    const isMain = e && e.isMainFrame !== undefined ? e.isMainFrame : rest[2];
-    const same = e && e.isSameDocument !== undefined ? e.isSameDocument : rest[1];
-    if (isMain && !same) { tab.blocked = 0; tab.permDenied = null; tab.typed = false; tab.capture = false; cancelPermissionsOf(tab); tab.win.pushState(); }
+  wc.on('did-start-navigation', d => {
+    popHop(d);
+    if (d.isMainFrame && !d.isSameDocument) { tab.blocked = 0; tab.permDenied = null; tab.typed = false; tab.capture = false; cancelPermissionsOf(tab); tab.win.pushState(); }
   });
   wc.on('dom-ready', () => { if (isNewtab(tab.url)) wc.send('strip', tab.win.stripH); tab.siteFontKey = null; applySiteFont(tab); translateOnLoad(tab); });
   wc.on('did-navigate-in-page', (e, url, isMain) => { if (isMain) nav(e, url, true); });
@@ -689,8 +617,10 @@ setInterval(() => {
 let sessTimer = null;
 function saveSessionSoon() { if (quitting) return; clearTimeout(sessTimer); sessTimer = setTimeout(saveSession, 1000); }
 function saveSession() {
+  const open = wins.filter(w => !w.private && !w.win.isDestroyed());
+  if (!open.length) return;   // (only a private window or the downloader is left: the last session stays as it was)
   sessionStore.data = {
-    windows: wins.filter(w => !w.private && !w.win.isDestroyed()).map(w => ({
+    windows: open.map(w => ({
       bounds: w.win.isMaximized() || w.win.isFullScreen() ? (w.win.getNormalBounds ? w.win.getNormalBounds() : w.win.getBounds()) : w.win.getBounds(),
       maximized: w.win.isMaximized(),
       tabs: w.tabs.map(t => ({ url: isNewtab(t.url) ? '' : t.url, title: t.title, pinned: !!t.pinned || undefined })),
@@ -1938,7 +1868,7 @@ function setupMediaIpc() {
 const dragIcons = new Map();   // file path -> its Windows icon (filled when the list shows it)
 function setupDownloadIpc() {
   const okPage = e => { try { return isDownloads(e.senderFrame.url); } catch (x) { return false; } };
-  ipcMain.handle('dl:list', e => (okPage(e) ? {
+  ipcMain.handle('dl:list', async e => (okPage(e) && await ready() ? {
     items: dl.list().filter(r => samePart(r, partOfSender(e))).map(r => (r.state === 'completed' && r.path ? Object.assign({}, r, { exists: fs.existsSync(r.path) }) : r)),
     folder: dl.folder(), ask: settings.data.dlAsk !== false } : null));
   ipcMain.handle('dl:act', (e, id, cmd) => {
@@ -1959,7 +1889,7 @@ function setupDownloadIpc() {
     iconCache.set(r.path, u); return u;
   };
   ipcMain.handle('dl:session', async e => {
-    if (!uiWin(e)) return [];
+    if (!uiWin(e) || !dl) return [];
     const part = uiWin(e).private ? uiWin(e).partition : null;
     return Promise.all(dl.sessionList().filter(r => samePart(r, part)).slice(0, 30).map(async r => ({
       id: r.id, name: r.name, state: r.state, paused: !!r.paused, received: r.received || 0, total: r.total || 0, speed: r.speed || 0,
@@ -1967,8 +1897,7 @@ function setupDownloadIpc() {
     })));
   });
   ipcMain.on('dl:uiAct', (e, id, cmd) => {
-    const w = uiWin(e); if (!w) return;
-    const r = dl.get(id); if (!r) return;
+    const w = uiWin(e), r = w && dl && dl.get(id); if (!r) return;
     if (cmd === 'open') { if (r.path && r.state === 'completed') shell.openPath(r.path); return; }
     if (cmd === 'show') { if (r.path) shell.showItemInFolder(r.path); return; }
     if (!['pause', 'resume', 'cancel', 'retry'].includes(cmd)) return;
@@ -2213,6 +2142,7 @@ const isYT = h => /(^|\.)youtube\.com$/i.test(h), isYTAny = h => /(^|\.)youtube(
 // TikTok or Instagram (and, in the tests only, a local stand-in for TikTok)
 const socialSite = host => (/(^|\.)tiktok\.com$/i.test(host || '') || (process.env.TZT_E2E && host === 'tt.localhost') ? 'tiktok'
   : /(^|\.)instagram\.com$/i.test(host || '') ? 'instagram' : null);
+const darkOf = (t, host) => (DARK_PAGES ? DARK.stateOf(host, t.win.darkSites) || 'new' : 'off');
 function siteCfg(host) {
   const d = settings.data, adsOn = d.adblock !== false;
   return {
@@ -2221,7 +2151,7 @@ function siteCfg(host) {
     yt: isYT(host) ? { clean: ytCleanAttrs(), cleanCss: FEAT.YT_CLEAN_CSS, sponsor: d.sponsorBlock !== false ? (d.sbCats || []) : [],
       maxQuality: d.ytMaxQuality !== false, dislikes: d.ytDislikes !== false } : null,
     twitch: isTwitch(host) && adsOn && d.twitchAds !== false && !d.adAllow.includes('twitch.tv'),
-    cookies: d.cookiePopups !== false && !!host && !d.adAllow.includes(AdBlocker.site(host)) && AC.ready(),
+    cookies: d.cookiePopups !== false && !!host && !d.adAllow.includes(AdBlocker.site(host)),
     // TikTok / Instagram: highest quality (its own setting) and no sponsored posts (with the ad blocker, like YouTube's ads)
     social: (() => {
       const site = socialSite(host);
@@ -2255,7 +2185,18 @@ function ytCleanAttrs() {
   return out;
 }
 function setupSiteIpc() {
-  ipcMain.on('site:cfg', e => { e.returnValue = tabOfWc(e.sender) ? siteCfg(senderHost(e)) : {}; });
+  ipcMain.on('site:cfg', e => {
+    const t = tabOfWc(e.sender), host = senderHost(e); if (!t) { e.returnValue = {}; return; }
+    t.dark = { state: darkOf(t, host), sure: false };
+    e.returnValue = { ...siteCfg(host), dark: t.dark.state };
+  });
+  // the page has found out whether it is dark (darkmode.js), and is on screen
+  ipcMain.on('dark:is', (e, state) => {
+    const t = tabOfWc(e.sender); if (!t || !['native', 'forced', 'light', 'off'].includes(state)) return;
+    DARK.learn(senderHost(e), state, t.win.darkSites);
+    t.dark = { state, sure: true };
+    if (t.id === t.win.activeId) t.win.applyTint();
+  });
   // frames inside a page: the protection follows the page you are on (its site decides the changes)
   ipcMain.on('fp:seed', e => {
     let top = ''; try { top = new URL(e.senderFrame.top.url).hostname; } catch (x) {}
@@ -2484,6 +2425,12 @@ function setupIpc() {
         const i = list.indexOf(site); if (i >= 0) list.splice(i, 1); else list.push(site);
         settings.save(); if (wc) wc.reload(); w.pushState(); break;
       }
+      case 'darkSite': {   // this site as it was made, or darkened automatically again
+        const host = t && /^https?:/i.test(t.url) ? hostOf(t.url) : ''; if (!host) break;
+        DARK.toggle(host);
+        for (const x of allTabs()) if (x.view && siteOf(hostOf(x.url)) === siteOf(host)) x.view.webContents.send('dark:set', darkOf(x, hostOf(x.url)));
+        w.pushState(); break;
+      }
       case 'store': { const ex = allTabs().find(x => /^https:\/\/chromewebstore\.google\.com\//.test(x.url || '')); if (ex) { ex.win.activate(ex.id); ex.win.win.focus(); } else w.createTab(EXT.STORE_URL); break; }
       case 'newWindow': newWindow(); break;
       case 'incognito': newWindow({ private: true }); break;
@@ -2638,7 +2585,7 @@ function setupIpc() {
     if (!internalPage(e)) return false;
     history.data = history.data.filter(x => x.url !== url); return true;
   });
-  ipcMain.handle('history:clear', e => { if (!internalPage(e)) return false; history.data = []; history.flush(); return true; });
+  ipcMain.handle('history:clear', e => { if (!internalPage(e)) return false; history.data = []; history.flush(); DARK.forget(); return true; });
 
   // warm up a connection to a site you are about to open (link under the mouse, address being typed)
   const warmed = new Map();
@@ -2705,14 +2652,14 @@ async function runMisc(w, cmd) {
     if (cmd === 'makeDefault') WINDOWS.makeDefault();
     if (cmd === 'devtools' && t && t.view) t.view.webContents.toggleDevTools();
     if (cmd === 'fullscreen') w.win.setFullScreen(!w.win.isFullScreen());
-    if (cmd === 'relaunch') { quitting = true; saveSession(); for (const s of stores()) s.flush(); app.relaunch(); app.exit(0); }
+    if (cmd === 'relaunch') { saveAll(); relaunch(); app.exit(0); }
     if (cmd === 'clearData') {
       const r = await dialog.showMessageBox(w.win, {
         type: 'warning', buttons: [T('مسح', 'Clear'), T('إلغاء', 'Cancel')], defaultId: 1, cancelId: 1, title: '3zT',
         message: T('مسح السجل والكاش والكوكيز؟ (بيطلعك من حساباتك في المواقع)', 'Clear history, cache and cookies? (signs you out of sites)')
       });
       if (r.response !== 0) return;
-      history.data = []; history.flush();
+      history.data = []; history.flush(); DARK.forget();
       await session.defaultSession.clearCache();
       await session.defaultSession.clearStorageData({ storages: ['cookies', 'cachestorage', 'serviceworkers', 'shadercache', 'websql'] });
       return true;
@@ -2725,8 +2672,9 @@ function settingsChanged() {
   for (const t of allTabs()) if (t.view && isSettings(t.url) && !t.view.webContents.isDestroyed()) t.view.webContents.send('settings:changed');
 }
 function setupSettingsIpc() {
-  ipcMain.handle('settings:get', e => {
+  ipcMain.handle('settings:get', async e => {
     if (!settingsPage(e)) return null;
+    await ready();
     const d = settings.data;
     return {
       lang: d.lang, perfMode: d.perfMode || 'normal', perfActive: FAST ? 'fast' : 'normal',
@@ -2751,7 +2699,7 @@ function setupSettingsIpc() {
         return UPD.check();
       }
       // install it now: the browser closes, the update goes in, and 3zT opens again by itself
-      case 'installUpdate': { app.relaunch(); app.quit(); return true; }
+      case 'installUpdate': { relaunch(); app.quit(); return true; }
       case 'clearData': return w ? runMisc(w, 'clearData') : false;
       case 'importBookmarks': return importChromeBookmarks();
       case 'importLook': return prepareNewtabImport();
@@ -2790,15 +2738,20 @@ app.on('second-instance', (e, argv) => {
   const w = focusedWin();
   const u = WINDOWS.urlFromArgv(argv);
   if (!w) { newWindow({ url: u }); return; }
+  if (u) w.createTab(u);   // (first: the page is on its way while Windows brings the window forward)
   if (w.win.isMinimized()) w.win.restore();
   w.win.focus();
-  if (u) w.createTab(u);
 });
-let ariaClosing = false;
-app.on('before-quit', e => {
+function saveAll() {
   if (!quitting) { quitting = true; saveSession(); }
   if (adSaveTimer) settings.save();
   for (const s of stores()) s.flush();
+}
+/* open again once this copy has closed (without the link it was started with: that is a tab now) */
+const relaunch = () => app.relaunch({ args: process.argv.slice(1).filter(a => !WINDOWS.urlFromArgv(['', a])) });
+let ariaClosing = false;
+app.on('before-quit', e => {
+  saveAll();
   if (media) media.close();
   // aria2 first closes cleanly (a few hundred ms), then the browser quits
   if (dl && dl.ariaRunning() && !ariaClosing) { ariaClosing = true; e.preventDefault(); dl.stopAll().finally(() => app.quit()); }
@@ -2812,10 +2765,12 @@ const HOUR = 3600 * 1000;
 /* `job` some time after the start, then again and again */
 function every(first, ms, job) { setTimeout(job, first); setInterval(job, ms); }
 
+/* the website that is opened again first, if any */
+const lastSite = () => (settings.data.restoreTabs && (sessionStore.data.windows || []).map(w => (w.tabs && w.tabs[w.active || 0] || {}).url).find(u => u && !isInternal(u))) || '';
 /* the windows of last time, or a new one. A start with a link loads that link alone: the other tabs sleep until they
    are opened */
-function openWindows() {
-  const link = WINDOWS.urlFromArgv(process.argv), d = sessionStore.data;
+function openWindows(link) {
+  const d = sessionStore.data;
   // closed tabs from before the restart
   for (const c of (Array.isArray(d.closed) ? d.closed : [])) if (c && (c.url || Array.isArray(c.group))) closedStack.push(c);
   // (old single-window format supported too)
@@ -2825,7 +2780,7 @@ function openWindows() {
     const last = saved.flatMap(s => s.tabs.map(t => ({ url: t.url, title: t.title }))).filter(t => t.url && !isInternal(t.url));
     if (last.length) { closedStack.push({ group: last }); if (closedStack.length > 25) closedStack.shift(); }
     newWindow({ bounds: settings.data.bounds, maximized: settings.data.maximized, url: link || undefined });
-    return link;
+    return;
   }
   // the window the link opens in comes last, on top of the others
   const at = link ? Math.max(0, saved.findIndex(s => s.tabs.some(t => t.url === link))) : -1;
@@ -2838,7 +2793,6 @@ function openWindows() {
     else if (!here) { w.activeId = w.tabs[act].id; w.pushState(); }
     else { const same = w.tabs.find(t => t.url === link); if (same) w.activate(same.id); else w.createTab(link); }
   }
-  return link;
 }
 
 /* first run (or first run of this version): bring things over from Chrome */
@@ -2877,10 +2831,9 @@ async function prepareForWeb() {
   dl = new (require('./downloads').DownloadManager)({ app, settings, notify: dlNotify, aria, log: dlLog });
   linkCleaner = new (require('./cleanlinks').LinkCleaner)(userDir('clean-links'), log);
   socialLayout = new (require('./sociallayout').SocialLayout)(userDir('social-layout'), log);
-  importOnce();
   const windowOf = wc => { const t = wc && tabOfWc(wc); return t && !t.win.win.isDestroyed() ? t.win.win : undefined; };
   await Promise.all([
-    adblock.load(), dl.store.ready, AC.load().catch(e => logError('autoconsent', e)),
+    adblock.load().catch(e => logError('ad blocker', e)), dl.store.ready, DARK.store.ready,
     EXT.loadAll({ windowOf, logError, changed: () => { pushAll(); settingsChanged(); } })
   ]);
 }
@@ -2893,14 +2846,19 @@ app.whenReady().then(async () => {
   perms = new PERM.Permissions({ settings, onChange: pushAll });
   setupSession(session.defaultSession);
   for (const ipc of [setupIpc, setupPermissionIpc, setupSongIpc, setupPasswordIpc]) ipc();
-  const link = openWindows();
+  const link = WINDOWS.urlFromArgv(process.argv), prepare = () => prepareForWeb().catch(e => logError('start', e));
+  // a website is the first page: its connection is opened, and what it needs is prepared, while the window is made
+  const site = link || lastSite(); let prepared = null;
+  if (site) { if (/^https?:/i.test(site)) session.defaultSession.preconnect({ url: site }); prepared = prepare(); }
+  openWindows(link); const first = wins.at(-1);
+  importOnce();   // (before the first page asks for the bookmarks)
   // the bar and the page have the computer to themselves until they are drawn, unless a website is already waiting
-  const { ui, activeId } = wins.at(-1), page = wins.at(-1).tab(activeId).view;
+  const { ui, activeId } = first, page = first.tab(activeId).view;
   const drawn = view => new Promise(done => view.webContents.once('ready-to-show', done));
   await Promise.race([webAsked, Promise.all([ui, page].map(drawn)), new Promise(done => setTimeout(done, 1500))]);
 
   const late = setTimeout(() => { logError('start', 'websites opened before everything was ready'); openWeb(); }, 15000);
-  try { await prepareForWeb(); } catch (e) { logError('start', e); }
+  await (prepared || prepare());
   clearTimeout(late);
   START.mark('data'); openWeb();
 
@@ -2909,10 +2867,10 @@ app.whenReady().then(async () => {
   pushAll();
 
   // just updated: a short green note in the bar, with the release notes behind "Details"
-  const u = UPD.takeUpdated(settings.data.lang === 'en' ? 'en' : 'ar'), w = wins[0];
-  if (u && w) {
-    const send = () => setTimeout(() => { if (!w.ui.webContents.isDestroyed()) w.ui.webContents.send('updated', u); }, 700);
-    if (w.ui.webContents.isLoading()) w.ui.webContents.once('did-finish-load', send); else send();
+  const u = UPD.takeUpdated(settings.data.lang === 'en' ? 'en' : 'ar');
+  if (u && !ui.webContents.isDestroyed()) {
+    const send = () => setTimeout(() => { if (!ui.webContents.isDestroyed()) ui.webContents.send('updated', u); }, 700);
+    if (ui.webContents.isLoading()) ui.webContents.once('did-finish-load', send); else send();
   }
   UPD.start({ log });   // looks for updates in the background (installed copies only)
   WINDOWS.watch(pushAll);

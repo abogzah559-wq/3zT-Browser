@@ -1,7 +1,7 @@
 name: Build, test and release
 
 # build     the app folder and the setup
-# e2e, modules, update, upgrade, contract     tests of that setup, at the same time, on both Windows images
+# e2e, dark, modules, update, upgrade, contract     tests of that setup, at the same time, on both Windows images
 # compare   3zT next to Chrome and Brave (for the release text; never stops a release)
 # publish   only for a push to main or a version tag, and only when every test passed
 # after     older releases, installed as they were published, update themselves to the new one from GitHub
@@ -97,8 +97,12 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
       - uses: actions/setup-node@v4
         with: { node-version: '22' }
+      - name: Whose commits these are (checked again right before a release)
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/rel/')
+        run: node scripts/check-commits.mjs
       - name: YouTube rules (parsing and merging)
         run: node tests/ytrules.mjs
       - name: Song recognition (library download and checksums, fingerprint, Shazam's answer)
@@ -153,6 +157,23 @@ jobs:
           path: |
             tests/out/
             !tests/out/*.mp4
+
+  dark:
+    name: Dark websites (${{ matrix.profile }} profile)
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix: { profile: [clean, heavy] }   # (heavy: with Dark Reader)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/install
+        id: app
+      - env:
+          TZT_PROFILE: ${{ runner.temp }}\profile
+          E2E_PROFILE: ${{ matrix.profile }}
+        run: node tests/dark.mjs "${{ steps.app.outputs.exe }}"
 
   update:
     name: Update to a newer version (${{ matrix.os }})
@@ -256,21 +277,26 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/install
         id: app
+      # (each step has its own limit: a job that runs out of time counts as cancelled, and that would hold a release back)
       - name: Install Brave
         continue-on-error: true
+        timeout-minutes: 6
         run: choco install brave -y --no-progress
       - name: Memory
         continue-on-error: true
+        timeout-minutes: 10
         env:
           TZT_PROFILE: ${{ runner.temp }}\profile
         run: node tests/bench.mjs "${{ steps.app.outputs.exe }}" "$env:CHROME" "$env:BRAVE"
       - name: Page speed
         continue-on-error: true
+        timeout-minutes: 10
         env:
           TZT_PROFILE: ${{ runner.temp }}\profile
         run: node tests/speed.mjs "${{ steps.app.outputs.exe }}" "$env:CHROME" "$env:BRAVE"
       - name: Use of the computer in everyday situations (1/5/10 tabs, video, second window, download, leak check)
         continue-on-error: true
+        timeout-minutes: 14
         env:
           TZT_PROFILE: ${{ runner.temp }}\profile
         run: node tests/resources.mjs "${{ steps.app.outputs.exe }}"
@@ -282,7 +308,7 @@ jobs:
 
   publish:
     name: Publish the release (once per version in package.json)
-    needs: [build, modules, e2e, update, upgrade, contract, compare]
+    needs: [build, modules, e2e, dark, update, upgrade, contract, compare]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -324,13 +350,7 @@ jobs:
           if [ -z "$UPDATE_SIGNING_KEY" ]; then echo "::warning title=release::$v not published: add the UPDATE_SIGNING_KEY secret first"; exit 0; fi
           node scripts/sign-update.mjs dist/3zT-Browser-Setup.exe "${v#v}"
           node scripts/sign-update.mjs dist/3zT-app.json "${v#v}"
-          # latest.json: what installed copies read to find this release (a plain download, no API rate limit);
-          # the same fields as GitHub's API answer. The files it lists are still checked by their signatures.
-          NOTES="$notes" V="$v" REPO="$GITHUB_REPOSITORY" node -e "
-            const fs=require('fs'),c=require('crypto'),v=process.env.V,base='https://github.com/'+process.env.REPO+'/releases/download/'+v+'/';
-            const names=['3zT-Browser-Setup.exe','3zT-Browser-Setup.exe.sha256','3zT-Browser-Setup.exe.sig','3zT-app.json','3zT-app.json.sig'];
-            const assets=names.map(n=>({name:n,browser_download_url:base+n,digest:'sha256:'+c.createHash('sha256').update(fs.readFileSync('dist/'+n)).digest('hex')}));
-            fs.writeFileSync('dist/latest.json',JSON.stringify({tag_name:v,body:process.env.NOTES,assets}));"
+          NOTES="$notes" node scripts/latest-json.mjs dist "$GITHUB_REPOSITORY" "${v#v}"
           gh release create "$v" dist/3zT-Browser-Setup.exe dist/3zT-Browser-Setup.exe.sha256 dist/3zT-Browser-Setup.exe.sig dist/3zT-app.json dist/3zT-app.json.sig dist/latest.json --target "$GITHUB_SHA" --title "3zT $v" --notes "$notes"
           echo "::notice title=release::published $v"
           echo "version=${v#v}" >> "$GITHUB_OUTPUT"

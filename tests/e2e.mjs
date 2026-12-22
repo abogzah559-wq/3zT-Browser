@@ -17,6 +17,7 @@ import { OUT, sleep, poll, launch, connect, shot, processes, endProcess } from '
 import { makeProfile } from './lib/profiles.mjs';
 import { ok, results, report } from './lib/report.mjs';
 import { TT_PAGE } from './lib/tiktok-page.mjs';
+import { pixels, lum } from './lib/png.mjs';
 
 const argv = process.argv.slice(2);
 const exe = argv.find(a => !a.startsWith('--'));
@@ -745,6 +746,20 @@ async function tint() {
   } finally { srv.close(); }
 }
 
+/* "This site" in the menu: a light website is darkened until you want it the way it was made (tests/dark.mjs has the rest) */
+async function darkSwitch() {
+  const srv = http.createServer((q, r) => { r.setHeader('Content-Type', 'text/html; charset=utf-8'); r.end('<!doctype html><title>light</title><body style="background:#fff;color:#111">text</body>'); }).listen(8802);
+  const url = 'http://light.localhost:8802/';
+  try {
+    await go(url, true); const c = await connect(await find(u => u === url, 30));
+    const light = async () => { const p = pixels(Buffer.from((await c.send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64')); return lum(p.at(p.width / 2, p.height / 2)); };
+    const press = async () => { const tb = await toolbar(); const t = await tb.ev(`openDrop('menu', document.getElementById('menuBtn')), document.querySelector('[data-a=darkSite]').textContent`); await tb.ev(`document.querySelector('[data-a=darkSite]').click()`); await sleep(1500); tb.close(); return t; };
+    await sleep(2000); const was = await light(), auto = await press(), made = await light(), own = await press(), back = await light();
+    ok('menu: "This site" shows a website the way it was made, and darkens it again', was < 0.25 && made > 0.9 && back < 0.25 && auto !== own, `${[was, made, back].map(v => v.toFixed(2))} ${auto} / ${own}`);
+    c.close();
+  } finally { srv.close(); }
+}
+
 /* YouTube's "Video paused. Continue watching?": answered when YouTube paused by itself, never when you did */
 async function ytIdle() {
   const clip = fs.readFileSync(path.join(OUT, 'clip.mp4'));
@@ -1097,6 +1112,13 @@ async function store() {
   await stop(); ok('app restarts', await start()); await sleep(6000);
   const after = await extList();
   for (const ext of STORE_EXTS) ok(`${ext.name} still installed after restart`, after.includes(ext.id));
+  // an extension that uses `browser` instead of `chrome`: its page is filled in by its background worker
+  const ubo = STORE_EXTS.find(e => e.id === 'ddkjiahejlhfcafbddmgiahcphecmpfh');
+  if (ubo) {
+    const url = `chrome-extension://${ubo.id}/dashboard.html`; await go(url, true);
+    const t = await find(u => u === url, 40), c = t && await connect(t), text = c && await poll(async () => { const x = await c.ev('document.body.innerText.trim()'); return x && x.length > 40 ? x : null; }, 20000);
+    ok(`${ubo.name}: its background worker runs`, !!text, String(text || '').slice(0, 60)); if (c) c.close();
+  }
   // remove
   for (const ext of STORE_EXTS) { const tb = await toolbar(); await tb.ev(`ui.invoke('ext:remove', ${JSON.stringify(ext.id)})`); tb.close(); }
   await sleep(1500);
@@ -1113,12 +1135,13 @@ const PARTS = {
   media: async () => { if (WIN) await mediaTest(); },
   // arablocn.com (a real third-party site, reported problem) only when diagnosing: E2E_DIAG=1
   passkeys: async () => { if (WIN && process.env.E2E_DIAG) await arablocn(); if (WIN) await passkeys(); },
-  features: async () => { makeClip(); await clientHints(); await popups(); await adSlots(); await tint(); await song(); await ytIdle(); await privacy(); await features(); },
+  features: async () => { makeClip(); await clientHints(); await popups(); await adSlots(); await tint(); await darkSwitch(); await song(); await ytIdle(); await privacy(); await features(); },
   social: async () => { makeClip(); await socialView(); },
   store: async () => { if (STORE) await store(); }
 };
 
 async function main() {
+  if (ONLY.some(p => !PARTS[p])) { console.error(`E2E_ONLY: ${Object.keys(PARTS).join(', ')}`); process.exit(2); }
   if (!exe) { console.error('usage: node tests/e2e.mjs <exe> [app-dir] [--store]'); process.exit(2); }
   ok('app starts', await start());
   await sleep(4000);

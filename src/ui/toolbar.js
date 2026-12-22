@@ -481,6 +481,7 @@ async function renderMenu(kind) {
       <button class="mi" data-a="downloads">${ICO.down}<span class="t">${L('التنزيلات', 'Downloads')}</span></button>
       <button class="mi" data-a="passwords">${ICO.key}<span class="t">${L('كلمات السر', 'Passwords')}</span></button>
       <button class="mi" data-a="shield">${ICO.shield}<span class="t">${L('مانع الإعلانات', 'Ad blocker')}</span><span class="sub">${S.adblock && !S.adSiteOff ? Number(S.blocked || 0).toLocaleString('en') : L('طافي', 'Off')}</span></button>
+      ${typeof S.asMade === 'boolean' ? `<div class="row"><span class="lbl">${L('شكل هذا الموقع', 'This site')}</span><button class="chip${S.asMade ? '' : ' on'}" data-a="darkSite" title="${L('لو موقع طلعت ألوانه غلط، خلّه كما صمّمه أصحابه', 'If a site has wrong colors, show it as it was made')}">${S.asMade ? L('كما صمّمه الموقع', 'As it was made') : L('داكن تلقائي', 'Automatic dark')}</button></div>` : ''}
       ${S.closedCount ? `<button class="mi" data-a="reopen">${ICO.clock}<span class="t">${L('إرجاع آخر تبويب مغلق', 'Reopen closed tab')}</span><span class="sub">Ctrl+Shift+T</span></button>` : ''}
       <div class="sep"></div>
       <button class="mi" data-a="find">${ICO.find}<span class="t">${L('بحث في الصفحة', 'Find in page')}</span><span class="sub">Ctrl+F</span></button>
@@ -521,6 +522,7 @@ $('drop').addEventListener('click', async e => {
     case 'zoomReset': ui.send('tab', 'zoomReset'); break;
     case 'relnotes': closeDrop(); go('https://github.com/abogzah559-wq/3zT-Browser/releases/tag/v' + (updateInfo ? updateInfo.to : '')); break;
     case 'adSite': ui.send('tab', 'adSite'); break;
+    case 'darkSite': ui.send('tab', 'darkSite'); break;
     case 'shield': closeDrop(); setTimeout(() => openDrop('shield', $('menuBtn')), 30); break;
     case 'songCopy': {
       const r = songRes; if (!r || r.status !== 'found') break;

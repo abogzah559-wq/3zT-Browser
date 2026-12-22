@@ -14,10 +14,7 @@ const SUB = typeof process !== 'undefined' && process.isMainFrame === false;
 // they check the page for any change, and a changed one fails its check after showing the green tick
 const CAPTCHA_FRAME = /^(challenges\.cloudflare\.com|([a-z0-9-]+\.)?hcaptcha\.com|www\.recaptcha\.net)$/i.test(location.hostname) ||
   (/^www\.google\.com$/i.test(location.hostname) && /^\/recaptcha\//.test(location.pathname));
-const inMainWorld = code => {
-  try { if (contextBridge.executeInMainWorld) contextBridge.executeInMainWorld({ func: new Function(code) }); else webFrame.executeJavaScript(code); }
-  catch (e) { try { webFrame.executeJavaScript(code); } catch (x) {} }
-};
+const inMainWorld = code => { try { contextBridge.executeInMainWorld({ func: new Function(code) }); } catch (e) { try { webFrame.executeJavaScript(code); } catch (x) {} } };
 // a separate world of its own for YouTube rules that must run beside the page (main.js, YTR, can send them as
 // 'isolated'; AdGuard's rules do not use it): it sees the page's DOM but not its scripts, and has none of this
 // preload's powers (ipcRenderer...)
@@ -26,6 +23,88 @@ const SOCIAL_WORLD = 1202;   // the TikTok / Instagram layout (see cfg.view belo
 const inUboWorld = code => { try { webFrame.executeJavaScriptInIsolatedWorld(UBO_WORLD, [{ code }]); } catch (e) {} };
 // AdGuard's YouTube rules (main.js, YTR): any isolated ones first, then the ones that run in the page itself
 const runYtRules = r => { if (!r || !r.main) return false; if (r.isolated) inUboWorld(r.isolated); inMainWorld(r.main); return true; };
+/* ================= dark websites =================
+   Chromium darkens light pages. One that is dark by itself but does not say so (YouTube's dark theme, for example)
+   would get its white parts (volume bar, icons) turned black, so it is told "this page is dark". `state` is what the
+   site was last time (darkmode.js) and counts before the first picture. Then the page is looked at when something
+   happened that can have changed it - never on a clock - until two looks agree, and `tell` gets the answer.
+   'off': nothing is darkened, only tells when the page is on screen. */
+function darkMode(state, tell) {
+  // ("only dark" and not "dark": Dark Reader takes a page of plain "dark" for one that needs nothing, and leaves)
+  const DARK = ':root{color-scheme:only dark!important}', RULE = { native: DARK, reader: DARK, light: ':root{color-scheme:only light!important}' };
+  const POINTS = [[0.5, 0.5], [0.5, 0.12], [0.2, 0.7], [0.8, 0.7], [0.5, 0.9]];
+  let rule = '', key = null;   // in use now (a style sheet of the browser's: the page does not see it)
+  const use = r => {
+    if (r === rule) return;
+    if (key !== null) webFrame.removeInsertedCSS(key);
+    key = RULE[r] ? webFrame.insertCSS(RULE[r], { cssOrigin: 'user' }) : null; rule = r;
+  };
+  use(RULE[state] ? state : '');
+  /* how light a CSS colour is, 0 to 1; null: see-through */
+  const light = css => {
+    const m = /^(\w+)\((?:[a-z][\w-]* )?(.*)\)$/.exec(css), n = m && (m[2].match(/-?[\d.]+(?:e-?\d+)?/g) || []).map(Number);
+    if (!n || n.length < 3 || n[3] < 0.5) return null;
+    if (/^ok/.test(m[1])) return n[0];
+    if (/^l/.test(m[1])) return n[0] / 100;
+    return (0.299 * n[0] + 0.587 * n[1] + 0.114 * n[2]) / (m[1] === 'color' ? 1 : 255);
+  };
+  const back = el => {
+    const s = getComputedStyle(el), own = light(s.backgroundColor); if (own !== null) return own;
+    const mix = (/gradient\(/.test(s.backgroundImage) && s.backgroundImage.match(/\w+\([^()]*\)/g) || []).map(light).filter(v => v !== null);
+    return mix.length ? mix.reduce((x, y) => x + y) / mix.length : null;
+  };
+  // the colour seen at a point: the first element, going outwards, that has one
+  const behind = el => { for (; el && el.nodeType === 1; el = el.parentElement) { const v = back(el); if (v !== null) return v; } return null; };
+  // Dark Reader is at work. Not remembered: it starts late now and then, and Chromium's own dark covers the wait
+  const reader = () => { const h = document.documentElement; return !!h && h.hasAttribute('data-darkreader-scheme'); };
+  // the page says it is dark
+  const says = () => {
+    const meta = document.querySelector('meta[name="color-scheme"]'), was = rule; use('');
+    const s = (meta ? meta.content : '') + ' ' + getComputedStyle(document.documentElement).colorScheme; use(was);
+    return /dark/i.test(s);
+  };
+  const look = () => {
+    if (reader()) return 'reader';
+    const body = document.body; if (!body || !innerWidth || !innerHeight || (SUB && (innerWidth < 300 || innerHeight < 150))) return '';
+    if (rule !== 'native' && says()) return 'native';
+    let dark = 0, lit = 0;
+    for (const v of [...POINTS.map(([x, y]) => behind(document.elementFromPoint(innerWidth * x, innerHeight * y))), back(body) ?? back(document.documentElement)]) if (v !== null) { if (v < 0.35) dark++; else lit++; }
+    if (dark > lit) return 'native';
+    // no colour anywhere: dark text is made for the white of an empty page
+    if (!lit && rule === 'native' && light(getComputedStyle(body).color) > 0.5) return '';
+    return rule === 'native' && says() ? 'native' : 'forced';
+  };
+  const painted = () => document.visibilityState === 'visible' && performance.getEntriesByType('paint').length > 0;
+  let seen = '', times = 0, at = 0, timer = 0, told = '';
+  const answer = s => { state = s; if (told !== s) tell(told = s); };
+  const check = () => {
+    timer = 0;
+    if (state === 'off') { if (painted()) answer('off'); return; }
+    if (state === 'light') { if (document.body) use(says() || reader() ? '' : 'light'); if (painted()) answer('light'); return; }
+    const v = look(); if (!v) return;
+    if (v !== 'forced') use(v);   // at once; taken back below if the next looks do not agree
+    // a site known to be dark is not light because it is still loading
+    if (!painted() || (v === 'forced' && state === 'native' && document.readyState !== 'complete')) return;
+    const now = performance.now();
+    if (v !== seen) { seen = v; times = 1; at = now; } else if (now - at > 280) { times++; at = now; }
+    if (times < (v === state ? 1 : state === 'native' ? 3 : 2)) { timer = setTimeout(check, 300); return; }
+    use(v === 'forced' ? '' : v); answer(v);
+  };
+  const soon = ms => { if (!timer) timer = setTimeout(check, ms); };
+  ipcRenderer.on('dark:set', (e, s) => { state = s; seen = told = ''; use(RULE[s] ? s : ''); soon(0); });
+  // the site may switch its theme later, and Dark Reader comes when it likes: that changes attributes of <html> or <body>
+  const changed = new MutationObserver(() => (reader() && rule !== 'reader' ? check() : soon(250)));
+  const watch = el => { if (el) changed.observe(el, { attributes: true, attributeFilter: ['class', 'style', 'dark', 'theme', 'data-theme', 'data-mode', 'data-color-mode', 'data-color-scheme', 'data-bs-theme', 'data-darkreader-scheme'] }); };
+  changed.observe(document, { childList: true }); watch(document.documentElement);   // (<html> itself may still have to come)
+  document.addEventListener('DOMContentLoaded', () => { check(); watch(document.documentElement); watch(document.body); }, { once: true });
+  addEventListener('load', () => { soon(0); setTimeout(soon, 1000, 0); }, { once: true });
+  document.addEventListener('visibilitychange', () => soon(0));
+  addEventListener('pageshow', e => { if (e.persisted) told = ''; soon(0); });   // (back from the memory: tell again)
+  let calm = 0; addEventListener('resize', () => { clearTimeout(calm); calm = setTimeout(soon, 250, 0); }, { passive: true });
+  if (window.navigation) navigation.addEventListener('navigatesuccess', () => soon(300));
+  // its first and its largest pictures: a page built by scripts is empty until then
+  const po = new PerformanceObserver(() => soon(0)); for (const type of ['paint', 'largest-contentful-paint']) po.observe({ type, buffered: true });
+}
 /* sign-in pages and the "Windows Security" window: see where it is used below.
    mode: 'off'   = passkeys are off (the default): passkey requests are answered "no passkey" at once, so the site
                    carries on with the password. The one exception is a security key used as a second step for an
@@ -147,11 +226,11 @@ const fpCode = seed => `(() => {
   // a few pixels' lowest bit, chosen by the site's number (a change no eye can see)
   const touch = (data, w, h) => {
     const px = (data.length / 4) | 0; if (!px) return;
-    const n = Math.min(12, Math.max(1, px >> 6));
+    const n = Math.min(12, Math.max(1, px >> 6)), used = new Set();   // (twice on one pixel would undo it)
     for (let k = 0; k < n; k++) {
       const r = mix(k + w * 7 + h * 13); let i = r % px, left = px;
-      while (data[i * 4 + 3] !== 255) { if (!--left) return; i = (i + 1) % px; }   // the next solid one: a see-through pixel keeps no colour
-      data[i * 4 + (r >>> 24) % 3] ^= 1;
+      while (data[i * 4 + 3] !== 255 || used.has(i)) { if (!--left) return; i = (i + 1) % px; }   // the next solid one: a see-through pixel keeps no colour
+      used.add(i); data[i * 4 + (r >>> 24) % 3] ^= 1;
     }
   };
   const offPage = c => !!c && (typeof OffscreenCanvas !== 'undefined' && c instanceof OffscreenCanvas || !c.isConnected);
@@ -431,6 +510,7 @@ if (SUB) {
       let st = null; try { st = ipcRenderer.sendSync('yt:adblock'); } catch (e) {}
       if (st && st.on && st.rules) { let r = null; try { r = ipcRenderer.sendSync('yt:rules'); } catch (e) {} runYtRules(r); }
     }
+    if (process.argv.includes('--3zt-dark')) darkMode('new', () => {});
   }
 } else if (readerPage) {
   contextBridge.exposeInMainWorld('tzt', { readerGet: k => ipcRenderer.invoke('reader:get', String(k || '').slice(0, 64)) });
@@ -496,14 +576,13 @@ if (SUB) {
     addEventListener('click', e => { const a = e.target && e.target.closest && e.target.closest('a[download]'); if (a) tell(a.href, a.getAttribute('download')); }, true);
     // anchors made in script and clicked without being added to the page
     document.addEventListener('__3zt_dl', e => { try { const d = JSON.parse(e.detail); tell(d.href, d.name); } catch (x) {} });
-    const code = `(() => {
+    inMainWorld(`(() => {
       const orig = HTMLAnchorElement.prototype.click;
       Object.defineProperty(HTMLAnchorElement.prototype, 'click', { configurable: true, writable: true, value: function click() {
         try { if (this.hasAttribute('download')) document.dispatchEvent(new CustomEvent('__3zt_dl', { detail: JSON.stringify({ href: this.href, name: this.getAttribute('download') }) })); } catch (e) {}
         return orig.apply(this, arguments);
       } });
-    })();`;
-    try { if (contextBridge.executeInMainWorld) contextBridge.executeInMainWorld({ func: new Function(code) }); else webFrame.executeJavaScript(code); } catch (e) { try { webFrame.executeJavaScript(code); } catch (x) {} }
+    })();`);
   })();
 
   /* ================= a real video on this page? (shows the download button in the address bar) ================= */
@@ -517,53 +596,6 @@ if (SUB) {
     // media events don't bubble, but a capturing listener on the window sees them
     for (const ev of ['loadedmetadata', 'play', 'durationchange']) addEventListener(ev, e => look(e.target), { capture: true, passive: true });
     addEventListener('load', () => setTimeout(() => { for (const v of document.querySelectorAll('video')) look(v); }, 1500), { once: true });
-  })();
-
-  /* ================= sites that are already dark keep their own colours =================
-     3zT darkens light websites. A site that is dark by itself (YouTube's dark theme, for example) but does not say
-     so would get its white bits (volume bar, sliders, icons) turned black. When the page is dark already,
-     tell Chromium "this page is dark" so it leaves it exactly as the site made it. */
-  (() => {
-    const ID = '__3zt_cs';
-    const rgb = el => {
-      const m = String(getComputedStyle(el).backgroundColor).match(/[\d.]+/g);
-      if (!m) return null;
-      const [r, g, b, a = 1] = m.map(Number);
-      return a < 0.5 ? null : (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-    };
-    // the colour you actually see at a point: the first element (going outwards) that has a background
-    const seen = el => { for (; el && el.nodeType === 1; el = el.parentElement) { const l = rgb(el); if (l != null) return l; } return null; };
-    const isDark = () => {
-      const de = document.documentElement; if (!de) return false;
-      const pts = [[0.5, 0.5], [0.5, 0.12], [0.2, 0.7], [0.8, 0.7], [0.5, 0.9]];
-      let dark = 0, light = 0;
-      for (const [x, y] of pts) {
-        const l = seen(document.elementFromPoint(innerWidth * x, innerHeight * y));
-        if (l == null) continue; if (l < 0.35) dark++; else light++;
-      }
-      if (dark + light === 0) { const l = (document.body && rgb(document.body)) ?? rgb(de); return l != null && l < 0.35; }
-      return dark > light;
-    };
-    let t = 0;
-    const check = () => {
-      t = 0;
-      const de = document.documentElement; if (!de || !document.body) return;
-      const st = document.getElementById(ID);
-      const dark = isDark();
-      if (dark && !st) { const s = document.createElement('style'); s.id = ID; s.textContent = ':root{color-scheme:dark !important}'; (document.head || de).appendChild(s); }
-      else if (!dark && st) st.remove();
-    };
-    const soon = ms => { if (!t) t = setTimeout(check, ms); };
-    document.addEventListener('DOMContentLoaded', () => {
-      check();
-      // the site may switch its theme later (YouTube's dark/light switch changes attributes on <html>/<body>)
-      try {
-        const mo = new MutationObserver(() => soon(250));
-        mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style', 'dark', 'theme', 'data-theme', 'data-color-mode'] });
-        if (document.body) mo.observe(document.body, { attributes: true, attributeFilter: ['class', 'style', 'dark', 'theme', 'data-theme'] });
-      } catch (e) {}
-    }, { once: true });
-    addEventListener('load', () => { check(); setTimeout(check, 1200); setTimeout(check, 4000); }, { once: true });
   })();
 
   /* ================= faster clicks: while the mouse is on a link, connect to its site
@@ -642,10 +674,7 @@ if (SUB) {
           } else if (muted !== null && v) { v.muted = muted; muted = null; if (v.playbackRate === 16) v.playbackRate = 1; }
         }, 250);
       })();`;
-      try {
-        if (contextBridge.executeInMainWorld) contextBridge.executeInMainWorld({ func: new Function(code) });
-        else webFrame.executeJavaScript(code);
-      } catch (e) { try { webFrame.executeJavaScript(code); } catch (x) {} }
+      inMainWorld(code);
       const css = `ytd-ad-slot-renderer, ytd-in-feed-ad-layout-renderer, ytd-banner-promo-renderer, ytd-promoted-sparkles-web-renderer,
         ytd-promoted-video-renderer, ytd-display-ad-renderer, ytd-compact-promoted-video-renderer, ytd-action-companion-ad-renderer,
         ytd-player-legacy-desktop-watch-ads-renderer, ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-ads"],
@@ -668,21 +697,18 @@ if (SUB) {
   /* ================= built-in site features ================= */
   let cfg = {};
   try { cfg = ipcRenderer.sendSync('site:cfg') || {}; } catch (e) {}
-  const mainWorld = code => {
-    try { if (contextBridge.executeInMainWorld) contextBridge.executeInMainWorld({ func: new Function(code) }); else webFrame.executeJavaScript(code); }
-    catch (e) { try { webFrame.executeJavaScript(code); } catch (x) {} }
-  };
 
+  darkMode(cfg.dark || 'off', s => ipcRenderer.send('dark:is', s));
   /* --- fingerprinting protection (fpCode above) --- */
-  if (cfg.fp) mainWorld(fpCode(cfg.fp));
+  if (cfg.fp) inMainWorld(fpCode(cfg.fp));
   /* --- what the page reads about the browser, as in Chrome (chromeCode above) --- */
-  { let k = null; try { k = ipcRenderer.sendSync('site:look'); } catch (e) {} mainWorld(chromeCode(k)); }
+  { let k = null; try { k = ipcRenderer.sendSync('site:look'); } catch (e) {} inMainWorld(chromeCode(k)); }
 
   /* --- YouTube keeps playing: after a while without mouse or keyboard it pauses ("Video paused. Continue
      watching?"), often right as the next video of a playlist or autoplay starts. Its idle clock (_lact) is kept
      fresh, and if the question still comes up while a video was playing, it is answered and the video goes on.
      A question that comes after you paused or clicked yourself (e.g. "Remove from playlist?") is left alone. --- */
-  if (/(^|\.)youtube\.com$/i.test(location.hostname) || cfg.ytTest) mainWorld(`(() => {
+  if (/(^|\.)youtube\.com$/i.test(location.hostname) || cfg.ytTest) inMainWorld(`(() => {
     const fresh = () => { try { window._lact = Date.now(); } catch (e) {} };
     fresh(); setInterval(fresh, 30000);
     // who paused last: you (a click or key just before) or the page by itself
@@ -718,7 +744,7 @@ if (SUB) {
 
   /* --- Twitch ads (TwitchAdSolutions "vaft", runs before Twitch's own player) --- */
   if (cfg.twitch) {
-    let c = ''; try { c = ipcRenderer.sendSync('site:code', 'twitch'); } catch (e) {} if (c) mainWorld(c);
+    let c = ''; try { c = ipcRenderer.sendSync('site:code', 'twitch'); } catch (e) {} if (c) inMainWorld(c);
     // the video ad tile Twitch puts among the live channels of its browse pages
     try { webFrame.insertCSS('#directory-rectangle{display:none!important}'); } catch (e) {}
   }
@@ -731,7 +757,7 @@ if (SUB) {
      sites mix into their feeds are taken out of the same data (TikTok: isAd; Instagram: ad_id, injected, ad), so
      they never show and nothing is left blank. Nothing else is touched, and only on these two sites.
      JSON.parse and Response.json are wrapped with a Proxy: to the page they are still the built-in functions. */
-  if (cfg.social && (cfg.social.site === 'tiktok' || cfg.social.site === 'instagram')) mainWorld(`(() => {
+  if (cfg.social && (cfg.social.site === 'tiktok' || cfg.social.site === 'instagram')) inMainWorld(`(() => {
     const SITE = ${JSON.stringify(cfg.social.site)}, HQ = ${!!cfg.social.hq}, ADS = ${!!cfg.social.ads};
     const can = (mime, codecs) => { try { return window.MediaSource ? MediaSource.isTypeSupported(mime + '; codecs="' + codecs + '"') : true; } catch (e) { return true; } };
     let hevc = null;
@@ -933,7 +959,7 @@ if (SUB) {
         sent = location.href;
         try { ipcRenderer.send('yt:restricted', location.href); } catch (e) {}
       });
-      mainWorld(`(() => {
+      inMainWorld(`(() => {
         let last = '';
         setInterval(() => {
           if (document.visibilityState !== 'visible' || location.pathname !== '/watch') return;

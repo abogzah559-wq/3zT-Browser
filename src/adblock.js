@@ -137,13 +137,14 @@ class AdBlocker {
       out[k] = out[k].slice(0, at);
     }
     Object.assign(this, out, { full: true }); this.count();
-    await this.save(); return true;
+    await this.save().catch(() => {}); return true;   // (not saved: read from the text again at the next start)
   }
 
-  /* lists.bin: the tables as they are, after a short description { stamp, sizes, typed, allowTyped } */
+  /* lists.bin: the tables as they are, after a short description { stamp, sizes, typed, allowTyped }
+     (the first part of its stamp: raised when the lists are read in another way) */
   async stamp() {
     const st = await Promise.all(LISTS.map(l => exists(this.file(l.name + '.txt'))));
-    return [keyOf(SEED.join(' ')), ...st.map(x => (x ? `${x.size}:${Math.round(x.mtimeMs)}` : '-'))].join('|');
+    return ['5', keyOf(SEED.join(' ')), ...st.map(x => (x ? `${x.size}:${Math.round(x.mtimeMs)}` : '-'))].join('|');
   }
   async save() {
     const head = Buffer.from(JSON.stringify({ stamp: await this.stamp(), sizes: TABLES.map(k => this[k].length),

@@ -12,7 +12,8 @@ const DIR = path.join(__dirname, 'vendor', 'autoconsent');
 let code = '', rules = null, own = [], lib = null;
 const cache = new Map();   // page (without its query) -> its rules
 
-/* once, before the first website opens */
+/* once, for the first page that shows signs of a popup */
+let loading = null;
 async function load() {
   const read = f => fs.promises.readFile(f, 'utf8');
   const [c, r, o] = await Promise.all([read(path.join(DIR, 'autoconsent.cjs.js')), read(path.join(DIR, 'compact-rules.json')),
@@ -25,7 +26,8 @@ async function load() {
   rules = JSON.parse(r); own = JSON.parse(o); code = c; lib = m.exports;
 }
 
-function forPage(url) {
+async function forPage(url) {
+  await (loading ||= load().catch(e => console.warn('[3zT] autoconsent', e.message)));
   if (!lib) return null;
   let key; try { const x = new URL(url); key = x.hostname + x.pathname; } catch (e) { return null; }   // rules can depend on the path
   let of = cache.get(key);
@@ -36,4 +38,4 @@ function forPage(url) {
   return { code, rules: of, own: own.filter(r => { try { return new RegExp(r.runContext.urlPattern).test(url); } catch (e) { return false; } }) };
 }
 
-module.exports = { load, ready: () => !!lib, forPage };
+module.exports = { forPage };
