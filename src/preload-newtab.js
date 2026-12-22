@@ -77,7 +77,9 @@ function darkMode(state, tell) {
   const painted = () => document.visibilityState === 'visible' && performance.getEntriesByType('paint').length > 0;
   let seen = '', times = 0, at = 0, timer = 0, told = '';
   const answer = s => { state = s; if (told !== s) tell(told = s); };
-  const check = () => {
+  const note = w => { try { document.documentElement.dataset.trace = (document.documentElement.dataset.trace || '') + `\n${Math.round(performance.now())} ${w} vis=${document.visibilityState} paints=${performance.getEntriesByType('paint').length} state=${state} rule=${rule} size=${innerWidth}x${innerHeight}`; } catch (e) {} };
+  const check = () => { note('before ' + (() => { try { return look() + ' ' + POINTS.map(([x, y]) => behind(document.elementsFromPoint(innerWidth * x, innerHeight * y))); } catch (e) { return e.message; } })()); check1(); note('after'); };
+  const check1 = () => {
     timer = 0;
     if (state === 'off') { if (painted()) answer('off'); return; }
     if (state === 'light') { if (document.body) use(says() || reader() ? '' : 'light'); if (painted()) answer('light'); return; }
@@ -102,7 +104,7 @@ function darkMode(state, tell) {
   changed.observe(document, { childList: true }); watch(document.documentElement);   // (<html> itself may still have to come)
   document.addEventListener('DOMContentLoaded', () => { check(); watch(document.documentElement); watch(document.body); }, { once: true });
   addEventListener('load', () => { soon(0); setTimeout(soon, 1000, 0); }, { once: true });
-  document.addEventListener('visibilitychange', () => soon(0));
+  document.addEventListener('visibilitychange', () => { note('visibilitychange'); soon(0); });
   addEventListener('pageshow', e => { if (e.persisted) told = ''; soon(0); });   // (back from the memory: tell again)
   let calm = 0; addEventListener('resize', () => { clearTimeout(calm); calm = setTimeout(soon, 250, 0); }, { passive: true });
   if (window.navigation) navigation.addEventListener('navigatesuccess', () => { soon(300); setTimeout(soon, 2000, 0); });
