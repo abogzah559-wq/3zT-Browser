@@ -48,7 +48,8 @@ export function freshProfile(files = {}, dir) {
 }
 
 /* ---------- processes ---------- */
-const powershell = cmd => execFileSync('powershell', ['-NoProfile', '-Command', cmd], { maxBuffer: 1 << 26 }).toString();
+// (a question Windows never answers is asked again, once: it must not stop a whole test)
+const powershell = (cmd, tries = 2) => { try { return execFileSync('powershell', ['-NoProfile', '-Command', cmd], { maxBuffer: 1 << 26, timeout: 60000 }).toString(); } catch (e) { if (tries > 1 && e.code === 'ETIMEDOUT') return powershell(cmd, 1); throw e; } };
 /* every process: { pid, ppid, name, path, cmd, born } (born: when it started, in ms; only on Windows, where the number of an ended process is soon used again) */
 export function processes() {
   if (WIN) {
@@ -92,7 +93,7 @@ export function usage(pids) {
 /* CPU time used between two usage() readings, by processes alive at both */
 export const cpuBetween = (a, b) => [...b.cpuMs].reduce((sum, [pid, ms]) => sum + (a.cpuMs.has(pid) ? Math.max(0, ms - a.cpuMs.get(pid)) : 0), 0);
 function end(pid) {
-  try { if (WIN) execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' }); else process.kill(pid, 'SIGKILL'); } catch (e) {}
+  try { if (WIN) execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', timeout: 30000 }); else process.kill(pid, 'SIGKILL'); } catch (e) {}
 }
 export { end as endProcess };
 
@@ -153,7 +154,7 @@ class Browser {
   usage() { return usage(this.tree().map(p => p.pid)); }
   // the way a person closes it: its windows are asked to close, and it ends by itself
   async quit(ms = 15000) {
-    if (WIN) try { execFileSync('taskkill', ['/PID', String(this.pid)], { stdio: 'ignore' }); } catch (e) {} else try { process.kill(this.pid, 'SIGTERM'); } catch (e) {}
+    if (WIN) try { execFileSync('taskkill', ['/PID', String(this.pid)], { stdio: 'ignore', timeout: 30000 }); } catch (e) {} else try { process.kill(this.pid, 'SIGTERM'); } catch (e) {}
     const gone = await poll(() => { try { process.kill(this.pid, 0); return false; } catch (e) { return true; } }, ms, 100);
     if (!gone) return this.stop();
     this.stopped = true;

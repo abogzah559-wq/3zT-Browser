@@ -43,7 +43,7 @@ export async function ev(port, match, expr) {
 export const opened = (port, ms = 60000) => poll(() => ev(port, 'ui/toolbar.html', '!!document.getElementById("addr")'), ms, 300);
 /* the way a person closes it: the windows are asked to close */
 export async function close(ms = 40000) {
-  for (let i = 0; i < 6 && main(); i++) { try { execFileSync('taskkill', ['/PID', String(main().pid)], { stdio: 'ignore' }); } catch (e) {} await poll(() => !main(), 5000, 200); }
+  for (let i = 0; i < 6 && main(); i++) { try { execFileSync('taskkill', ['/PID', String(main().pid)], { stdio: 'ignore', timeout: 30000 }); } catch (e) {} await poll(() => !main(), 5000, 200); }
   return poll(() => !running().length, ms, 300);
 }
 export async function stopAll() { for (const p of running()) endProcess(p.pid); await sleep(1500); }
