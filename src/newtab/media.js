@@ -33,6 +33,7 @@ function explain(e) {
   if (e === 'no-photos') return L('ما لقيت صور في هذا الرابط.', 'No photos found at this link.');
   if (/^tools:/.test(e)) return L('أدوات التحميل ما اشتغلت. جرّب «تحديث أدوات التحميل».', 'The download tools did not start. Try "Update download tools".');
   if (/unsupported url/i.test(e)) return L('هذا الرابط مو رابط مقطع. افتح المقطع نفسه (مو الصفحة الرئيسية) وجرب.', 'This is not a link to a video. Open the video itself (not the home page) and try again.');
+  if (/not a bot/i.test(e)) return L('يوتيوب شاكّ إنك روبوت، وهذا يصير من شبكتك مو من المقطع. افتح المقطع وشغّله هنا وأنت مسجّل دخولك، وبعد دقايق جرّب مرة ثانية.', 'YouTube suspects a robot: that is about your connection, not this video. Play the video here while signed in, and try again in a few minutes.');
   if (/sign in|log ?in|private (video|account|post)|this (video|post|account) is private|--cookies|\bage[- ]?(restricted|gate|limit|verif)|confirm your age|inappropriate for some users/i.test(e)) return L('هذا المحتوى يحتاج تسجيل دخول أو هو خاص. سجّل دخولك في الموقع من المتصفح وجرب مرة ثانية.', 'This needs you to be signed in, or it is private. Sign in to the site in the browser and try again.');
   if (/unavailable|removed|not available|404/i.test(e)) return L('المقطع محذوف أو غير متاح في منطقتك.', 'The video was removed or is not available in your region.');
   if (/HTTP Error (403|429)\b|\brate[- ]?limit|too many requests/i.test(e)) return L('الموقع رفض الطلب مؤقتاً. جرب بعد شوي، أو حدّث أدوات التحميل.', 'The site refused for now. Try again shortly, or update the download tools.');
@@ -293,7 +294,10 @@ $('mopen').onclick = () => tzt.mediaFolder(false);
 $('mupd').onclick = async () => {
   $('mupd').disabled = true; note = L('أحدّث أدوات التحميل…', 'Updating the download tools…'); noteBad = false; draw();
   const r = await tzt.mediaUpdate(); $('mupd').disabled = false;
-  if (r && r.error) { note = explain(r.error); noteBad = true; } else note = r ? `yt-dlp: ${r.ytdlp}\ngallery-dl: ${r.gallerydl}` : '';
+  if (r && r.error) { note = explain(r.error); noteBad = true; } else {
+    const say = x => x === 'new' ? L('وصلت النسخة الأحدث ✓', 'the newest version is here now ✓') : x === 'same' ? L('عندك الأحدث ✓', 'you have the newest ✓') : x;
+    note = r ? `yt-dlp: ${say(r.ytdlp)}\ngallery-dl: ${say(r.gallerydl)}` : ''; noteBad = !!r && ![r.ytdlp, r.gallerydl].every(x => x === 'new' || x === 'same');
+  }
   draw();
 };
 $('mjobs').addEventListener('click', async e => {

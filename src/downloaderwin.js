@@ -101,7 +101,7 @@ function mediaEngine() {
       }, job && job.state === 'running' ? 300 : 0);
     }
   });
-  try { media.copied = true; media.copyPacked(); } catch (e) {}   // tools from the setup, ready at once
+  try { media.tools.copied = true; media.tools.copyPacked(); } catch (e) {}   // tools from the setup, ready at once
   return media;
 }
 /* the link of the video you are looking at. TikTok's "For You" feed keeps the address at tiktok.com/ while you
@@ -170,7 +170,7 @@ function setup() {
   });
   // the link from the address-bar button, given once (a reload of the page does not fill it again)
   ipcMain.handle('media:take', e => { if (!okPage(e)) return null; const p = mediaPending.get(e.sender.id); if (!p || p.taken) return null; p.taken = true; return p.url; });
-  ipcMain.handle('media:list', e => (okPage(e) ? { jobs: media ? media.list(mediaWinPart.get(e.sender.id) || null) : [], tools: media ? media.toolsInfo() : { ready: mediaEngine().ready(), setup: null }, folder: settings.data.mediaDir || path.join(app.getPath('downloads'), '3zT') } : null));
+  ipcMain.handle('media:list', e => (okPage(e) ? { jobs: media ? media.list(mediaWinPart.get(e.sender.id) || null) : [], tools: mediaEngine().toolsInfo(), folder: settings.data.mediaDir || path.join(app.getPath('downloads'), '3zT') } : null));
   ipcMain.handle('media:start', async (e, o) => {
     if (!okPage(e) || !o) return { error: 'denied' };
     const url = cleanUrl(o.url); if (!url) return { error: 'bad-url' };

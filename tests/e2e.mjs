@@ -390,6 +390,12 @@ async function mediaTest() {
     const ff = ffmpeg();
     const tools = await mp.ev('tzt.mediaList().then(d => d.tools.ready)');
     ok('download tools come with the setup (ready at once)', tools === true);
+    if (process.platform === 'win32') {   // a yt-dlp that is not the published one: the newest takes its place and does what follows
+      const at = path.join(PROFILE, 'media', 'tools'), newer = () => fs.readdirSync(at).filter(f => /^yt-dlp-[0-9a-f]{8}\.exe$/.test(f));
+      fs.appendFileSync(path.join(at, 'yt-dlp.exe'), 'x');
+      const up = await mp.ev('tzt.mediaUpdate()', true), again = await mp.ev('tzt.mediaUpdate()', true);
+      ok('an old download tool is replaced by the newest one, checked', !!up && up.ytdlp === 'new' && up.gallerydl === 'same' && newer().length === 1 && again.ytdlp === 'same', JSON.stringify([up, again, newer()]));
+    }
     const yt = await job({ url: 'https://www.youtube.com/watch?v=jNQXAC9IVRw', mode: 'video', q: '360' });
     // real sites from a GitHub datacenter machine: YouTube often asks such machines to sign in, so this is reported, not required
     console.log(`::notice title=media youtube::${yt && yt.state} ${yt && (yt.error || yt.file || '')}`.replace(/\n/g, ' '));

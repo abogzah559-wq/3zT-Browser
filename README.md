@@ -259,14 +259,17 @@ video). It opens the downloader window with the link filled in.
 - On TikTok's *For You* feed, where the address does not change while scrolling, the button takes the
   video currently on screen.
 - Content that requires signing in works with the site's own cookies, passed to the tools in a
-  temporary file readable only by the current user and deleted after use.
+  temporary file readable only by the current user and deleted after use. YouTube is asked without them first,
+  so only a private, members-only or age-restricted video is downloaded with your account.
 - The preview volume starts at 25 % and remembers the last level.
 - Closing the window stops every process it started, deletes its temporary files and clears its list.
 
 The tools — [yt-dlp](https://github.com/yt-dlp/yt-dlp), [gallery-dl](https://github.com/mikf/gallery-dl)
 and [FFmpeg](https://ffmpeg.org) — are bundled with the installer, verified against the SHA-256 sums
-their releases publish, and run as separate processes only while a job is active. *Update download
-tools* in the window updates yt-dlp and gallery-dl when a site changes.
+their releases publish, and run as separate processes only while a job is active. Sites change often, YouTube
+most of all, so while the downloader is used the newest yt-dlp and gallery-dl are looked for once a day and when a
+download fails; the failed one is then tried again. *Update download tools* does it at once. A file without the
+published checksum is never used.
 
 ### Passwords, permissions and settings
 
@@ -329,7 +332,9 @@ src/
                        thread that runs it, Shazam's answer (ui/songid.html is the hidden page that hears a tab)
   downloads.js         download manager (hands large files to aria2)
   aria2.js             the aria2 helper process and its JSON-RPC connection
-  media/engine.js      video / audio / photo downloader: yt-dlp, gallery-dl and FFmpeg orchestration
+  downloaderwin.js     the downloader's window and what it asks for
+  media/engine.js      video / audio / photo downloader: how a link is tried, cut and checked
+  media/tools.js       yt-dlp, gallery-dl and FFmpeg: where they come from and how they stay current
   media/detect.js      which pages show the downloader button
   updater.js           signed silent updates
   permissions.js       site permissions
@@ -342,8 +347,8 @@ src/
   inject/              scripts injected into Twitch (third-party) and TikTok / Instagram
   vendor/              Readability, tldts, Chrome Web Store support; Autoconsent (added at build time)
 scripts/               build_win.py, fetch_tools.mjs, fetch_autoconsent.mjs, make_app_bundle.py, sign-update.mjs, latest-json.mjs, check-commits.mjs
-tests/                 e2e.mjs, songid.mjs, social.mjs, update-test.mjs, upgrade.mjs, contract.mjs, startup.mjs, adblock.mjs, crx.mjs, dark.mjs,
-                       media-real.mjs, bench.mjs, speed.mjs, resources.mjs, dark-sites.mjs, site-check.mjs, site-report.mjs, fp-check.mjs; lib/ starts and stops browsers for them
+tests/                 e2e.mjs, songid.mjs, social.mjs, update-test.mjs, upgrade.mjs, contract.mjs, startup.mjs, adblock.mjs, crx.mjs, dark.mjs, looks.mjs,
+                       media-tools.mjs, media-real.mjs, bench.mjs, speed.mjs, resources.mjs, dark-sites.mjs, site-check.mjs, site-report.mjs, fp-check.mjs; lib/ starts and stops browsers for them
 installer/             Inno Setup script, wizard images, in-app release notes (Arabic)
 ```
 

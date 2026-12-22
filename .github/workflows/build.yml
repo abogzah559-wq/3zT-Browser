@@ -113,6 +113,8 @@ jobs:
         run: node tests/adblock.mjs
       - name: Extension packages (opened whole, damaged and hostile ones refused)
         run: node tests/crx.mjs
+      - name: Downloader (the ways to a video, tools that stay current)
+        run: node tests/media-tools.mjs
 
   e2e:
     name: Installed browser (${{ matrix.lang }}, ${{ matrix.profile }} profile${{ matrix.folder && ', Arabic folder name' }}, ${{ matrix.os }})

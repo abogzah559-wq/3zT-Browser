@@ -317,7 +317,7 @@ async function showMedia(kind){
 let userFontLoaded=false;
 async function loadUserFont(){
   if(userFontLoaded) return; const b=await get('font'); if(!b) return;
-  try{ const ff=new FontFace('TztUserFont',await b.arrayBuffer()); await ff.load(); document.fonts.add(ff); userFontLoaded=true; }catch(e){ console.warn('font',e); }
+  try{ const ff=new FontFace('TztUserFont',await b.arrayBuffer()); await ff.load(); document.fonts.add(ff); userFontLoaded=true; place(); }catch(e){ console.warn('font',e); }
 }
 const fontCss=k=>{ if(k==='sys') return S.fontName?`"${S.fontName.replace(/"/g,'')}",system-ui,sans-serif`:FONTS.def.css; return (FONTS[k]||FONTS.def).css; };
 /* Google fonts: one <link> per font, injected only when used (or when a font menu is opened, to preview them), so the

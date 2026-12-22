@@ -26,6 +26,10 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
   no longer has do not stay behind.
 
 ### Fixed
+- The downloader stopped working with YouTube, for signed-in users above all: its yt-dlp was only as new as the setup.
+  yt-dlp and gallery-dl are now looked for while the downloader is used, once a day and when a download fails, checked
+  against the checksum of their release, and a failed download is tried again with the newer one. YouTube is asked
+  without your account first, and with it only for a video that needs it.
 - Fingerprinting protection: on about one site in fifty the changed points of a hidden canvas were all see-through, and
   the site read it unchanged. Solid points are chosen now.
 - Dark websites that do not say they are dark had white parts turned black when they were opened in the background,

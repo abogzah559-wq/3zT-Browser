@@ -2,20 +2,20 @@
 /*
  * Built-in media downloader.
  *  - videos / audio (MP3) with yt-dlp, photo posts (TikTok photos, Instagram, X...) with gallery-dl, ffmpeg for merging and trimming
- *  - nothing runs until it is first used: then the three tools are downloaded from their official releases
- *    and checked against the checksums those releases publish; later they update themselves with one button
+ *  - nothing runs until it is first used. The tools come with the setup and are kept current while they are used (tools.js)
  *  - no local server and no open port: the downloads page talks to this module over the browser's own IPC
  *  - every program it starts is stopped when its job is cancelled or the browser closes
- *  - the user's sign-in on the site is passed along (only that site's cookies, in a temporary file deleted right after)
+ *  - the user's sign-in on the site is passed along (only that site's cookies, in a temporary file deleted right after);
+ *    on YouTube only when a video can't be had without it
  */
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const { spawn, execFile, execFileSync } = require('child_process');
+const { Tools, exe, DAY, HOUR } = require('./tools');
 
 const isWin = process.platform === 'win32';
-const exe = n => n + (isWin ? '.exe' : '');
 const QUALITIES = ['best', '2160', '1440', '1080', '720', '480', '360'];
 const alive = pid => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 const clock = t => { t = Math.round(t); const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = t % 60; return (h ? h + 'h' : '') + (h || m ? m + 'm' : '') + s + 's'; };
@@ -34,151 +34,41 @@ const MAX_JOBS = 3, MAX_IMAGES = 300;
 // UTF-8 everywhere so Arabic titles and file names come through intact
 const ENV = { ...process.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' };
 
-const TOOLS = {
-  ytdlp: { file: exe('yt-dlp'), url: 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe', sums: 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS', name: 'yt-dlp.exe' },
-  ffmpeg: { zip: 'https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl-shared.zip', sums: 'https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/checksums.sha256', name: 'ffmpeg-master-latest-win64-gpl-shared.zip' },
-  gallerydl: { file: exe('gallery-dl'), api: 'https://codeberg.org/api/v1/repos/mikf/gallery-dl/releases/latest', name: 'gallery-dl.exe' }
-};
+/* the cookies to try a link with, one way after the other. YouTube: first without your account, then with it (private,
+   members only, age limit). yt-dlp reads YouTube differently for an account: that way breaks far more often and can miss
+   the better qualities, and nothing you could see anyway is then downloaded in your name */
+const YOUTUBE = /^https?:\/\/(?!music\.)([\w-]+\.)*(youtube\.com|youtube-nocookie\.com|youtu\.be)\//i;
+const ways = (url, cookies) => { const c = cookies && cookies.length ? cookies : null; return !c ? [null] : YOUTUBE.test(url) ? [null, c] : [c]; };
 
 class MediaEngine {
-  /* opts: { dir (userData/media), outDir(), fetch (Electron net.fetch), jsRuntime (this exe), userAgent, log, onChange(job) } */
+  /* opts: { dir (userData/media), packedDir, outDir(), fetch (Electron net.fetch), jsRuntime (this exe), userAgent, log, onChange(job) } */
   constructor(opts) {
     this.o = opts;
-    this.toolsDir = path.join(opts.dir, 'tools');
     this.tmp = path.join(os.tmpdir(), '3zt-media-' + process.pid);
     // left behind by a run that crashed: their programs are gone, so are their temp files
     try { for (const d of fs.readdirSync(os.tmpdir())) { const m = /^3zt-media-(\d+)$/.exec(d); if (m && +m[1] !== process.pid && !alive(+m[1])) fs.rm(path.join(os.tmpdir(), d), { recursive: true, force: true }, () => {}); } } catch (e) {}
     this.jobs = new Map();
     this.infos = new Map();       // preview details kept for the download: id -> { file, dir, url, t, key }
     this.procs = new Set();
-    this.setup = null;            // running first-time setup (a promise)
-    this.setupState = null;       // { stage, pct } while it runs
+    this.asked = new Map();       // window -> its newest question about a link
+    this.tools = new Tools({ dir: path.join(opts.dir, 'tools'), packedDir: opts.packedDir, from: opts.toolsFrom, fetch: opts.fetch, run: (bin, a) => this.run(bin, a),
+      log: (...a) => this.log(...a), changed: () => this.changed(null) });
   }
   log(...a) { try { this.o.log && this.o.log(...a); } catch (e) {} }
   changed(job) { try { this.o.onChange && this.o.onChange(job); } catch (e) {} }
 
   /* ---------- tools ---------- */
-  /* the tools that came with the setup (resources/tools); yt-dlp and gallery-dl are copied next to the
-     profile once per version because they update themselves; FFmpeg is used where it is */
-  packed() { const d = this.o.packedDir; return d && fs.existsSync(path.join(d, TOOLS.ytdlp.file)) ? d : null; }
-  paths() {
-    const pk = this.packed();
-    const ff = pk && fs.existsSync(path.join(pk, 'ffmpeg', exe('ffmpeg'))) ? path.join(pk, 'ffmpeg') : path.join(this.toolsDir, 'ffmpeg');
-    return { ytdlp: path.join(this.toolsDir, TOOLS.ytdlp.file), gallerydl: path.join(this.toolsDir, TOOLS.gallerydl.file), ffmpegDir: ff };
-  }
-  copyPacked() {
-    // copied again only when a setup brought different files (a light update or "Update download tools" does not
-    // bring back an older yt-dlp); the note is written only for files that were really copied
-    const pk = this.packed(); if (!pk) return;
-    fs.mkdirSync(this.toolsDir, { recursive: true });
-    const stampF = path.join(this.toolsDir, 'packed.json');
-    let stamp = {}; try { stamp = JSON.parse(fs.readFileSync(stampF, 'utf8')) || {}; } catch (e) {}
-    for (const f of [TOOLS.ytdlp.file, TOOLS.gallerydl.file]) {
-      const src = path.join(pk, f), dst = path.join(this.toolsDir, f);
-      let id = ''; try { const st = fs.statSync(src); id = st.size + ':' + Math.round(st.mtimeMs); } catch (e) { continue; }
-      if (fs.existsSync(dst) && stamp[f] === id) continue;
-      try { fs.copyFileSync(src, dst); stamp[f] = id; } catch (e) { this.log('tool copy failed', f, e.message); }
-    }
-    try { fs.writeFileSync(stampF, JSON.stringify(stamp)); } catch (e) {}
-  }
-  ready() {
-    const p = this.paths();
-    return fs.existsSync(p.ytdlp) && fs.existsSync(p.gallerydl) && fs.existsSync(path.join(p.ffmpegDir, exe('ffmpeg')));
-  }
-  toolsInfo() { return { ready: this.ready(), setup: this.setupState }; }
-  ensureTools() {
-    if (!this.copied) { this.copied = true; try { this.copyPacked(); } catch (e) {} }   // tools from the setup: instant
-    if (this.ready()) return Promise.resolve(true);
-    if (!isWin) return Promise.reject(new Error('The download tools are only set up automatically on Windows'));
-    if (!this.setup) {
-      this.setup = this.installTools().finally(() => { this.setup = null; this.setupState = null; this.changed(null); });
-    }
-    return this.setup;
-  }
-  async download(url, dest, label, share) {
-    const r = await this.o.fetch(url, { headers: { 'User-Agent': '3zT' } });
-    if (!r.ok || !r.body) throw new Error(`${label}: HTTP ${r.status}`);
-    const total = +r.headers.get('content-length') || 0;
-    const part = dest + '.part';
-    const out = fs.createWriteStream(part);
-    const h = crypto.createHash('sha256');
-    let got = 0, last = 0;
-    const reader = r.body.getReader();
-    for (;;) {
-      const { done, value } = await reader.read(); if (done) break;
-      const b = Buffer.from(value); h.update(b); got += b.length;
-      if (!out.write(b)) await new Promise(res => out.once('drain', res));
-      if (total && Date.now() - last > 300) { last = Date.now(); this.setupState = { stage: label, pct: Math.round(share[0] + (share[1] - share[0]) * got / total) }; this.changed(null); }
-    }
-    await new Promise((res, rej) => out.end(e => (e ? rej(e) : res())));
-    fs.renameSync(part, dest);
-    return h.digest('hex');
-  }
-  async sumsFor(url, name) {
-    const r = await this.o.fetch(url); if (!r.ok) throw new Error('checksums: HTTP ' + r.status);
-    const line = (await r.text()).split(/\r?\n/).find(l => l.trim().endsWith(name) && /^[0-9a-f]{64}\s/i.test(l.trim()));
-    if (!line) throw new Error('no checksum published for ' + name);
-    return line.trim().split(/\s+/)[0].toLowerCase();
-  }
-  async installTools() {
-    fs.mkdirSync(this.toolsDir, { recursive: true });
-    const p = this.paths();
-    const check = (got, want, what) => { if (got !== want) throw new Error(`${what}: checksum mismatch (download damaged or changed)`); };
-    // 1. yt-dlp
-    if (!fs.existsSync(p.ytdlp)) {
-      const want = await this.sumsFor(TOOLS.ytdlp.sums, TOOLS.ytdlp.name);
-      const tmp = p.ytdlp + '.new';
-      check(await this.download(TOOLS.ytdlp.url, tmp, 'yt-dlp', [0, 15]), want, 'yt-dlp');
-      fs.renameSync(tmp, p.ytdlp);
-    }
-    // 2. gallery-dl (Codeberg release, checked against its SHA256SUMS)
-    if (!fs.existsSync(p.gallerydl)) {
-      const r = await this.o.fetch(TOOLS.gallerydl.api, { headers: { 'User-Agent': '3zT' } });
-      if (!r.ok) throw new Error('gallery-dl: HTTP ' + r.status);
-      const rel = await r.json();
-      const a = (rel.assets || []).find(x => x.name === TOOLS.gallerydl.name), s = (rel.assets || []).find(x => x.name === 'SHA256SUMS');
-      if (!a || !s) throw new Error('gallery-dl: release files not found');
-      const want = await this.sumsFor(s.browser_download_url, TOOLS.gallerydl.name);
-      const tmp = p.gallerydl + '.new';
-      check(await this.download(a.browser_download_url, tmp, 'gallery-dl', [15, 30]), want, 'gallery-dl');
-      fs.renameSync(tmp, p.gallerydl);
-    }
-    // 3. ffmpeg (yt-dlp's own Windows builds), unpacked with Windows' tar
-    if (!fs.existsSync(path.join(p.ffmpegDir, exe('ffmpeg')))) {
-      const want = await this.sumsFor(TOOLS.ffmpeg.sums, TOOLS.ffmpeg.name);
-      const zip = path.join(this.toolsDir, 'ffmpeg.zip');
-      check(await this.download(TOOLS.ffmpeg.zip, zip, 'ffmpeg', [30, 95]), want, 'ffmpeg');
-      this.setupState = { stage: 'ffmpeg', pct: 96 }; this.changed(null);
-      const work = path.join(this.toolsDir, 'ffmpeg-unpack');
-      fs.rmSync(work, { recursive: true, force: true }); fs.mkdirSync(work);
-      const tar = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
-      await new Promise((res, rej) => { const pr = this.run(tar, ['-xf', zip, '-C', work]); pr.on('error', e => rej(new Error('ffmpeg unpack: ' + e.message))); pr.on('close', code => (code === 0 ? res() : rej(new Error('ffmpeg unpack failed (' + code + ')')))); });
-      const top = fs.readdirSync(work).find(d => fs.statSync(path.join(work, d)).isDirectory());
-      const bin = top && path.join(work, top, 'bin');
-      if (!bin || !fs.existsSync(path.join(bin, 'ffmpeg.exe'))) throw new Error('ffmpeg: unexpected package');
-      const next = p.ffmpegDir + '.new';
-      fs.rmSync(next, { recursive: true, force: true }); fs.mkdirSync(next);
-      for (const f of fs.readdirSync(bin)) if (/^(ffmpeg|ffprobe)\.exe$|\.dll$/i.test(f)) fs.copyFileSync(path.join(bin, f), path.join(next, f));
-      fs.rmSync(p.ffmpegDir, { recursive: true, force: true });
-      fs.renameSync(next, p.ffmpegDir);
-      fs.rmSync(work, { recursive: true, force: true }); fs.rmSync(zip, { force: true });
-    }
-    this.log('media tools ready');
-    return true;
-  }
-  /* "the site stopped working": yt-dlp and gallery-dl update themselves */
+  paths() { return this.tools.paths(); }
+  async use() { await this.tools.ensure(); this.tools.refresh(DAY); }
+  toolsInfo() { return { ready: this.tools.ready(), setup: this.tools.setupState }; }
+  /* the button: the newest ones, now */
   async updateTools() {
-    await this.ensureTools();
-    // a running download keeps yt-dlp.exe open, so Windows would not let it replace itself
+    await this.tools.ensure();
     if ([...this.jobs.values()].some(j => j.state === 'running')) throw new Error('busy-update');
-    const p = this.paths();
-    const one = (bin, args) => new Promise(res => {
-      let out = ''; const pr = this.run(bin, args);
-      pr.stdout.on('data', d => (out += d)); pr.stderr.on('data', d => (out += d));
-      pr.on('error', e => res(String(e.message))); pr.on('close', () => res(out.trim().split(/\r?\n/).slice(-1).join(' ')));
-    });
-    return { ytdlp: await one(p.ytdlp, ['-U']), gallerydl: await one(p.gallerydl, ['-U']) };
+    return this.tools.refresh(0);
   }
+  /* something failed: is there a newer tool than the one that was used (its count)? */
+  async newer(count) { try { await this.tools.refresh(HOUR); } catch (e) {} return this.tools.count !== count; }
 
   /* ---------- processes ---------- */
   run(bin, args, env) {
@@ -275,12 +165,12 @@ class MediaEngine {
      infoId: the link's details from the preview, so yt-dlp starts downloading at once instead of reading the page again */
   async startVideo({ url, mode, q, trim, cookies, partition, winId, start, end, exact, infoId }) {
     if ([...this.jobs.values()].filter(j => j.kind === 'video' && j.state === 'running').length >= MAX_JOBS) throw new Error('busy');
-    const job = this.newJob('video', url, { mode: mode === 'audio' ? 'audio' : 'video', trim: !!trim && mode !== 'audio', stage: 'tools', partition: partition || null, winId });
+    const job = this.newJob('video', url, { mode: mode === 'audio' ? 'audio' : 'video', trim: !!trim && mode !== 'audio', stage: 'tools', partition: partition || null, winId, cookies });
     const cut = isFinite(+start) && isFinite(+end) && +end - +start > 0.2 ? { s: Math.max(0, +start), e: +end } : null;
     const cached = this.infoFile(infoId, url);
     const known = infoId && this.infos.get(String(infoId));
     this.changed(job);
-    try { await this.ensureTools(); } catch (e) { job.state = 'error'; job.error = 'tools: ' + e.message; this.changed(job); return this.public(job); }
+    try { await this.use(); } catch (e) { job.state = 'error'; job.error = 'tools: ' + e.message; this.changed(job); return this.public(job); }
     if (job.state === 'cancelled') return this.public(job);
     const p = this.paths();
     job.stage = 'preparing';
@@ -288,7 +178,7 @@ class MediaEngine {
       '-P', job.dir, '-o', '%(title).80B [%(id)s].%(ext)s',
       '--progress', '--progress-template', 'download:3ZTP %(progress.downloaded_bytes)s %(progress.total_bytes,progress.total_bytes_estimate)s',
       '--print', 'before_dl:3ZTT %(title)s', '--print', 'after_move:3ZTF %(filepath)s',
-      '--ffmpeg-location', p.ffmpegDir, ...this.commonArgs(job, cookies)];
+      '--ffmpeg-location', p.ffmpegDir];
     // YouTube needs a JavaScript runtime: this program works as Node.js (ELECTRON_RUN_AS_NODE)
     if (this.o.jsRuntime) args.push('--js-runtimes', 'node:' + this.o.jsRuntime);
     if (job.mode === 'audio') args.push('-f', 'ba/b', '-x', '--audio-format', 'mp3', '--audio-quality', '0');
@@ -298,27 +188,36 @@ class MediaEngine {
        to the next one, so a cut is never saved uncut and a video never saved as sound only:
          1. the preview's details (starts at once) + only the part
          2. the page read again (fresh links and cookies) + only the part
-         3. the whole video, cut here afterwards */
-    job.tries = [];
-    if (cut) { if (cached) job.tries.push({ info: cached, part: true }); job.tries.push({ part: true }); job.tries.push({ part: false }); }
-    else { if (cached) job.tries.push({ info: cached }); job.tries.push({}); }
+         3. the whole video, cut here afterwards
+       (2 and 3 once for every way of ways(), the one that worked for the preview first) */
+    const list = ways(url, cookies); if (cached && known.way) list.reverse();
+    job.plan = (cut ? [true, false] : [false]).flatMap(part => list.map(c => ({ part, cookies: c })));
+    job.tries = job.plan.slice(); if (cached) job.tries.unshift({ info: cached, part: !!cut, cookies: list[0] });
     job.base = args;
-    this.nextTry(job, p);
+    await this.nextTry(job, p);   // (only as far as the start of the tool)
     return this.public(job);
   }
-  nextTry(job, p) {
+  async nextTry(job, p) {
+    if (job.lastErr) this.log('failed:', job.lastErr.slice(0, 300));
+    if (!job.tries.length) {   // every way failed: once more, if there is a newer tool than the one that was used
+      job.stage = 'tools'; this.changed(job);
+      if (await this.newer(job.tool)) job.tries = job.plan.slice();
+      if (job.state !== 'running') { fs.rm(job.dir, { recursive: true, force: true }, () => {}); return this.changed(job); }
+    }
+    p = this.paths();
     const t = job.tries.shift();
     if (!t) { job.state = 'error'; job.error = job.lastErr || 'failed'; fs.rm(job.dir, { recursive: true, force: true }, () => {}); return this.changed(job); }
-    // what an earlier try left behind goes (the cookies file stays for the next try)
-    try { for (const f of fs.readdirSync(job.dir)) if (f !== 'cookies.txt') fs.rmSync(path.join(job.dir, f), { recursive: true, force: true }); } catch (e) {}
+    // what an earlier try left behind goes
+    try { for (const f of fs.readdirSync(job.dir)) fs.rmSync(path.join(job.dir, f), { recursive: true, force: true }); } catch (e) {}
     job.pct = 0; job.raw = null; job.stage = 'preparing'; this.changed(job);
-    const args = job.base.slice();
+    const args = [...job.base, ...this.commonArgs(job, t.cookies)];
     if (t.part) {
       args.push('--download-sections', `*${job.cut.s.toFixed(2)}-${job.cut.e.toFixed(2)}`);
       if (job.cut.exact) args.push('--force-keyframes-at-cuts');   // the edges are encoded again so the cut is on the exact frame
     }
     if (t.info && fs.existsSync(t.info)) args.push('--load-info-json', t.info); else args.push('--', job.url);
-    this.log('yt-dlp', job.url, job.mode, t.part ? 'part' : '', t.info ? 'cached' : '');
+    this.log('yt-dlp', job.url, job.mode, t.part ? 'part' : '', t.info ? 'cached' : '', t.cookies ? 'with cookies' : '');
+    job.tool = this.tools.count;
     const pr = job.proc = this.run(p.ytdlp, args, this.o.jsRuntime ? { ...ENV, ELECTRON_RUN_AS_NODE: '1' } : ENV);
     let err = '', final = '', part = 0, last = 0;
     const onLine = l => {
@@ -341,6 +240,11 @@ class MediaEngine {
     this.lines(pr.stdout, onLine);
     this.lines(pr.stderr, l => { onLine(l); if (!l.startsWith('3ZT')) err = (err + '\n' + l).slice(-1500); });
     let ended = false;
+    const fail = e => {
+      fs.rm(job.dir, { recursive: true, force: true }, () => {});
+      if (job.state === 'running') { job.state = 'error'; job.error = String(e.message || e); }
+      this.changed(job);
+    };
     const end = (code, why) => {
       if (ended) return; ended = true;
       if (why) job.lastErr = why;
@@ -352,12 +256,8 @@ class MediaEngine {
         files.sort((a, b) => fs.statSync(path.join(job.dir, b)).size - fs.statSync(path.join(job.dir, a)).size);
         if (files[0]) src = path.join(job.dir, files[0]);
       }
-      if (code !== 0 || !src) { job.lastErr = this.cleanErr(err) || job.lastErr || 'failed'; return this.nextTry(job, p); }
-      this.afterDownload(job, p, src, t).catch(e => {
-        fs.rm(job.dir, { recursive: true, force: true }, () => {});
-        if (job.state === 'running') { job.state = 'error'; job.error = String(e.message || e); }
-        this.changed(job);
-      });
+      if (code !== 0 || !src) { job.lastErr = this.cleanErr(err) || job.lastErr || 'failed'; return this.nextTry(job, p).catch(fail); }
+      this.afterDownload(job, p, src, t).catch(fail);
     };
     pr.on('error', e => end(1, 'yt-dlp: ' + e.message));
     pr.on('close', code => end(code));
@@ -467,6 +367,7 @@ class MediaEngine {
       if (j.proc) this.killTree(j.proc);   // without waiting: closing the window must not freeze the browser
       this.jobs.delete(j.id); fs.rm(j.dir, { recursive: true, force: true }, () => {});
     }
+    this.asked.delete(key);
     if (this.infoProcs && key != null && this.infoProcs.has(key)) { this.killTree(this.infoProcs.get(key)); this.infoProcs.delete(key); }
     for (const [id, x] of this.infos) if (key == null || x.key === key) { this.infos.delete(id); fs.rm(x.dir, { recursive: true, force: true }, () => {}); }
   }
@@ -474,7 +375,21 @@ class MediaEngine {
 
   /* ---------- what is at this link (shown before downloading, to confirm) ---------- */
   async info({ url, cookies, key }) {
-    await this.ensureTools();
+    await this.use();
+    const mine = {}; this.asked.set(key, mine);
+    for (let again = false; ;) {
+      const tool = this.tools.count; let r;
+      for (const c of ways(url, cookies)) {
+        r = await this.read({ url, cookies: c, key, way: !!c && ways(url, cookies).length > 1 });
+        if (!r.error || r.error === 'cancelled') return r;
+        this.log('no details:', r.error.slice(0, 300));
+      }
+      if (again || !(await this.newer(tool))) return r;
+      if (this.asked.get(key) !== mine) return { error: 'cancelled' };
+      again = true;   // once more, with the newer tool
+    }
+  }
+  read({ url, cookies, key, way }) {
     if (!this.infoProcs) this.infoProcs = new Map();
     if (key != null && this.infoProcs.has(key)) this.killTree(this.infoProcs.get(key));   // a newer link replaces the one still loading
     const p = this.paths();
@@ -504,7 +419,7 @@ class MediaEngine {
         // was read. Readable by this user only, deleted after 10 minutes, when the window closes, or at the next start after a crash
         try {
           fs.writeFileSync(path.join(dir, 'info.json'), out, { mode: 0o600 });
-          this.infos.set(infoId, { file: path.join(dir, 'info.json'), dir, url, t: Date.now(), key, dur: +j.duration || 0 });
+          this.infos.set(infoId, { file: path.join(dir, 'info.json'), dir, url, t: Date.now(), key, way, dur: +j.duration || 0 });
           const gone = setTimeout(() => { const x = this.infos.get(infoId); if (x) { this.infos.delete(infoId); fs.rm(x.dir, { recursive: true, force: true }, () => {}); } }, 10 * 60000);
           if (gone.unref) gone.unref();
         } catch (e) {}
@@ -527,11 +442,15 @@ class MediaEngine {
   async startImages({ url, cookies, partition, winId }) {
     const job = this.newJob('images', url, { items: [], stage: 'tools', partition: partition || null, winId });
     this.changed(job);
-    try { await this.ensureTools(); } catch (e) { job.state = 'error'; job.error = 'tools: ' + e.message; this.changed(job); return this.public(job); }
+    try { await this.use(); } catch (e) { job.state = 'error'; job.error = 'tools: ' + e.message; this.changed(job); return this.public(job); }
     if (job.state === 'cancelled') return this.public(job);
+    this.photos(job, cookies);
+    return this.public(job);
+  }
+  photos(job, cookies, again) {
+    const { url } = job, tool = this.tools.count, p = this.paths();
     job.stage = '';
-    const p = this.paths();
-    const files = path.join(job.dir, 'files'); fs.mkdirSync(files);
+    const files = path.join(job.dir, 'files'); fs.mkdirSync(files, { recursive: true });
     const args = ['--no-colors', '-D', files, '--range', '1-' + MAX_IMAGES, ...this.commonArgs(job, cookies), '--', url];
     this.log('gallery-dl', url);
     const pr = job.proc = this.run(p.gallerydl, args);
@@ -547,7 +466,7 @@ class MediaEngine {
     this.lines(pr.stdout, l => { try { add(l); } catch (e) {} });
     this.lines(pr.stderr, l => (err = (err + '\n' + l).slice(-2000)));
     pr.on('error', e => { job.state = 'error'; job.error = 'gallery-dl: ' + e.message; this.changed(job); });
-    pr.on('close', () => {
+    pr.on('close', async () => {
       job.proc = null;
       try { fs.rmSync(path.join(job.dir, 'cookies.txt'), { force: true }); } catch (e) {}
       if (job.state === 'error' || job.state === 'cancelled') return this.changed(job);
@@ -556,10 +475,10 @@ class MediaEngine {
         rest.sort((a, b) => fs.statSync(a).mtimeMs - fs.statSync(b).mtimeMs).forEach(add);
       } catch (e) {}
       if (job.items.length) job.state = 'done';
-      else { job.state = 'error'; job.error = this.cleanErr(err) || 'no-photos'; }
+      else if (!again && await this.newer(tool) && job.state === 'running') return this.photos(job, cookies, true);
+      else if (job.state === 'running') { job.state = 'error'; job.error = this.cleanErr(err) || 'no-photos'; }
       this.changed(job);
     });
-    return this.public(job);
   }
   saveImages(id, idx) {
     const job = this.jobs.get(id);
@@ -637,7 +556,7 @@ class MediaEngine {
   }
   /* trim any video already on disk (from the downloads list): a new file next to it */
   async trimExisting(src, { start, end, exact }, onPct, owner) {
-    await this.ensureTools();
+    await this.tools.ensure();
     const dir = path.dirname(src), name = path.basename(src), ext = exact && !AUD.test(name) ? '.mp4' : path.extname(name) || '.mp4';
     const dest = path.join(dir, this.freeName(dir, name.slice(0, name.length - path.extname(name).length) + ' (clip)' + ext));
     try { return await this.trimFile(src, +start, +end, !!exact, dest, onPct, owner); }
