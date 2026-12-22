@@ -1,5 +1,11 @@
 name: Build, test and release
 
+# build     the app folder and the setup
+# e2e, modules, update, upgrade, contract     tests of that setup, at the same time, on both Windows images
+# compare   3zT next to Chrome and Brave (for the release text; never stops a release)
+# publish   only for a push to main or a version tag, and only when every test passed
+# after     older releases, installed as they were published, update themselves to the new one from GitHub
+
 on:
   push:
     branches: [main]
@@ -13,44 +19,21 @@ on:
         default: true
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  windows:
+  build:
+    name: Build
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-python@v5
         with: { python-version: '3.12' }
-      - uses: actions/setup-node@v4
-        with: { node-version: '22' }
-      # the Electron version is the one in package.json (the weekly security update changes only that file)
-      - name: Electron version
-        shell: bash
-        run: echo "ELECTRON_VERSION=$(node -p "require('./package.json').devDependencies.electron")" >> "$GITHUB_ENV"
       - run: python -m pip install pillow
-
-      - name: Download Electron (checksum verified)
-        shell: bash
-        run: |
-          base=https://github.com/electron/electron/releases/download/v$ELECTRON_VERSION
-          f=electron-v$ELECTRON_VERSION-win32-x64.zip
-          curl -sSfL -o $f $base/$f
-          curl -sSfL -o SHASUMS256.txt $base/SHASUMS256.txt
-          grep " \*$f\$" SHASUMS256.txt | sed 's/ \*/  /' | sha256sum -c -
-
-      - name: Video downloader tools (yt-dlp, gallery-dl, FFmpeg; checksums checked)
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: node scripts/fetch_tools.mjs tools-cache
-
-      - name: Cookie-popup rules (DuckDuckGo Autoconsent, pinned, sha512 checked)
-        run: node scripts/fetch_autoconsent.mjs
-
-      - name: Build the app folder (dist/3zT)
-        run: python scripts/build_win.py electron-v${{ env.ELECTRON_VERSION }}-win32-x64.zip
+      # Electron (the version in package.json), the download tools and the cookie-popup rules; checksums verified
+      - uses: ./.github/actions/electron
+        with: { fresh: 'true' }
 
       - name: Install Inno Setup (6.6+ for the dark wizard)
         shell: pwsh
@@ -69,115 +52,253 @@ jobs:
             catch { echo "::error title=inno::Arabic.isl download failed: $_"; exit 1 }
           }
 
-      - name: Build the installer
+      - name: Build the setup and the light update
         shell: pwsh
         run: |
-          $v = (Get-Content package.json | ConvertFrom-Json).version
-          $log = & $env:ISCC installer\3zT.iss "/DAppVersion=$v" 2>&1
-          if ($LASTEXITCODE) { $t = ($log | Select-Object -Last 15) -join '%0A'; echo "::error title=iscc::$t"; exit $LASTEXITCODE }
-          Get-Item dist\3zT-Browser-Setup.exe | Format-List Name,Length
+          function Setup($v) {
+            python scripts/build_win.py electron-bin
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            $log = & $env:ISCC installer\3zT.iss "/DAppVersion=$v" 2>&1
+            if ($LASTEXITCODE) { $t = ($log | Select-Object -Last 15) -join '%0A'; echo "::error title=iscc::$t"; exit $LASTEXITCODE }
+          }
+          # a "newer" build of the same code, version 9.9.9, used only by the update test
+          $pkg = Get-Content package.json -Raw
+          ($pkg -replace '"version":\s*"[^"]+"', '"version": "9.9.9"') | Set-Content package.json -NoNewline
+          Setup 9.9.9
+          Move-Item dist\3zT-Browser-Setup.exe "$env:RUNNER_TEMP\newer.exe"
+          $pkg | Set-Content package.json -NoNewline
+          git diff --exit-code package.json
+          if ($LASTEXITCODE) { exit 1 }
 
-      - name: Test the installer (silent install, shortcut, uninstall)
-        shell: pwsh
-        run: |
-          Start-Process dist\3zT-Browser-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/TASKS=desktopicon','/LOG=dist\install.log' -Wait
-          $app = "$env:LOCALAPPDATA\Programs\3zT\3zT.exe"
-          $lnk = [Environment]::GetFolderPath('Desktop') + '\3zT.lnk'
-          $start = [Environment]::GetFolderPath('Programs') + '\3zT.lnk'
-          $ok = (Test-Path $app) -and (Test-Path $lnk) -and (Test-Path $start)
-          "installed exe: $(Test-Path $app)  desktop shortcut: $(Test-Path $lnk)  start menu: $(Test-Path $start)"
-          $reg = Get-ItemProperty 'HKCU:\Software\Clients\StartMenuInternet\3zT Browser\Capabilities' -ErrorAction SilentlyContinue
-          "registered as a browser: $([bool]$reg)"
-          echo "::notice title=install::exe $(Test-Path $app), desktop shortcut $(Test-Path $lnk), start menu $(Test-Path $start), browser registration $([bool]$reg)"
-          if (-not $ok -or -not $reg) { $t = (Get-Content dist\install.log -Tail 15) -join '%0A'; echo "::error title=install::$t"; exit 1 }
+          $p = $pkg | ConvertFrom-Json
+          Setup $p.version
+          # only for copies whose program file (3zT.exe: icon, Electron) is the same: "exeGen" in package.json, written to resources/exegen.txt
+          $gen = if ($p.exeGen) { $p.exeGen } else { 1 }
+          python scripts/make_app_bundle.py dist/3zT/resources/app dist/3zT-app.json "$($p.devDependencies.electron)+exe$gen"
+          Get-Item dist\3zT-Browser-Setup.exe, dist\3zT-app.json | Format-List Name,Length
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 3zT-windows
+          compression-level: 0
+          path: |
+            dist/3zT-Browser-Setup.exe
+            dist/3zT-app.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: newer-version
+          compression-level: 0
+          retention-days: 3
+          path: ${{ runner.temp }}/newer.exe
+
+  modules:
+    name: Module tests
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - name: YouTube rules (parsing and merging)
+        run: node tests/ytrules.mjs
       - name: Song recognition (library download and checksums, fingerprint, Shazam's answer)
         run: node tests/songid.mjs
-
       - name: TikTok layout names (checks, merging, the copy on GitHub)
         run: node tests/social.mjs
 
+  e2e:
+    name: Installed browser (${{ matrix.lang }}, ${{ matrix.profile }} profile${{ matrix.folder && ', Arabic folder name' }}, ${{ matrix.os }})
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2025, lang: ar, profile: clean }
+          - { os: windows-2022, lang: en, profile: clean }
+          - { os: windows-2022, lang: ar, profile: heavy }
+          - { os: windows-2025, lang: en, profile: heavy }
+          - { os: windows-2025, lang: ar, profile: clean, folder: 'مستخدم جديد' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/install
+        id: app
       - name: End-to-end test of the installed app (pages + real Chrome Web Store installs)
-        shell: pwsh
         env:
-          TZT_PROFILE: ${{ runner.temp }}\profile
-        run: node tests/e2e.mjs "$env:LOCALAPPDATA\Programs\3zT\3zT.exe" --store
-
-      - name: Silent update test (installed version updates itself to a newer build)
-        shell: pwsh
-        run: |
-          # a "newer" build of the same code, version 9.9.9, used only for this test
-          Copy-Item dist\3zT-Browser-Setup.exe "$env:RUNNER_TEMP\current.exe"
-          $pkg = Get-Content package.json -Raw
-          ($pkg -replace '"version":\s*"[^"]+"', '"version": "9.9.9"') | Set-Content package.json -NoNewline
-          python scripts/build_win.py electron-v${{ env.ELECTRON_VERSION }}-win32-x64.zip | Out-Null
-          & $env:ISCC installer\3zT.iss "/DAppVersion=9.9.9" | Out-Null
-          Move-Item dist\3zT-Browser-Setup.exe "$env:RUNNER_TEMP\next.exe" -Force
-          git checkout -- package.json
-          # back to the real build for the next steps
-          python scripts/build_win.py electron-v${{ env.ELECTRON_VERSION }}-win32-x64.zip | Out-Null
-          Copy-Item "$env:RUNNER_TEMP\current.exe" dist\3zT-Browser-Setup.exe
-          node tests/update-test.mjs "$env:LOCALAPPDATA\Programs\3zT\3zT.exe" "$env:RUNNER_TEMP\next.exe" 9.9.9
-
+          TZT_PROFILE: ${{ runner.temp }}\${{ matrix.folder || 'profile' }}
+          E2E_LANG: ${{ matrix.lang }}
+          E2E_PROFILE: ${{ matrix.profile }}
+        run: node tests/e2e.mjs "${{ steps.app.outputs.exe }}" --store
       - name: Uninstall test
         shell: pwsh
         run: |
           Start-Process "$env:LOCALAPPDATA\Programs\3zT\unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
           Start-Sleep 5
-          $gone = -not (Test-Path "$env:LOCALAPPDATA\Programs\3zT\3zT.exe") -and -not (Test-Path ([Environment]::GetFolderPath('Desktop') + '\3zT.lnk')) -and -not (Test-Path 'HKCU:\Software\Clients\StartMenuInternet\3zT Browser')
-          echo "::notice title=uninstall::removed cleanly: $gone"
+          $left = if (Test-Path "$env:LOCALAPPDATA\Programs\3zT") { (Get-ChildItem "$env:LOCALAPPDATA\Programs\3zT" -Recurse -File).FullName -join ', ' }
+          $gone = -not $left -and -not (Test-Path ([Environment]::GetFolderPath('Desktop') + '\3zT.lnk')) -and -not (Test-Path 'HKCU:\Software\Clients\StartMenuInternet\3zT Browser')
+          echo "::notice title=uninstall::removed cleanly: $gone $left"
           if (-not $gone) { exit 1 }
-
-      - name: Install Brave for the memory comparison
-        if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.bench)
-        continue-on-error: true
-        run: choco install brave -y --no-progress
-
-      - name: Memory comparison (3zT vs Chrome vs Brave)
-        if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.bench)
-        continue-on-error: true
-        shell: pwsh
-        env:
-          TZT_PROFILE: ${{ runner.temp }}\profile
-        run: |
-          $chrome = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
-          $brave = @("$env:ProgramFiles\BraveSoftware\Brave-Browser\Application\brave.exe", "$env:LOCALAPPDATA\BraveSoftware\Brave-Browser\Application\brave.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
-          node tests/bench.mjs "$PWD\dist\3zT\3zT.exe" "$chrome" "$brave"
-
-      - name: Page speed comparison (3zT vs Chrome vs Brave)
-        if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.bench)
-        continue-on-error: true
-        shell: pwsh
-        env:
-          TZT_PROFILE: ${{ runner.temp }}\profile
-        run: |
-          $chrome = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
-          $brave = @("$env:ProgramFiles\BraveSoftware\Brave-Browser\Application\brave.exe", "$env:LOCALAPPDATA\BraveSoftware\Brave-Browser\Application\brave.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
-          node tests/speed.mjs "$PWD\dist\3zT\3zT.exe" "$chrome" "$brave"
-
-      - name: Resource use in everyday situations (1/5/10 tabs, video, second window, download, leak check)
-        if: github.event_name != 'pull_request'
-        continue-on-error: true
-        shell: pwsh
-        env:
-          TZT_PROFILE: ${{ runner.temp }}\profile
-        run: node tests/resources.mjs "$PWD\dist\3zT\3zT.exe"
-
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: 3zT-windows
+          name: e2e-${{ matrix.lang }}-${{ matrix.profile }}${{ matrix.folder && '-arabic-folder' }}
           path: |
-            dist/3zT-Browser-Setup.exe
-            dist/install.log
             tests/out/
+            !tests/out/*.mp4
 
-      - name: Publish the release (once per version in package.json)
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))
+  update:
+    name: Update to a newer version (${{ matrix.os }})
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: { os: [windows-2022, windows-2025] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/install
+      - uses: actions/download-artifact@v4
+        with: { name: newer-version, path: newer }
+      - name: Full setup, light update, and going back from one that cannot start
+        run: node tests/update-test.mjs built\3zT-app.json newer\newer.exe 9.9.9
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: update-${{ matrix.os }}
+          path: tests/out/
+
+  upgrade:
+    name: ${{ matrix.from }} updates to this version (${{ matrix.os }})
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+        # the latest release, the last one with another program file (it always gets the full setup), and the oldest
+        # one whose update check can be pointed at a test
+        from: [v0.22.1, v0.16.3, v0.12.0]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - uses: actions/download-artifact@v4
+        with: { name: 3zT-windows, path: built }
+      - name: Update an installed ${{ matrix.from }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download '${{ matrix.from }}' -p 3zT-Browser-Setup.exe -D older
+          node tests/upgrade.mjs older/3zT-Browser-Setup.exe built/3zT-Browser-Setup.exe built/3zT-app.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: upgrade-${{ matrix.from }}-${{ matrix.os }}
+          path: tests/out/
+
+  contract:
+    name: Every release accepts this one
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - uses: actions/download-artifact@v4
+        with: { name: 3zT-windows, path: built }
+      - name: The code of every release, as its setup installs it
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          foreach ($tag in (gh api --paginate "repos/$env:GITHUB_REPOSITORY/releases" --jq '.[].tag_name')) {
+            gh release download $tag -p 3zT-Browser-Setup.exe -D "$env:RUNNER_TEMP\$tag"
+            $dir = "$env:RUNNER_TEMP\installed-$tag"
+            Start-Process "$env:RUNNER_TEMP\$tag\3zT-Browser-Setup.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=$dir" -Wait
+            New-Item -ItemType Directory -Force "releases\$tag" | Out-Null
+            Copy-Item -Recurse "$dir\resources\app\*" "releases\$tag"
+            Remove-Item -Recurse -Force $dir, "$env:RUNNER_TEMP\$tag"
+          }
+          (Get-ChildItem releases).Name -join ' '
+      - name: Releases with updates that have no setup on GitHub any more (their source)
+        shell: bash
+        run: |
+          for t in $(git tag -l 'v*'); do
+            [ -d "releases/$t" ] && continue
+            git cat-file -e "$t:src/updater.js" 2>/dev/null || continue
+            mkdir -p "releases/$t" && git archive "$t" src package.json | tar -x -C "releases/$t"
+          done
+      - run: node tests/contract.mjs built/3zT-Browser-Setup.exe built/3zT-app.json releases
+
+  compare:
+    name: Comparison with Chrome and Brave
+    needs: build
+    if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.bench)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    continue-on-error: true
+    env:
+      CHROME: C:\Program Files\Google\Chrome\Application\chrome.exe
+      BRAVE: C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/install
+        id: app
+      - name: Install Brave
+        continue-on-error: true
+        run: choco install brave -y --no-progress
+      - name: Memory
+        continue-on-error: true
+        env:
+          TZT_PROFILE: ${{ runner.temp }}\profile
+        run: node tests/bench.mjs "${{ steps.app.outputs.exe }}" "$env:CHROME" "$env:BRAVE"
+      - name: Page speed
+        continue-on-error: true
+        env:
+          TZT_PROFILE: ${{ runner.temp }}\profile
+        run: node tests/speed.mjs "${{ steps.app.outputs.exe }}" "$env:CHROME" "$env:BRAVE"
+      - name: Use of the computer in everyday situations (1/5/10 tabs, video, second window, download, leak check)
+        continue-on-error: true
+        env:
+          TZT_PROFILE: ${{ runner.temp }}\profile
+        run: node tests/resources.mjs "${{ steps.app.outputs.exe }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: comparison
+          path: tests/out/
+
+  publish:
+    name: Publish the release (once per version in package.json)
+    needs: [build, modules, e2e, update, upgrade, contract, compare]
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: node scripts/check-commits.mjs
+      - uses: actions/download-artifact@v4
+        with: { name: 3zT-windows, path: dist }
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with: { name: comparison, path: tests/out }
+      - name: Sign and publish
+        id: release
         env:
           GH_TOKEN: ${{ github.token }}
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
-        shell: bash
         run: |
           v="v$(node -p "require('./package.json').version")"
           if gh release view "$v" >/dev/null 2>&1; then echo "::notice title=release::$v already published"; exit 0; fi
@@ -195,9 +316,6 @@ jobs:
           # installed browsers only accept a signed update: no key, no release
           if [ -z "$UPDATE_SIGNING_KEY" ]; then echo "::warning title=release::$v not published: add the UPDATE_SIGNING_KEY secret first"; exit 0; fi
           node scripts/sign-update.mjs dist/3zT-Browser-Setup.exe "${v#v}"
-          # light update bundle: made here because the update test above rebuilds dist
-          # only for copies whose program file (3zT.exe: icon, Electron) is the same: "exeGen" in package.json, written to resources/exegen.txt
-          python scripts/make_app_bundle.py dist/3zT/resources/app dist/3zT-app.json "$ELECTRON_VERSION+exe$(node -p "require('./package.json').exeGen || 1")"
           node scripts/sign-update.mjs dist/3zT-app.json "${v#v}"
           # latest.json: what installed copies read to find this release (a plain download, no API rate limit);
           # the same fields as GitHub's API answer. The files it lists are still checked by their signatures.
@@ -208,3 +326,30 @@ jobs:
             fs.writeFileSync('dist/latest.json',JSON.stringify({tag_name:v,body:process.env.NOTES,assets}));"
           gh release create "$v" dist/3zT-Browser-Setup.exe dist/3zT-Browser-Setup.exe.sha256 dist/3zT-Browser-Setup.exe.sig dist/3zT-app.json dist/3zT-app.json.sig dist/latest.json --target "$GITHUB_SHA" --title "3zT $v" --notes "$notes"
           echo "::notice title=release::published $v"
+          echo "version=${v#v}" >> "$GITHUB_OUTPUT"
+
+  after:
+    name: ${{ matrix.from }} gets the new release from GitHub
+    needs: publish
+    if: needs.publish.outputs.version != ''
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: { from: [v0.22.1, v0.16.3] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - name: Update an installed ${{ matrix.from }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download '${{ matrix.from }}' -p 3zT-Browser-Setup.exe -D older
+          node tests/after-release.mjs older/3zT-Browser-Setup.exe '${{ needs.publish.outputs.version }}'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: after-${{ matrix.from }}
+          path: tests/out/

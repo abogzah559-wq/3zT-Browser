@@ -3,7 +3,7 @@
 Build the Windows app folder dist/3zT from the official Electron release zip.
 Works on Windows and Linux (no npm needed).
 
-usage: python scripts/build_win.py <electron-vX-win32-x64.zip>
+usage: python scripts/build_win.py <electron-vX-win32-x64.zip, or the folder it was unpacked to>
 result: dist/3zT/3zT.exe (+ Chromium files, resources/app = this project)
 """
 import json, os, shutil, subprocess, sys, zipfile
@@ -15,9 +15,12 @@ NAME = '3zT'
 OUT = os.path.join(ROOT, 'dist', NAME)
 
 shutil.rmtree(os.path.join(ROOT, 'dist'), ignore_errors=True)
-os.makedirs(OUT)
-with zipfile.ZipFile(sys.argv[1]) as z:
-    z.extractall(OUT)
+if os.path.isdir(sys.argv[1]):
+    shutil.copytree(sys.argv[1], OUT)
+else:
+    os.makedirs(OUT)
+    with zipfile.ZipFile(sys.argv[1]) as z:
+        z.extractall(OUT)
 os.rename(os.path.join(OUT, 'electron.exe'), os.path.join(OUT, NAME + '.exe'))
 
 # our icon + name inside the .exe (Explorer, taskbar, Task Manager)

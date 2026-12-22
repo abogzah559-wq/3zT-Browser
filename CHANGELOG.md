@@ -4,6 +4,13 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
 
 ## 0.23.0
 
+### Added
+- An update that cannot start no longer leaves the browser broken: when a light update does not show a window twice in a
+  row, the version before it is put back and opens, and the failed one is not downloaded again.
+
+### Changed
+- The installer replaces 3zT's own code as a whole, so files a version no longer has do not stay behind.
+
 ### Removed
 - Ambient light, the glow around YouTube videos. It was half of 3zT's source and added 777 KB of script to every
   YouTube page.

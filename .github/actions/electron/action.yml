@@ -5,6 +5,9 @@ inputs:
   dir:
     description: The copy of the source to prepare
     default: .
+  fresh:
+    description: true downloads everything again (releases), otherwise copies from earlier runs are used
+    default: 'false'
 
 runs:
   using: composite
@@ -19,6 +22,7 @@ runs:
         echo "week=$(date +%G-%V)" >> "$GITHUB_OUTPUT"
     - uses: actions/cache@v4
       id: electron
+      if: inputs.fresh != 'true'
       with:
         path: ${{ inputs.dir }}/electron-bin
         key: electron-${{ steps.v.outputs.electron }}-win32-x64
@@ -36,6 +40,7 @@ runs:
     # yt-dlp and the others release often: new copies every week
     - uses: actions/cache@v4
       id: tools
+      if: inputs.fresh != 'true'
       with:
         path: ${{ inputs.dir }}/tools-cache
         key: tools-${{ hashFiles('scripts/fetch_tools.mjs') }}-${{ steps.v.outputs.week }}

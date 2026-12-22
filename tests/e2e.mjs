@@ -13,7 +13,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
 import { ytrulesUnit } from './ytrules.mjs';
-import { OUT, sleep, poll, launch, connect, shot, freshProfile, processes, endProcess } from './lib/browser.mjs';
+import { OUT, sleep, poll, launch, connect, shot, processes, endProcess } from './lib/browser.mjs';
+import { makeProfile } from './lib/profiles.mjs';
 import { ok, results, report } from './lib/report.mjs';
 import { TT_PAGE } from './lib/tiktok-page.mjs';
 
@@ -24,9 +25,12 @@ const STORE = argv.includes('--store');
 // extra Electron switches as a JSON array in E2E_ARGS (e.g. '["--no-sandbox"]')
 const extraArgs = process.env.E2E_ARGS ? JSON.parse(process.env.E2E_ARGS) : [];
 const WIN = process.platform === 'win32';
-const PROFILE = freshProfile();
+// E2E_LANG=ar|en: the interface language; E2E_PROFILE=clean|heavy: a new user, or one with years of use (lib/profiles.mjs)
+const LANG = process.env.E2E_LANG || 'ar', KIND = process.env.E2E_PROFILE || 'clean';
+const PROFILE = await makeProfile(KIND, { settings: LANG === 'ar' ? {} : { lang: LANG } });
 
-const STORE_EXTS = (process.env.E2E_EXTS || 'eimadpbcbfnmbkopoojfekhnkhdbieeh:Dark Reader,ddkjiahejlhfcafbddmgiahcphecmpfh:uBlock Origin Lite')
+// (the heavy profile has Dark Reader and uBlock Origin Lite already)
+const STORE_EXTS = (process.env.E2E_EXTS || (KIND === 'heavy' ? 'dbepggeogbaibhgnhhndojpepiihcmeb:Vimium,clngdbkpkpeebahjckkjfobafhncgmne:Stylus' : 'eimadpbcbfnmbkopoojfekhnkhdbieeh:Dark Reader,ddkjiahejlhfcafbddmgiahcphecmpfh:uBlock Origin Lite'))
   .split(',').map(s => { const [id, ...n] = s.split(':'); return { id, name: n.join(':') }; });
 const STORE_BASE = process.env.E2E_STORE || 'https://chromewebstore.google.com/detail/x/';
 
@@ -156,7 +160,7 @@ async function permissions() {
     // 4. the site panel lists them and can change one
     let tb = await pageBar(); await tb.ev(`document.getElementById('menuBtn').click(), 1`); await sleep(300); await tb.ev(`document.querySelector('#drop [data-a=shield]').click(), 1`); await sleep(600);
     const panel = await tb.ev(`document.getElementById('drop').innerText`);
-    ok('the site panel lists this site\'s permissions', /الإشعارات|Notifications/.test(panel) && /موقعك|location/i.test(panel), String(panel).slice(-200));
+    ok('the site panel lists this site\'s permissions', /الإشعارات|notifications/i.test(panel) && /موقعك|location/i.test(panel), String(panel).slice(-200));
     await tb.ev(`document.querySelector('[data-perm="geolocation"][data-v="allow"]').click(), 1`); await sleep(500);
     const st = await tb.ev(`JSON.stringify(S.perm && S.perm.site)`);
     await tb.ev(`closeDrop(), 1`); tb.close();
@@ -780,11 +784,12 @@ async function ytIdle() {
 
 /* the music button (src/songid.js): the shield went into the menu; a tab that plays nothing gives "nothing is
    playing"; a tab playing a tone is heard (only that tab), fingerprinted and sent to Shazam - a tone is no song */
+/* a melody made up on the spot, so that no recording can match it */
 function toneWav(sec) {
-  const rate = 44100, n = rate * sec, b = Buffer.alloc(44 + n * 2);
+  const rate = 44100, n = rate * sec, b = Buffer.alloc(44 + n * 2), step = rate / 5, notes = Array.from({ length: sec * 5 + 1 }, () => 200 + Math.random() * 1400);
   b.write('RIFF', 0); b.writeUInt32LE(36 + n * 2, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
   b.writeUInt32LE(rate, 24); b.writeUInt32LE(rate * 2, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(n * 2, 40);
-  for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(9000 * Math.sin(2 * Math.PI * (300 + (i % (rate * 3)) / 200) * i / rate) + 3000 * Math.sin(2 * Math.PI * 1250 * i / rate)), 44 + i * 2);
+  for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(9000 * Math.sin(2 * Math.PI * notes[Math.floor(i / step)] * i / rate) + 3000 * Math.sin(2 * Math.PI * notes[Math.floor(i / step / 3)] * 2.7 * i / rate)), 44 + i * 2);
   return b;
 }
 async function song() {
@@ -1101,7 +1106,7 @@ async function store() {
 
 // E2E_ONLY runs some parts only, e.g. E2E_ONLY=downloads or E2E_ONLY=smoke,social
 const ONLY = (process.env.E2E_ONLY || '').split(',').filter(Boolean);
-const TITLE = ['e2e', ...ONLY].join(' ');
+const TITLE = ['e2e', LANG, KIND, ...ONLY].join(' ');
 const PARTS = {
   smoke: async () => { await smoke(); await permissions(); },
   downloads,

@@ -1,131 +1,107 @@
-// Silent-update test (Windows, run by CI after the installed-app tests).
+// The installed browser updates itself (Windows, GitHub Actions only).
+//   node tests/update-test.mjs <3zT-app.json> <newer setup.exe> <newer version>
 //
-//   node tests/update-test.mjs <installed 3zT.exe> <newer setup.exe> <newer version>
-//
-// 1. a fake "latest release" (with the newer setup and its SHA-256) is served on 127.0.0.1
-// 2. the installed 3zT finds it while running and downloads + verifies it in the background
-// 3. 3zT is closed normally; the setup must then run silently and replace the installed version
-// 4. 3zT is opened again *while* the update is still installing: it must wait and open by itself
-// 5. the new version shows the green "updated" note with the release notes behind "Details"
-import { spawn, execSync } from 'node:child_process';
-import http from 'node:http';
+//   full      the setup of a newer version: found and downloaded while browsing, installed after the browser is
+//             closed; opened again meanwhile, the browser waits for it and opens by itself
+//   light     the app folder alone (same Electron): swapped when the browser closes
+//   broken    a light update that cannot start: after two tries the version before it is back, with its data, and
+//             the broken one is not downloaded again
 import fs from 'node:fs';
-import path from 'node:path';
-import crypto from 'node:crypto';
-import { processes, endProcess } from './lib/browser.mjs';
+import { sleep, poll } from './lib/browser.mjs';
+import { ok, report, results } from './lib/report.mjs';
+import { PROFILE, UPDATE, DIR, json, version, updateFile, appLog, running, start, ev, opened, close, stopAll, bundle, release, pending } from './lib/installed.mjs';
 
-// it installs over the installed copy and works on the real profile folder, so only on a machine made for one test run
-if (!process.env.GITHUB_ACTIONS) { console.error('This test replaces the installed 3zT: it only runs on GitHub Actions.'); process.exit(2); }
+const [appJson, nextSetup, nextVer] = process.argv.slice(2);
+const bump = n => nextVer.replace(/\d+$/, x => +x + n);
+const note = port => poll(() => ev(port, 'ui/toolbar.html', 'typeof updateInfo !== "undefined" && updateInfo ? JSON.stringify(updateInfo) : ""'), 90000, 300);
 
-const [exe, nextSetup, nextVer] = process.argv.slice(2);
-const UD = path.join(process.env.APPDATA, '3zT Browser');
-const UPD = path.join(UD, 'update');
-const LOG = path.join(process.env.RUNNER_TEMP || '.', 'update-app.log');
-const sleep = ms => new Promise(r => setTimeout(r, ms));
-const results = [];
-const ok = (name, pass, info = '') => { results.push({ name, pass, info }); console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${info ? '  - ' + info : ''}`); };
-async function until(fn, ms, every = 500) { const end = Date.now() + ms; while (Date.now() < end) { try { const v = await fn(); if (v) return v; } catch (e) {} await sleep(every); } return null; }
+async function full() {
+  const was = version();
+  ok('full: an older version is installed', !!was && was !== nextVer, was);
+  fs.rmSync(UPDATE, { recursive: true, force: true });
+  const rel = await release(nextVer, { setup: nextSetup });
+  start(9334, rel.env);
+  ok('full: the browser starts', !!await opened(9334));
+  const pend = await pending(nextVer);
+  ok('full: found, downloaded and verified while browsing', !!pend, pend ? `${pend.version}, ${rel.served['3zT-Browser-Setup.exe']} download` : 'no pending.json');
+  await ev(9334, 'ui/toolbar.html', `ui.send('tab','go',{text:'3zt://settings',newTab:true}), 1`);
+  const chk = await poll(() => ev(9334, 'newtab/settings.html', `tzt.act('checkUpdate').then(r => JSON.stringify(r))`), 30000, 1000);
+  ok('full: "Check for updates" in Settings finds it', /"state":"ready"/.test(chk || '') && chk.includes(nextVer), chk || 'no answer');
+  ok('full: nothing was shown while browsing', (await ev(9334, 'ui/toolbar.html', 'document.getElementById("toast").hidden')) !== false);
+  ok('full: the browser closes', !!await close());
 
-/* fake GitHub "latest release" */
-const setup = fs.readFileSync(nextSetup);
-const digest = crypto.createHash('sha256').update(setup).digest('hex');
-// a throw-away signing key for this test (the real key lives only in the GitHub secret)
-const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
-const PUB = publicKey.export({ type: 'spki', format: 'der' }).toString('base64');
-const SIG = crypto.sign(null, Buffer.from(`3zT-Browser-Setup.exe\n${nextVer}\n${digest}`), privateKey).toString('base64');
-const changelog = fs.readFileSync(new URL('../CHANGELOG.md', import.meta.url), 'utf8');
-const section = changelog.split(/^## /m).find(s => /^\d/.test(s)) || '';
-// the same shape as the release workflow writes: English list, then the Arabic one in a hidden block
-const arNotes = fs.readFileSync(new URL('../installer/notes-ar.md', import.meta.url), 'utf8').split(/^## /m).find(s => /^\d/.test(s)) || '';
-const body = 'Test release.\n\n## What\'s new in ' + section + '\n\n<!-- 3zt-ar\n' + arNotes.split('\n').slice(1).join('\n').trim() + '\n-->';
-let served = 0;
-const srv = http.createServer((req, res) => {
-  if (req.url.startsWith('/latest.json')) {
-    res.setHeader('Content-Type', 'application/json');
-    res.end(JSON.stringify({ tag_name: 'v' + nextVer, body, assets: [{ name: '3zT-Browser-Setup.exe', browser_download_url: 'http://127.0.0.1:8777/setup.exe', digest: 'sha256:' + digest }, { name: '3zT-Browser-Setup.exe.sig', browser_download_url: 'http://127.0.0.1:8777/setup.sig' }] }));
-  } else if (req.url.startsWith('/setup.sig')) { res.end(SIG); }
-  else if (req.url.startsWith('/setup.exe')) { served++; res.setHeader('Content-Length', setup.length); res.end(setup); }
-  else { res.statusCode = 404; res.end(); }
-}).listen(8777, '127.0.0.1');
-
-async function cdp(port, match, expr) {
-  try { return await cdpRaw(port, match, expr); } catch (e) { return undefined; }
+  // opened again right away, while the setup is still running
+  const lockSeen = fs.existsSync(updateFile('installing.lock'));
+  start(9335);
+  const lockGone = await poll(() => !fs.existsSync(updateFile('installing.lock')), 180000);
+  // (a fast machine can finish the setup before the browser is closed for good: then the lock is never seen)
+  ok('full: the silent setup ran and finished', !!lockGone && (lockSeen || version() === nextVer), `lock seen: ${lockSeen}`);
+  await poll(() => version() === nextVer, 30000);
+  ok('full: the new version is installed', version() === nextVer, version());
+  await updated(9335, 'full', nextVer);
+  ok('full: update files cleaned up', !fs.existsSync(updateFile('pending.json')) && !fs.readdirSync(UPDATE).some(n => n.endsWith('.exe')), fs.readdirSync(UPDATE).join(', '));
+  await close(); rel.close();
 }
-async function cdpRaw(port, match, expr) {
-  const list = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
-  const t = list.find(x => x.type === 'page' && x.url.includes(match)); if (!t) return undefined;
-  const ws = new WebSocket(t.webSocketDebuggerUrl);
-  await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; setTimeout(() => j(new Error('timeout')), 8000); });
-  const v = await new Promise(r => { ws.onmessage = m => { const d = JSON.parse(m.data); if (d.id === 1) r(d.result && d.result.result ? d.result.result.value : undefined); }; ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: expr, awaitPromise: true, returnByValue: true } })); setTimeout(() => r(undefined), 15000); });
-  ws.close(); return v;
+
+/* the green note after an update */
+async function updated(port, name, v) {
+  const text = await note(port), info = JSON.parse(text || 'null');
+  ok(`${name}: opens on the new version, with the green "updated" note`, !!info && info.to === v, text || 'no note');
+  const green = String(await ev(port, 'ui/toolbar.html', 'document.getElementById("toast").classList.contains("ok") + " | " + document.getElementById("toast").innerText'));
+  ok(`${name}: the note is green with a Details button`, /^true/.test(green) && /التفاصيل|Details/.test(green), green);
+  const list = String(await ev(port, 'ui/toolbar.html', `openDrop('notes', document.getElementById('menuBtn')), document.getElementById('drop').innerText`));
+  ok(`${name}: Details lists what changed`, !!info && info.notes && info.notes.length > 0 && list.includes(v), list.slice(0, 300));
+  ok(`${name}: the note goes away by itself`, await poll(() => ev(port, 'ui/toolbar.html', 'document.getElementById("toast").hidden'), 15000) === true);
 }
-const fileVersion = f => { try { return execSync(`powershell -NoProfile -Command "(Get-Item '${f}').VersionInfo.ProductVersion"`).toString().trim(); } catch (e) { return ''; } };
-const appVersion = () => { try { return JSON.parse(fs.readFileSync(path.join(path.dirname(exe), 'resources', 'app', 'package.json'), 'utf8')).version; } catch (e) { return ''; } };
-// the installed copy's processes (the setup starts it again by itself, so it is not always started from here)
-const running = () => processes().filter(p => p.path.toLowerCase() === path.resolve(exe).toLowerCase());
 
-async function main() {
-  const before = appVersion();
-  ok('installed version before', !!before && before !== nextVer, before);
-  try { fs.rmSync(UPD, { recursive: true, force: true }); } catch (e) {}
-
-  // 1-2. run, find and download the update in the background
-  const env = { ...process.env, TZT_UPDATE_URL: 'http://127.0.0.1:8777/latest.json', TZT_UPDATE_DELAY: '3000', TZT_UPDATE_PUBKEY: PUB };
-  const logFd = fs.openSync(LOG, 'w');
-  spawn(exe, ['--remote-debugging-port=9334', '--enable-logging=stderr'], { env, detached: true, stdio: ['ignore', logFd, logFd] }).unref();
-  const up = await until(() => cdp(9334, 'ui/toolbar.html', '!!document.getElementById("addr")'), 60000);
-  ok('browser starts', !!up);
-  const pend = await until(() => { try { return JSON.parse(fs.readFileSync(path.join(UPD, 'pending.json'), 'utf8')); } catch (e) { return null; } }, 120000);
-  ok('update found, downloaded and verified in the background', !!pend && pend.version === nextVer && fs.existsSync(pend.file), pend ? `${pend.version} (${served} download)` : 'no pending.json');
-  // Settings -> About -> "Check now" reports the waiting update
-  await cdp(9334, 'ui/toolbar.html', `ui.send('tab','go',{text:'3zt://settings',newTab:true}), 1`);
-  const chk = await until(() => cdp(9334, 'newtab/settings.html', `tzt.act('checkUpdate').then(r => JSON.stringify(r))`), 30000, 1000);
-  ok('"Check for updates" in Settings finds it', /"state":"ready"/.test(chk || '') && chk.includes(nextVer), chk || 'no answer');
-  ok('nothing was shown while browsing', (await cdp(9334, 'ui/toolbar.html', 'document.getElementById("toast").hidden')) !== false);
-
-  // 3. close normally
-  // every window (the profile may have more than one from earlier tests)
-  for (let i = 0; i < 6; i++) { const r = await cdp(9334, 'ui/toolbar.html', `ui.send('win','close'), 1`); if (r == null) break; await sleep(800); }
-  const exited = await until(() => !running().length, 30000);
-  ok('browser closes normally', !!exited);
-
-  // 4. open again right away, while the setup is still running
-  const lockSeen = fs.existsSync(path.join(UPD, 'installing.lock'));
-  spawn(exe, ['--remote-debugging-port=9335'], { detached: true, stdio: 'ignore' }).unref();
-  const lockGone = await until(() => !fs.existsSync(path.join(UPD, 'installing.lock')), 180000);
-  // a fast machine can finish the setup before the browser is closed for good; then the lock is never
-  // seen, but the new version being in place shows the install ran
-  ok('silent install ran and finished', !!lockGone && (lockSeen || appVersion() === nextVer), `lock seen: ${lockSeen}`);
-  const after = await until(() => (appVersion() === nextVer ? appVersion() : null), 30000);
-  ok('installed version is the new one', after === nextVer, `app ${appVersion()}, exe ${fileVersion(exe)}`);
-
-  // 5. it opened by itself after the install and shows the green note
-  const up2 = await until(() => cdp(9335, 'ui/toolbar.html', 'typeof updateInfo !== "undefined" && updateInfo ? JSON.stringify(updateInfo) : ""'), 90000, 300);
-  let info = null; try { info = JSON.parse(up2); } catch (e) {}
-  ok('opened by itself after installing, green "updated" note received', !!info && info.to === nextVer, up2 || 'no note');
-  const green = await cdp(9335, 'ui/toolbar.html', 'document.getElementById("toast").classList.contains("ok") + " | " + document.getElementById("toast").innerText');
-  ok('note is green with a Details button', /^true/.test(String(green)) && /التفاصيل|Details/.test(String(green)), String(green));
-  const notes = await cdp(9335, 'ui/toolbar.html', `openDrop('notes', document.getElementById('menuBtn')), document.getElementById('drop').innerText`);
-  ok('Details lists what changed', !!notes && info && info.notes && info.notes.length > 0 && String(notes).includes(nextVer), String(notes).slice(0, 300));
-  await sleep(4000);
-  const hidden = await cdp(9335, 'ui/toolbar.html', 'document.getElementById("toast").hidden');
-  ok('note goes away by itself', hidden === true);
-  ok('update files cleaned up', !fs.existsSync(path.join(UPD, 'pending.json')) && !fs.readdirSync(UPD).some(n => n.endsWith('.exe')), fs.existsSync(UPD) ? fs.readdirSync(UPD).join(', ') : '');
-
-  finish();
+/* a light update to version v; the browser is closed at the end */
+async function lightTo(v, files, name) {
+  const rel = await release(v, { setup: nextSetup, app: bundle(appJson, v, files) });
+  start(9336, rel.env);
+  await opened(9336);
+  const pend = await pending(v, 90000);
+  ok(`${name}: found as a light update`, !!pend && pend.kind === 'app' && !rel.served['3zT-Browser-Setup.exe'], pend ? `${pend.version} ${pend.kind}` : 'no pending.json; ' + appLog());
+  ok(`${name}: the browser closes`, !!await close());
+  return rel;
 }
-function finish(extra = '') {
-  for (const p of running()) endProcess(p.pid);
-  try { srv.close(); } catch (e) {}
-  const failed = results.filter(r => !r.pass);
-  let ilog = ''; try { ilog = fs.readFileSync(path.join(UPD, 'install.log'), 'utf8'); } catch (e) { ilog = '(no install.log)'; }
-  extra = (extra ? extra + '\n' : '') + '--- install.log ---\n' + ilog;
-  let log = ''; if (failed.length || extra) { try { log = fs.readFileSync(LOG, 'utf8').split('\n').filter(l => /\[3zT\]/.test(l)).slice(-12).join('\n'); } catch (e) {} }
-  const esc = t => String(t).replace(/%/g, '%25').replace(/\r/g, '').replace(/\n/g, '%0A');
-  const text = results.map(r => `${r.pass ? 'PASS' : 'FAIL'} ${r.name}${r.info ? ' - ' + r.info : ''}`).join('\n') + (extra ? '\n' + extra : '') + (log ? '\n--- app log ---\n' + log : '');
-  console.log(text);
-  if (process.env.GITHUB_ACTIONS) console.log(`::${failed.length ? 'error' : 'notice'} title=update ${results.length - failed.length}/${results.length}::` + esc(text));
-  process.exit(failed.length ? 1 : 0);
+async function light() {
+  const v = bump(1), was = version(), rel = await lightTo(v, {}, 'light');
+  ok('light: the app folder is the new one', version() === v && version('app.old') === was, `app ${version()}, app.old ${version('app.old')}`);
+  start(9337);
+  await updated(9337, 'light', v);
+  const left = () => fs.readdirSync(DIR + '/resources').filter(n => /^app\./.test(n));
+  ok('light: the old folder goes once the window is open', await poll(() => !left().length && !fs.existsSync(updateFile('trial.json')), 15000), left().join(', '));
+  await close(); rel.close();
 }
-setTimeout(() => { ok('finished in time', false, '15 minutes'); finish(); }, 15 * 60 * 1000).unref();
-main().catch(e => { ok('no crash in the test', false, String(e && e.stack || e)); finish(); });
+
+async function broken(name, v, main) {
+  const good = version(), marks = { children: [{ title: 'kept ' + name, url: 'https://example.com/' + v }] };
+  fs.writeFileSync(PROFILE + '/bookmarks.json', JSON.stringify(marks));
+  const rel = await lightTo(v, { 'src/main.js': main }, name);
+  ok(`${name}: the broken version is in place`, version() === v, version());
+  // opened by hand each time it ends; a version that fails with an error is started again by the browser itself
+  let tries = 0, up = null;
+  for (; tries < 4 && !up; tries++) {
+    if (!running().length) start(9338, rel.env);
+    up = await poll(async () => await ev(9338, 'ui/toolbar.html', '!!document.getElementById("addr")') || (running().length ? null : 'ended'), 45000, 500);
+    if (up === 'ended') { await sleep(1500); up = running().length ? await opened(9338, 45000) : null; }
+  }
+  ok(`${name}: the version before it is back and opens`, !!up && version() === good, `${version()}, opened by hand ${tries} time(s)`);
+  ok(`${name}: the failed version is remembered`, (json(updateFile('failed.json')) || {}).version === v, JSON.stringify(json(updateFile('failed.json'))));
+  await sleep(12000);   // (the browser looks for updates 3 s after it starts)
+  const asked = rel.served['latest.json'] || 0;
+  ok(`${name}: it is not downloaded again`, asked >= 2 && rel.served['3zT-app.json'] === 1 && !fs.existsSync(updateFile('pending.json')), `asked ${asked} times, downloaded ${rel.served['3zT-app.json']} time(s)`);
+  await close();
+  ok(`${name}: the data is as it was`, JSON.stringify(json(PROFILE + '/bookmarks.json')) === JSON.stringify(marks));
+  rel.close();
+}
+
+const finish = async () => { await stopAll(); process.exit(report('update', results.every(r => r.pass) ? '' : '--- app log ---\n' + appLog())); };
+setTimeout(() => { ok('finished in time', false, '20 minutes'); finish(); }, 20 * 60000).unref();
+try {
+  await full();
+  await light();
+  await broken('broken', bump(2), `throw new Error('broken on purpose');`);
+  await broken('crashing', bump(3), 'process.crash();');
+} catch (e) { ok('no crash in the test', false, e && e.stack || e); }
+await finish();

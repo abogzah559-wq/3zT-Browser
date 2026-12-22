@@ -76,7 +76,10 @@ download, without the GitHub API's rate limit; the API is the fallback), downloa
 newer installer and verifies both its SHA-256 digest and an Ed25519 signature produced by the release
 workflow (the private key exists only in the repository's secrets; the public key is built into the
 browser). The update is installed silently when the browser is closed, and a short note with the release
-notes appears on the next start. *Settings → About → Check for updates* checks immediately.
+notes appears on the next start. *Settings → About → Check for updates* checks immediately. When only 3zT's own code
+changed, the update is its app folder alone (about 3 MB); if that version does not manage to open a window twice in a
+row, the version before it comes back by itself. Version 0.8.0 and copies moved by hand without the installer do not
+update: [download the installer](https://github.com/abogzah559-wq/3zT-Browser/releases/latest) once.
 
 **Uninstall** from *Windows Settings → Apps*. The profile in `%APPDATA%\3zT Browser` is kept unless you
 delete it.
@@ -297,6 +300,7 @@ build time with integrity checks.
 
 ```
 src/
+  boot.js              the entry: loads main.js, and goes back to the version before when an update cannot start
   main.js              main process: windows, tabs, toolbar state, settings, permissions, IPC,
                        reader view, tab previews and search, cookie-popup wiring
   pip.js               picture in picture: the tab's page moves into a small framed window showing only
@@ -326,9 +330,9 @@ src/
                        downloader window, reader view)
   inject/              scripts injected into Twitch (third-party) and TikTok / Instagram
   vendor/              Readability, tldts, Chrome Web Store support; Autoconsent (added at build time)
-scripts/               build_win.py, fetch_tools.mjs, fetch_autoconsent.mjs, sign-update.mjs
-tests/                 e2e.mjs, songid.mjs, social.mjs, update-test.mjs, media-real.mjs, bench.mjs, speed.mjs, resources.mjs,
-                       site-check.mjs, site-report.mjs, fp-check.mjs; lib/ starts and stops browsers for them
+scripts/               build_win.py, fetch_tools.mjs, fetch_autoconsent.mjs, make_app_bundle.py, sign-update.mjs, check-commits.mjs
+tests/                 e2e.mjs, songid.mjs, social.mjs, update-test.mjs, upgrade.mjs, contract.mjs, media-real.mjs, bench.mjs, speed.mjs,
+                       resources.mjs, site-check.mjs, site-report.mjs, fp-check.mjs; lib/ starts and stops browsers for them
 installer/             Inno Setup script, wizard images, in-app release notes (Arabic)
 ```
 
@@ -489,8 +493,8 @@ ISCC installer\3zT.iss /DAppVersion=<version in package.json>
 
 Without `fetch_tools.mjs` the downloader fetches its tools on first use; without `fetch_autoconsent.mjs`
 the cookie-popup setting is simply unavailable. The GitHub Actions workflow
-([`.github/workflows/build.yml`](.github/workflows/build.yml)) runs all of the above, tests the result and
-publishes a release when the version in `package.json` changes.
+([`.github/workflows/build.yml`](.github/workflows/build.yml)) runs all of the above once, tests the result in
+several jobs at the same time and, when all of them passed, publishes a release if the version in `package.json` changed.
 
 ## Testing
 
@@ -508,7 +512,9 @@ node tests/e2e.mjs node_modules\electron\dist\electron.exe .
 Every push to a release branch runs the browser from source on Windows
 ([`checks.yml`](.github/workflows/checks.yml)); `E2E_ONLY` picks parts of the test.
 
-[`tests/e2e.mjs`](tests/e2e.mjs) drives the browser through the Chrome DevTools Protocol. The full Windows workflow:
+[`tests/e2e.mjs`](tests/e2e.mjs) drives the browser through the Chrome DevTools Protocol. The full Windows workflow runs it
+on both Windows images, in Arabic and in English, with a new profile and with one that has years of use, and from a
+folder with an Arabic name. It
 
 1. builds the app and installer, installs silently and checks shortcuts and browser registration;
 2. opens the toolbar and every internal page and checks for script errors;
@@ -532,8 +538,15 @@ Every push to a release branch runs the browser from source on Windows
 10. tests the TikTok layout on a local page built like TikTok's feed: parts placed on the video and hidden, the eye
     button, finding the parts again after TikTok's names change, nothing moved without a video, and the setting
     ([`tests/social.mjs`](tests/social.mjs) checks the names file, its limits and the copy on GitHub);
-11. tests silent updating end to end with a locally signed fake release;
-12. uninstalls and verifies removal, then runs the memory, speed and resource benchmarks.
+11. tests silent updating with a locally signed fake release ([`tests/update-test.mjs`](tests/update-test.mjs)): the full
+    installer, the light update, and going back from a version that cannot start;
+12. installs older releases, uses them and lets them update to this version
+    ([`tests/upgrade.mjs`](tests/upgrade.mjs)): history, bookmarks, tabs, settings, an extension and a running download
+    are compared before and after. The update check of every release so far is also run against this version's files
+    ([`tests/contract.mjs`](tests/contract.mjs));
+13. uninstalls and verifies removal, then runs the memory, speed and resource benchmarks;
+14. after publishing, installs older releases from GitHub and checks that they get the new one
+    ([`tests/after-release.mjs`](tests/after-release.mjs)).
 
 [`tests/media-real.mjs`](tests/media-real.mjs) runs the downloader engine against real YouTube and
 TikTok videos (manually or on `diag/**` branches). [`tests/sites-real.mjs`](tests/sites-real.mjs) runs
