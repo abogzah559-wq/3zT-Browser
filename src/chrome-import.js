@@ -9,6 +9,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const PROFILE = require('./profile');
 
 function chromeBase(app) {
   if (process.platform === 'win32') return path.join(process.env.LOCALAPPDATA || '', 'Google', 'Chrome', 'User Data');
@@ -17,6 +18,7 @@ function chromeBase(app) {
 }
 /* profiles, most likely first: the one Chrome used last, then Default, then the rest */
 function profiles(app) {
+  if (PROFILE.separate) return [];
   const base = chromeBase(app);
   const out = [];
   try {

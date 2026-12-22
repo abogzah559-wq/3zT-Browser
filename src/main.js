@@ -14,6 +14,7 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { pathToFileURL } = require('url');
+const PROFILE = require('./profile');
 const CI = require('./chrome-import');
 const { AdBlocker } = require('./adblock');
 const EXT = require('./ext-import');
@@ -30,12 +31,10 @@ const YTRULES = require('./ytrules');
 const SONGID = require('./songid');
 const { SocialLayout } = require('./sociallayout');
 
-// the app is called "3zT"; its profile folder keeps the older name so nothing is lost after updating
-app.setPath('userData', path.join(app.getPath('appData'), '3zT Browser'));
-app.setName('3zT');
+PROFILE.setup(app);
 // an update is being installed right now: open again by itself as soon as it is done
 if (UPD.waitIfInstalling()) process.exit(0);
-if (process.platform === 'win32') app.setAppUserModelId('com.3zo.3ztbrowser');
+if (process.platform === 'win32') app.setAppUserModelId(PROFILE.appId);
 
 /* settings that must be known before the app is ready */
 const early = (() => { try { return JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'settings.json'), 'utf8')); } catch (e) { return {}; } })();
@@ -3043,7 +3042,7 @@ function reg(args) {
 }
 // tell Windows we are a browser (current user only, no admin needed)
 async function registerBrowser() {
-  if (process.platform !== 'win32') return false;
+  if (process.platform !== 'win32' || PROFILE.separate) return false;
   const exe = process.execPath, cmd = `"${exe}" "%1"`, ico = `"${exe}",0`;
   const K = 'HKCU\\' + APPKEY, C = 'HKCU\\Software\\Classes\\' + PROGID;
   const add = (key, name, val) => reg(['add', key, ...(name ? ['/v', name] : ['/ve']), '/t', 'REG_SZ', '/d', val, '/f']);
@@ -3072,6 +3071,7 @@ async function checkDefault() {
   return v;
 }
 async function makeDefault() {
+  if (PROFILE.separate) return;
   await registerBrowser();
   // Windows only lets the user pick the default browser: open the settings page for our app
   shell.openExternal('ms-settings:defaultapps?registeredAppUser=' + encodeURIComponent('3zT Browser'));
@@ -3170,8 +3170,8 @@ app.whenReady().then(async () => {
     try { const r = importChromeExtensions(); console.log('[3zT] extensions imported:', r.imported.map(x => x.name).join(', ')); } catch (e) { console.warn('extension import failed', e.message); }
     settings.data.extImported = true; settings.save();
   }
-  try { mergeBuiltInExtensions(); } catch (e) { console.warn('merge failed', e.message); }
-  try { retireTikTokView(); } catch (e) { console.warn('TikTok View retire failed', e.message); }
+  if (!PROFILE.separate) try { mergeBuiltInExtensions(); } catch (e) { console.warn('merge failed', e.message); }
+  if (!PROFILE.separate) try { retireTikTokView(); } catch (e) { console.warn('TikTok View retire failed', e.message); }
   if (settings.data.hideRules) { delete settings.data.hideRules; settings.save(); }   // obsolete setting (per-site hide rules)
   // all extensions load at the same time (not one after another): the window opens sooner
   await Promise.all([

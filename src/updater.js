@@ -15,6 +15,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 const { app, net } = require('electron');
+const PROFILE = require('./profile');
 
 const REPO = 'abogzah559-wq/3zT-Browser';
 const API = process.env.TZT_UPDATE_URL || `https://api.github.com/repos/${REPO}/releases/latest`;
@@ -37,9 +38,12 @@ const dir = () => path.join(app.getPath('userData'), 'update');
 const pendingFile = () => path.join(dir(), 'pending.json');
 const lockFile = () => path.join(dir(), 'installing.lock');
 
+// a copy on a separate profile leaves the installed one alone, unless a test serves it an update
+const OFF = PROFILE.separate && !process.env.TZT_UPDATE_URL;
+
 /* only a copy installed by our setup updates itself (the uninstaller sits next to the exe) */
 function installed() {
-  if (process.platform !== 'win32' || !app.isPackaged) return false;
+  if (process.platform !== 'win32' || !app.isPackaged || OFF) return false;
   return fs.existsSync(path.join(path.dirname(process.execPath), 'unins000.exe'));
 }
 
@@ -262,6 +266,7 @@ function takeUpdated(lang) {
 
 function start(opts = {}) {
   log = opts.log || log;
+  if (OFF) return false;
   cleanup();
   if (!installed() && !process.env.TZT_UPDATE_URL) return false;
   clearTimeout(timer);
