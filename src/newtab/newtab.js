@@ -501,6 +501,7 @@ function setLang(){
   const to=AI[S.aiDest].name; $('ai').textContent='✦ '+to; $('ai').title=en()?`Ask ${to} (Ctrl+Enter)`:`اسأل ${to} (Ctrl+Enter)`;
   $('aiMore').title=en()?'Where the AI button goes':'وجهة زر الـ AI'; $('aiMore').setAttribute('aria-label',$('aiMore').title); showAiMenu(false);
   $('fontName').placeholder='Segoe UI';
+  document.title=en()?'New tab':'تبويب جديد';
   document.documentElement.lang=S.lang; document.documentElement.dir=en()?'ltr':'rtl'; tick();
 }
 $('lang').onchange=e=>{S.lang=e.target.value;try{tzt.setLang(S.lang);}catch(err){}apply();if(S.src!=='off')loadTiles();};

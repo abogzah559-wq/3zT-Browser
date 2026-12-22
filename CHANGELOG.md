@@ -51,6 +51,7 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
 - 3zT's own dark mode and Dark Reader no longer get in each other's way.
 - Extensions that use the `browser` name of Chrome's functions, uBlock Origin Lite for one, did not start: what Electron
   does not have is filled in under both names now.
+- The tab of the new tab page was called by its Arabic name in the English interface.
 - Settings or bookmarks that could not be written because another program held the file are written again a moment later.
 - The setup: an app folder that another program is using stays whole and the update goes in the next time, the browser is
   opened again only after the new version is in place, and two setups cannot run at the same time.

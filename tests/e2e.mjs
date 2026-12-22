@@ -77,7 +77,7 @@ async function smoke() {
     const errs = await pageErrors(c);
     const title = await c.ev('document.title');
     await shot(c, 'page-' + file.replace('.html', ''));
-    ok(`page ${file} opens without errors`, !errs.length && !!title, errs.length ? errs.slice(0, 3).join(' | ') : `title "${title}"`);
+    ok(`page ${file} opens without errors, titled in the language of the interface`, !errs.length && !!title && /[\u0600-\u06ff]/.test(title) === (LANG === 'ar'), errs.length ? errs.slice(0, 3).join(' | ') : `title "${title}"`);
     c.close();
   }
   // a normal website loads
