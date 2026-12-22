@@ -48,9 +48,6 @@ jobs:
       matrix:
         what: ${{ fromJSON(needs.plan.outputs.list) }}
     name: ${{ needs.plan.outputs.what }} ${{ matrix.what }}
-    env:
-      TZT_PROFILE: ${{ runner.temp }}\profile
-      WHAT: ${{ needs.plan.outputs.what }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -60,6 +57,9 @@ jobs:
           base: ${{ needs.plan.outputs.what == 'noise' && github.sha || env.BASE }}
       - name: Run
         shell: pwsh
+        env:
+          TZT_PROFILE: ${{ runner.temp }}\profile
+          WHAT: ${{ needs.plan.outputs.what }}
         run: |
           $what, $kind = '${{ matrix.what }}' -split ' '
           # a weaker computer: two processor cores (programs started from here get the same two)
