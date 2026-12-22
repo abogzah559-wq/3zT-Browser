@@ -235,14 +235,14 @@ async function loadAllExtensions(session, extensionsPath, options = {}) {
   let extensions = await discoverExtensions(extensionsPath);
   extensions = filterOutdatedExtensions(extensions);
   d("discovered %d extension(s) in %s", extensions.length, extensionsPath);
-  for (const ext of extensions) {
+  await Promise.all(extensions.map(async (ext) => {
     try {
       let extension;
       if (ext.type === "store") {
         const existingExt = sessionExtensions.getExtension(ext.id);
         if (existingExt) {
           d("skipping loading existing extension %s", ext.id);
-          continue;
+          return;
         }
         d("loading extension %s", `${ext.id}@${ext.manifest.version}`);
         extension = await sessionExtensions.loadExtension(ext.path);
@@ -252,7 +252,7 @@ async function loadAllExtensions(session, extensionsPath, options = {}) {
       }
       if (extension && extension.manifest.manifest_version === 3 && extension.manifest.background?.service_worker) {
         const scope = `chrome-extension://${extension.id}`;
-        await session.serviceWorkers.startWorkerForScope(scope).catch(() => {
+        session.serviceWorkers.startWorkerForScope(scope).catch(() => {
           console.error(`Failed to start worker for extension ${extension.id}`);
         });
       }
@@ -260,7 +260,7 @@ async function loadAllExtensions(session, extensionsPath, options = {}) {
       console.error(`Failed to load extension from ${ext.path}`);
       console.error(error);
     }
-  }
+  }));
 }
 async function findExtensionInstall(extensionId, extensionsPath) {
   const extensionPath = path2.join(extensionsPath, extensionId);
