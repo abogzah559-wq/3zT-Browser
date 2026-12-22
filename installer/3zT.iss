@@ -64,6 +64,12 @@ ar.WelcomeLabel2=بيتم تثبيت 3zT، متصفح خفيف مبني على �
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
+; 3zT's own code is replaced as a whole: files a version no longer has do not stay behind
+[InstallDelete]
+Type: filesandordirs; Name: "{app}\resources\app"
+Type: filesandordirs; Name: "{app}\resources\app.old"
+Type: filesandordirs; Name: "{app}\resources\app.next"
+
 [Files]
 Source: "..\dist\3zT\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
@@ -102,6 +108,8 @@ Filename: "{app}\{#AppExe}"; Parameters: "{code:RelaunchParams}"; Flags: nowait;
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\resources\app"
+Type: filesandordirs; Name: "{app}\resources\app.old"
+Type: filesandordirs; Name: "{app}\resources\app.next"
 
 [Code]
 { silent updates (src/updater.js): the browser writes these files in %APPDATA%\3zT Browser\update }
