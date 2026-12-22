@@ -15,6 +15,7 @@ import http from 'node:http';
 import { ytrulesUnit } from './ytrules.mjs';
 import { OUT, sleep, poll, launch, connect, shot, freshProfile, processes, endProcess } from './lib/browser.mjs';
 import { ok, results, report } from './lib/report.mjs';
+import { TT_PAGE } from './lib/tiktok-page.mjs';
 
 const argv = process.argv.slice(2);
 const exe = argv.find(a => !a.startsWith('--'));
@@ -848,17 +849,7 @@ async function song() {
 /* the TikTok / Instagram layout (src/inject/social-view.*), on a local page built like TikTok's 2026 feed:
    the parts are marked and moved (buttons and caption in the bottom-right corner above the video bar, hidden until
    the eye button is pressed; arrows fixed at the screen's left edge); after a "redesign" (TikTok's names changed) they are still found by
-   what they contain; with no video nothing is moved; the setting turns it off */
-const TT_PAGE = `<!doctype html><meta charset="utf-8"><title>tt</title><style>body{margin:0;background:#111;color:#fff}button{background:#333;color:#fff}</style>
-<div data-e2e="anchoring-player-column" style="position:relative;width:900px;height:700px">
- <article data-e2e="recommend-list-item-container"><section data-e2e="feed-video"><video id=v src="/clip.mp4" muted autoplay loop playsinline style="display:block;width:400px;height:700px;margin:0 auto;object-fit:contain;background:#000"></video></section></article>
- <div data-e2e="anchoring-chrome-host" style="position:absolute;inset:0;pointer-events:none"><div style="pointer-events:auto">
-  <div data-e2e="anchoring-engagement-vertical" style="position:absolute;left:20px;bottom:80px;width:48px"><div data-e2e="like-icon"><button>L</button><strong data-e2e="like-count">1</strong></div><div data-e2e="comment-icon"><button>C</button></div><div data-e2e="share-icon"><button>S</button></div></div>
-  <div data-e2e="anchoring-description-layer" style="position:absolute;left:80px;right:0;bottom:64px"><a data-e2e="video-author-avatar" href="#">@author</a><div data-e2e="video-desc">a caption</div></div>
-  <div data-e2e="anchoring-playback-chrome" style="position:absolute;left:0;right:0;bottom:0;height:60px"></div>
- </div></div>
- <div data-e2e="anchoring-scroll-controls" style="position:absolute;left:20px;top:300px;transform:translateY(-10px)"><div><button data-e2e="feed-navigation-prev">^</button><button data-e2e="feed-navigation-next">v</button></div></div>
-</div>`;
+   what they contain; with no video nothing is moved; the setting turns it off (tests/social-layout.mjs: nothing jumps while the window changes size) */
 async function socialView() {
   const vid = path.join(OUT, 'clip.mp4');
   if (!fs.existsSync(vid)) { console.log('::notice title=tiktok layout::no test video (made by the downloader test on Windows); skipped'); return; }
