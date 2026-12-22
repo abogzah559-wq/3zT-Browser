@@ -5,10 +5,10 @@ import { launch, connect, sleep, poll, OUT } from './lib/browser.mjs';
 import { makeProfile } from './lib/profiles.mjs';
 
 const [, , EXE, APP] = process.argv, BOX = { x: 160, y: 40, width: 1440, height: 900 };
-const VIDEO = 'https://archive.org/details/BigBuckBunny_124';   // CC BY (Blender Foundation)
+const VIDEO = 'https://video.blender.org/videos/watch/6402b77c-b61f-4a06-96ca-c8420a2becf4';   // Big Buck Bunny, CC BY (Blender Foundation)
 await makeProfile('clean', { settings: { lang: 'en', bounds: BOX, onboarded: true } });
 const b = launch({ exe: path.resolve(EXE), app: APP, port: 9481, args: APP ? ['--no-sandbox'] : [] });
-const shot = (name, r = [BOX.x, BOX.y, BOX.x + BOX.width, BOX.y + BOX.height]) => { execFileSync(process.platform === 'win32' ? 'python' : 'python3', ['-c', `from PIL import ImageGrab; ImageGrab.grab(bbox=(${r})).save(r'${path.join(OUT, name + '.png')}')`]); console.log(name, r.join()); };
+const shot = (name, r = [BOX.x, BOX.y + 1, BOX.x + BOX.width, BOX.y + BOX.height]) => { execFileSync(process.platform === 'win32' ? 'python' : 'python3', ['-c', `from PIL import ImageGrab; ImageGrab.grab(bbox=(${r})).save(r'${path.join(OUT, name + '.png')}')`]); console.log(name, r.join()); };
 const page = async match => connect(await b.find(match, 40));
 const step = async (name, f) => { try { await f(); } catch (e) { console.log(name, e.message); } };
 
@@ -30,7 +30,9 @@ await step('downloader', async () => {
   const m = await page('newtab/media.html'); await sleep(1500);
   await m.ev(`(() => { const i = document.querySelector('#url, input[type=url], input[type=text], input:not([type])'); i.value = '${VIDEO}'; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()`);
   await poll(() => m.ev(`/bunny/i.test(document.body.innerText)`), 300000, 1000); await sleep(4000);
-  shot('downloader', JSON.parse(await m.ev(`JSON.stringify([screenX, screenY, screenX + outerWidth, screenY + outerHeight])`)));
+  await m.ev(`(async v => { v.muted = true; await v.play().catch(() => 0); v.currentTime = 75; await new Promise(r => { v.onseeked = r; setTimeout(r, 20000); }); v.pause(); })(document.getElementById('pvv')), 1`, true); await sleep(6000);
+  const edge = process.platform === 'win32' ? 8 : 0;   // (the invisible border of a window on Windows)
+  shot('downloader', JSON.parse(await m.ev(`JSON.stringify([screenX + ${edge}, screenY + 1, screenX + outerWidth - ${edge}, screenY + outerHeight - ${edge}])`)));
   await m.ev(`document.querySelectorAll('details').forEach(d => { d.open = true; }), 1`); console.log((await m.ev('document.body.innerText')).slice(0, 1200));
 });
 await b.stop(); process.exit(0);
