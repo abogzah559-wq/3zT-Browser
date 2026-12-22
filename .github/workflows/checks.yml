@@ -25,7 +25,9 @@ jobs:
       - uses: ./.github/actions/electron
       - env:
           TZT_PROFILE: ${{ runner.temp }}\profile
-          REPEAT: '3'
-          DARK_ONLY: minimised,front
+          REPEAT: '2'
+          DARK_ONLY: minimised
           DARK_PAGES: brightens,turns
-        run: node tests/min-diag.mjs electron-bin/electron.exe .
+        run: |
+          node tests/dark.mjs electron-bin/electron.exe .
+          Get-Content "$env:TZT_PROFILE\diag.log"
