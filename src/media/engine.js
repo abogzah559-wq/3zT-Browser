@@ -52,10 +52,13 @@ class MediaEngine {
     this.procs = new Set();
     this.asked = new Map();       // window -> its newest question about a link
     this.tools = new Tools({ dir: path.join(opts.dir, 'tools'), packedDir: opts.packedDir, from: opts.toolsFrom, fetch: opts.fetch, run: (bin, a) => this.run(bin, a),
-      log: (...a) => this.log(...a), changed: () => this.changed(null) });
+      log: (...a) => this.log(...a), changed: () => this.changed(null), quiet: opts.quiet });
   }
   log(...a) { try { this.o.log && this.o.log(...a); } catch (e) {} }
-  changed(job) { try { this.o.onChange && this.o.onChange(job); } catch (e) {} }
+  changed(job) {
+    if (job && job.plan && job.state !== 'running') job.plan = job.tries = [];   // (they hold the site's cookies)
+    try { this.o.onChange && this.o.onChange(job); } catch (e) {}
+  }
 
   /* ---------- tools ---------- */
   paths() { return this.tools.paths(); }
@@ -67,8 +70,13 @@ class MediaEngine {
     if ([...this.jobs.values()].some(j => j.state === 'running')) throw new Error('busy-update');
     return this.tools.refresh(0);
   }
-  /* something failed: is there a newer tool than the one that was used (its count)? */
-  async newer(count) { try { await this.tools.refresh(HOUR); } catch (e) {} return this.tools.count !== count; }
+  /* something failed: is there a newer tool than the one that was used (its count)? The error does not wait long for the
+     answer, and longer only for a newer tool that is on its way (one that comes too late is used the next time) */
+  async newer(k, count) {
+    const look = this.tools.refresh(HOUR, k), wait = ms => Promise.race([look, new Promise(r => setTimeout(r, ms))]);
+    await wait(this.o.wait || 12000); if (this.tools.coming.has(k)) await wait(60000);
+    return this.tools.count[k] !== count;
+  }
 
   /* ---------- processes ---------- */
   run(bin, args, env) {
@@ -165,7 +173,7 @@ class MediaEngine {
      infoId: the link's details from the preview, so yt-dlp starts downloading at once instead of reading the page again */
   async startVideo({ url, mode, q, trim, cookies, partition, winId, start, end, exact, infoId }) {
     if ([...this.jobs.values()].filter(j => j.kind === 'video' && j.state === 'running').length >= MAX_JOBS) throw new Error('busy');
-    const job = this.newJob('video', url, { mode: mode === 'audio' ? 'audio' : 'video', trim: !!trim && mode !== 'audio', stage: 'tools', partition: partition || null, winId, cookies });
+    const job = this.newJob('video', url, { mode: mode === 'audio' ? 'audio' : 'video', trim: !!trim && mode !== 'audio', stage: 'tools', partition: partition || null, winId });
     const cut = isFinite(+start) && isFinite(+end) && +end - +start > 0.2 ? { s: Math.max(0, +start), e: +end } : null;
     const cached = this.infoFile(infoId, url);
     const known = infoId && this.infos.get(String(infoId));
@@ -201,8 +209,9 @@ class MediaEngine {
     if (job.lastErr) this.log('failed:', job.lastErr.slice(0, 300));
     if (!job.tries.length) {   // every way failed: once more, if there is a newer tool than the one that was used
       job.stage = 'tools'; this.changed(job);
-      if (await this.newer(job.tool)) job.tries = job.plan.slice();
+      const better = await this.newer('ytdlp', job.tool);
       if (job.state !== 'running') { fs.rm(job.dir, { recursive: true, force: true }, () => {}); return this.changed(job); }
+      if (better) job.tries = job.plan.slice();
     }
     p = this.paths();
     const t = job.tries.shift();
@@ -217,7 +226,7 @@ class MediaEngine {
     }
     if (t.info && fs.existsSync(t.info)) args.push('--load-info-json', t.info); else args.push('--', job.url);
     this.log('yt-dlp', job.url, job.mode, t.part ? 'part' : '', t.info ? 'cached' : '', t.cookies ? 'with cookies' : '');
-    job.tool = this.tools.count;
+    job.tool = this.tools.count.ytdlp;
     const pr = job.proc = this.run(p.ytdlp, args, this.o.jsRuntime ? { ...ENV, ELECTRON_RUN_AS_NODE: '1' } : ENV);
     let err = '', final = '', part = 0, last = 0;
     const onLine = l => {
@@ -378,13 +387,13 @@ class MediaEngine {
     await this.use();
     const mine = {}; this.asked.set(key, mine);
     for (let again = false; ;) {
-      const tool = this.tools.count; let r;
+      const tool = this.tools.count.ytdlp; let r;
       for (const c of ways(url, cookies)) {
         r = await this.read({ url, cookies: c, key, way: !!c && ways(url, cookies).length > 1 });
         if (!r.error || r.error === 'cancelled') return r;
         this.log('no details:', r.error.slice(0, 300));
       }
-      if (again || !(await this.newer(tool))) return r;
+      if (again || !(await this.newer('ytdlp', tool))) return r;
       if (this.asked.get(key) !== mine) return { error: 'cancelled' };
       again = true;   // once more, with the newer tool
     }
@@ -448,7 +457,7 @@ class MediaEngine {
     return this.public(job);
   }
   photos(job, cookies, again) {
-    const { url } = job, tool = this.tools.count, p = this.paths();
+    const { url } = job, tool = this.tools.count.gallerydl, p = this.paths();
     job.stage = '';
     const files = path.join(job.dir, 'files'); fs.mkdirSync(files, { recursive: true });
     const args = ['--no-colors', '-D', files, '--range', '1-' + MAX_IMAGES, ...this.commonArgs(job, cookies), '--', url];
@@ -475,7 +484,7 @@ class MediaEngine {
         rest.sort((a, b) => fs.statSync(a).mtimeMs - fs.statSync(b).mtimeMs).forEach(add);
       } catch (e) {}
       if (job.items.length) job.state = 'done';
-      else if (!again && await this.newer(tool) && job.state === 'running') return this.photos(job, cookies, true);
+      else if (!again && await this.newer('gallerydl', tool) && job.state === 'running') return this.photos(job, cookies, true);
       else if (job.state === 'running') { job.state = 'error'; job.error = this.cleanErr(err) || 'no-photos'; }
       this.changed(job);
     });

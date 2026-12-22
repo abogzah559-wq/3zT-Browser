@@ -13,14 +13,14 @@ import { ok, report } from './lib/report.mjs';
 const { MediaEngine } = createRequire(import.meta.url)('../src/media/engine.js');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), '3zt-tools-')), says = path.join(root, 'says.jsonl'), sleep = ms => new Promise(r => setTimeout(r, ms));
 /* a yt-dlp that writes down how it was called and fails or works as told by the link: need=account (only with it),
-   need=2 (only the second version), broken (never), slow */
+   need=2 (only the second version or a newer one), broken (never), slow */
 const tool = v => `#!${process.execPath}
 const fs = require('fs'), path = require('path'), a = process.argv.slice(2), at = n => a[a.indexOf(n) + 1], url = a.includes('--') ? a.at(-1) : JSON.parse(fs.readFileSync(at('--load-info-json'))).asked;
 const cookies = a.includes('--cookies') ? fs.readFileSync(at('--cookies'), 'utf8') : '', q = new URL(url).searchParams;
 fs.appendFileSync(${JSON.stringify(says)}, JSON.stringify({ v: ${v}, url, cookies: /SAPISID/.test(cookies), read: a.includes('-J'), info: a.includes('--load-info-json'), part: a.includes('--download-sections') }) + '\\n');
 const no = t => { console.error('ERROR: [test] ' + t); process.exit(1); };
 if (q.get('need') === 'account' && !cookies) no('Private video. Sign in if you have been granted access');
-if (q.get('need') === '2' && ${v} < 2 || q.has('broken') || q.has('only') && !a.includes('-J')) no('Unable to download API page');
+if (+q.get('need') > ${v} || q.has('broken') || q.has('only') && !a.includes('-J')) no('Unable to download API page');
 if (a.includes('-J')) { console.log(JSON.stringify({ title: 'clip', duration: 5, asked: url, formats: [{ height: 720, vcodec: 'avc1', acodec: 'mp4a', url: 'https://x/', protocol: 'https' }] })); process.exit(0); }
 setTimeout(() => { const f = path.join(at('-P'), 'clip.mp4'); fs.writeFileSync(f, 'video ' + ${v}); console.log('3ZTF ' + f); }, q.has('slow') ? 2500 : 0);
 `;
@@ -33,19 +33,20 @@ put('yt-dlp', tool(1)); put('gallery-dl', '#!/bin/sh\nexit 1\n'); put('ffmpeg/ff
 const web = { yt: tool(1), sum: '', down: false, asked: 0, taken: 0 }, sha = t => crypto.createHash('sha256').update(t).digest('hex');
 const srv = http.createServer((q, r) => {
   if (web.down) { r.writeHead(503); return r.end(); }
+  if (web.hang) return void (web.held = [...web.held || [], r]);
   if (q.url === '/sums') { web.asked++; return r.end(`${'0'.repeat(64)}  yt-dlp\n${web.sum || sha(web.yt)}  yt-dlp.exe\n`); }
-  if (q.url === '/yt') { web.taken++; return r.end(web.yt); }
-  if (q.url === '/api') return r.end(JSON.stringify({ assets: [{ name: 'gallery-dl.exe', browser_download_url: `${at}/g` }, { name: 'SHA256SUMS', browser_download_url: `${at}/gsum` }] }));
+  if (q.url === '/yt') { web.taken++; if (web.stall) { r.setHeader('Content-Length', web.yt.length); return r.write(web.yt.slice(0, 50)); } return r.end(web.yt); }
+  if (q.url === '/api') return setTimeout(() => r.end(JSON.stringify({ assets: [{ name: 'gallery-dl.exe', browser_download_url: `${at}/g` }, { name: 'SHA256SUMS', browser_download_url: `${at}/gsum` }] })), web.slowPhotos || 0);
   if (q.url === '/gsum') return r.end(`${sha('#!/bin/sh\nexit 1\n')} gallery-dl.exe\n`);
   r.writeHead(404); r.end();
 });
 await new Promise(done => srv.listen(0, '127.0.0.1', done)); const at = `http://127.0.0.1:${srv.address().port}`;
 const from = { ytdlp: { name: 'yt-dlp.exe', url: at + '/yt', sums: at + '/sums', share: [0, 15] }, gallerydl: { name: 'gallery-dl.exe', api: at + '/api', share: [15, 30] } };
-let n = 0; const engine = (dir = path.join(root, 'p' + n++)) => new MediaEngine({ dir, packedDir: packed, outDir: () => path.join(root, 'out'), fetch, toolsFrom: from });
+let n = 0; const engine = (dir = path.join(root, 'p' + n++), more) => new MediaEngine({ ...more, dir, packedDir: packed, outDir: () => path.join(root, 'out'), fetch, toolsFrom: from });
 const account = [{ name: 'SAPISID', value: 'x', domain: '.youtube.com', path: '/', secure: true }], calls = () => { const t = fs.existsSync(says) ? fs.readFileSync(says, 'utf8').trim() : ''; fs.rmSync(says, { force: true }); return t ? t.split('\n').map(l => JSON.parse(l)) : []; };
 const how = l => l.map(c => (c.read ? 'read' : c.info ? 'known' : 'get') + (c.part ? '-part' : '') + (c.cookies ? '+account' : '') + (c.v > 1 ? ' v' + c.v : '')).join(', ');
 const get = async (m, url, o = {}) => { const j = await m.startVideo({ url, mode: 'video', q: 'best', cookies: account, ...o }); for (;;) { const s = m.get(j.id); if (!s || s.state !== 'running') return s; await sleep(30); } };
-const YT = 'https://www.youtube.com/watch?v=x', look = async m => { while (m.tools.looking) await m.tools.looking; };
+const YT = 'https://www.youtube.com/watch?v=x', look = async m => { while (m.tools.looking) await m.tools.looking.all; };
 
 /* ---------- the ways to a video ---------- */
 let m = engine(), r = await get(m, YT); ok('YouTube: a public video is taken without your account', r.state === 'done' && how(calls()) === 'get', r.error);
@@ -67,7 +68,8 @@ m = engine(dir); await get(m, YT); await look(m); ok('the same day it is not loo
 old(2 * 3600e3); web.sum = 'a'.repeat(64); m = engine(dir); r = await get(m, YT + '&need=2'); c = how(calls());
 ok('a file without the published checksum is never used', r.state === 'error' && web.taken === 1 && !/v2/.test(c) && names() === 'yt-dlp', `${c} | ${names()}`); m.close();
 old(2 * 3600e3); web.sum = ''; web.down = true; m = engine(dir); r = await get(m, YT + '&need=2'); ok('without a connection the error is shown, and what is there stays', r.state === 'error' && /API page/.test(r.error) && names() === 'yt-dlp', r.error); calls();
-web.down = false; r = await get(m, YT + '&need=2'); c = how(calls()); ok('a failed download brings the newer tool and is tried again with it', r.state === 'done' && c === 'get, get+account, get v2', c);
+web.down = false; web.asked = 0; await get(m, YT + '&need=2'); c = how(calls()); ok('for a few minutes it is not looked for again', web.asked === 0 && c === 'get, get+account', c);
+m.tools.failed -= 6 * 60e3; r = await get(m, YT + '&need=2'); c = how(calls()); ok('a failed download brings the newer tool and is tried again with it', r.state === 'done' && c === 'get, get+account, get v2', c);
 ok('the newer one is used from now on', names() === ['yt-dlp', name2].join() && (await get(m, YT)).state === 'done' && how(calls()) === 'get v2', names());
 web.asked = 0; r = await get(m, YT + '&broken'); c = how(calls()); ok('one that fails anyway is not tried for ever', r.state === 'error' && c === 'get v2, get+account v2' && web.asked === 0, c); m.close();
 m = engine(dir); await get(m, YT); ok('after a restart too', how(calls()) === 'get v2');
@@ -76,6 +78,18 @@ const at3 = Date.now() - t0; r = await get(m, YT); c = how(calls()); ok('a day l
 m = engine(dir); await get(m, YT); await sleep(200); ok('the next start deletes the one before', how(calls()) === 'get v3' && names() === ['yt-dlp', 'yt-dlp-' + sha(web.yt).slice(0, 8)].join(), names());
 ok('the button: the newest is here', JSON.stringify(await m.updateTools()) === '{"ytdlp":"same","gallerydl":"same"}'); m.close();
 put('yt-dlp', tool(4)); m = engine(dir); web.yt = tool(4); await get(m, YT); await look(m); await sleep(200); c = how(calls()); ok('a newer setup brings its own', c === 'get v4' && names() === 'yt-dlp', `${c} | ${names()}`); m.close();
+/* ---------- what is slow, silent or full ---------- */
+const since = async f => { const t = Date.now(); return [await f(), Date.now() - t]; };
+old(2 * 3600e3); web.yt = tool(6); web.stall = true; m = engine(dir, { quiet: 1200, wait: 300 }); let [x, ms] = await since(() => get(m, YT + '&need=6'));
+ok('a download of the tool that stands still is given up, and the error is shown', x.state === 'error' && /API page/.test(x.error) && ms < 4000 && !names().includes('new'), `${ms} ms ${names()}`); web.stall = false;
+m.tools.failed = 0; web.hang = true; [x, ms] = await since(() => m.info({ url: YT + '&need=6', cookies: [], key: 1 })); ok('nobody answers: the error does not wait for it', !!x.error && ms < 1500, `${ms} ms`);
+for (const q of web.held || []) q.end(); web.hang = false; await look(m); m.tools.failed = 0; fs.mkdirSync(path.join(T, 'ytdlp.new')); [x, ms] = await since(() => get(m, YT + '&need=6')); fs.rmdirSync(path.join(T, 'ytdlp.new'));
+ok('a tool that cannot be written: the error is shown', x.state === 'error' && ms < 3000, `${ms} ms`);
+m.tools.failed = 0; web.slowPhotos = 4000; [x, ms] = await since(() => get(m, YT + '&need=6')); ok('a video does not wait for the photo tool', x.state === 'done' && ms < 3000, `${ms} ms ${x.error}`); web.slowPhotos = 0; await look(m);
+ok('the cookies are not kept with what is finished', !JSON.stringify([...m.jobs.values()].map(j => ({ ...j, proc: 0 }))).includes('SAPISID')); m.close(); calls();
+const day = d => { const f = path.join(packed, 'yt-dlp'), t = Date.now() / 1000 + d * 86400; fs.utimesSync(f, t, t); };
+put('yt-dlp', tool(4) + '//'); day(-3); m = engine(dir); await get(m, YT); c = how(calls()); ok('a setup made before the newest one was fetched does not bring an older one back', c === 'get v6', c); m.close();
+put('yt-dlp', tool(4)); day(0); m = engine(dir); await get(m, YT); await look(m); m.close(); calls();
 web.yt = tool(5); old(2 * 3600e3); m = engine(dir); i = await m.info({ url: YT + '&need=2', cookies: [], key: 7 }); ok('the preview works with what is there', i.title === 'clip' && web.asked >= 1); m.close();
 srv.close(); fs.rmSync(root, { recursive: true, force: true });
 process.exit(report('media tools'));

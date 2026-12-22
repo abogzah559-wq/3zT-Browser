@@ -10,11 +10,12 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { pipeline } = require('stream/promises');
 
 const isWin = process.platform === 'win32';
 const exe = n => n + (isWin ? '.exe' : '');
 const MINE = /^(yt-dlp|gallery-dl)-[0-9a-f]{8}(\.exe)?$/;   // the name of a newer one
-const DAY = 24 * 3600e3, HOUR = 3600e3;
+const DAY = 24 * 3600e3, HOUR = 3600e3, SOON = 5 * 60e3;
 const FROM = {
   ytdlp: { file: exe('yt-dlp'), name: 'yt-dlp.exe', url: 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe', sums: 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS', share: [0, 15] },
   gallerydl: { file: exe('gallery-dl'), name: 'gallery-dl.exe', api: 'https://codeberg.org/api/v1/repos/mikf/gallery-dl/releases/latest', share: [15, 30] },
@@ -24,14 +25,16 @@ const SELF = ['ytdlp', 'gallerydl'];   // the two that follow the sites
 const hashOf = f => new Promise((res, rej) => { const h = crypto.createHash('sha256'); fs.createReadStream(f).on('data', d => h.update(d)).on('error', rej).on('end', () => res(h.digest('hex'))); });
 
 class Tools {
-  /* o: { dir, packedDir (what came with the setup), fetch, run(program, args), log, changed(), from (tests) } */
+  /* o: { dir, packedDir (what came with the setup), fetch, run(program, args), log, changed(), from and quiet (tests) } */
   constructor(o) {
     this.o = o; this.dir = o.dir; this.from = o.from || FROM;
     this.stampF = path.join(this.dir, 'packed.json');   // the setup's files that were copied, the newer ones, when they were last looked for
     this.setup = null;        // running first-time setup (a promise)
     this.setupState = null;   // { stage, pct } while it runs
-    this.looking = null;      // running look for newer ones (a promise)
-    this.count = 0;           // how often a tool was replaced since the start
+    this.looking = null;      // running look for newer ones: { all, ytdlp, gallerydl } (promises)
+    this.coming = new Set();  // of these, the ones a newer version was found for: it is being fetched
+    this.failed = 0;          // when a look was in vain last
+    this.count = { ytdlp: 0, gallerydl: 0 };   // how often each was replaced since the start
   }
   stamp() { if (!this.known) { this.known = {}; try { this.known = JSON.parse(fs.readFileSync(this.stampF, 'utf8')) || {}; } catch (e) {} } return this.known; }
   note(more) { this.known = { ...this.stamp(), ...more }; try { fs.writeFileSync(this.stampF, JSON.stringify(this.known)); } catch (e) {} }
@@ -44,16 +47,17 @@ class Tools {
     return { ytdlp: this.file('ytdlp'), gallerydl: this.file('gallerydl'), ffmpegDir: ff };
   }
   copyPacked() {
-    // copied again only when a setup brought different files (the newest are then looked for at the first use); the note
-    // is written only for files that were really copied
+    // copied again only when a setup brought different files (the newest are then looked for at the first use, and one
+    // fetched after that setup was made stays); the note is written only for files that were really copied
     const pk = this.packed(); if (!pk) return;
     fs.mkdirSync(this.dir, { recursive: true });
     const stamp = this.stamp();
     for (const k of SELF) {
       const f = FROM[k].file, src = path.join(pk, f), dst = path.join(this.dir, f);
-      let id = ''; try { const st = fs.statSync(src); id = st.size + ':' + Math.round(st.mtimeMs); } catch (e) { continue; }
+      let id = '', made = 0; try { const st = fs.statSync(src); made = st.mtimeMs; id = st.size + ':' + Math.round(made); } catch (e) { continue; }
       if (fs.existsSync(dst) && stamp[f] === id) continue;
-      try { fs.copyFileSync(src, dst); this.note({ [f]: id, [k]: '', looked: 0 }); } catch (e) { this.o.log('tool copy failed', f, e.message); }
+      const mine = this.file(k), keep = mine !== dst && fs.statSync(mine).mtimeMs > made;
+      try { fs.copyFileSync(src, dst); this.note({ [f]: id, ...(keep ? {} : { [k]: '', looked: 0 }) }); } catch (e) { this.o.log('tool copy failed', f, e.message); }
     }
     this.tidy();
   }
@@ -89,25 +93,28 @@ class Tools {
     const t = this.from[k];
     if (!t.api) return { url: t.url, sum: await this.sum(t.sums, t.name) };
     const all = (await (await this.get(t.api, t.name)).json()).assets || [], at = n => (all.find(x => x.name === n) || {}).browser_download_url;
-    if (!at(t.name) || !at('SHA256SUMS')) throw new Error(t.name + ': release files not found');
+    if (![t.name, 'SHA256SUMS'].every(n => String(at(n)).startsWith(new URL(t.api).origin + '/'))) throw new Error(t.name + ': release files not found');
     return { url: at(t.name), sum: await this.sum(at('SHA256SUMS'), t.name) };
   }
-  /* downloaded and checked; what does not have the published checksum is deleted, never used */
+  /* downloaded and checked; what does not have the published checksum is deleted, never used. A connection that goes
+     quiet for half a minute is given up */
   async fetch(k, dest, n) {
-    const { share, name } = this.from[k], r = await this.o.fetch(n.url, { headers: { 'User-Agent': '3zT' } });
-    if (!r.ok || !r.body) throw new Error(`${name}: HTTP ${r.status}`);
-    const total = +r.headers.get('content-length') || 0, out = fs.createWriteStream(dest), h = crypto.createHash('sha256'), reader = r.body.getReader();
-    let got = 0, last = 0;
+    const { share, name } = this.from[k], stop = new AbortController(), h = crypto.createHash('sha256');
+    let timer = 0, got = 0, last = 0, quiet; const silence = new Promise((res, rej) => { quiet = () => { rej(new Error(name + ': the connection went quiet')); stop.abort(); }; }), alive = () => { clearTimeout(timer); timer = setTimeout(quiet, this.o.quiet || 30000); };
+    silence.catch(() => {}); alive();
     try {
-      for (;;) {
-        const { done, value } = await reader.read(); if (done) break;
-        const b = Buffer.from(value); h.update(b); got += b.length;
-        if (!out.write(b)) await new Promise(res => out.once('drain', res));
-        if (this.setup && total && Date.now() - last > 300) { last = Date.now(); this.setupState = { stage: name, pct: Math.round(share[0] + (share[1] - share[0]) * got / total) }; this.o.changed(); }
-      }
-      await new Promise((res, rej) => out.end(e => (e ? rej(e) : res())));
+      const r = await Promise.race([this.o.fetch(n.url, { headers: { 'User-Agent': '3zT' }, signal: stop.signal }), silence]);
+      if (!r.ok || !r.body) throw new Error(`${name}: HTTP ${r.status}`);
+      const total = +r.headers.get('content-length') || 0, reader = r.body.getReader();
+      await pipeline(async function* () {
+        for (;;) {
+          const { done, value } = await Promise.race([reader.read(), silence]); if (done) return;
+          alive(); h.update(value); got += value.length; yield Buffer.from(value);
+          if (this.setup && total && Date.now() - last > 300) { last = Date.now(); this.setupState = { stage: name, pct: Math.round(share[0] + (share[1] - share[0]) * got / total) }; this.o.changed(); }
+        }
+      }.bind(this), fs.createWriteStream(dest));
       if (h.digest('hex') !== n.sum) throw new Error(`${name}: checksum mismatch (download damaged or changed)`);
-    } catch (e) { out.destroy(); fs.rmSync(dest, { force: true }); throw e; }
+    } catch (e) { try { fs.rmSync(dest, { force: true }); } catch (x) {} throw e; } finally { clearTimeout(timer); }
   }
   async install() {
     fs.mkdirSync(this.dir, { recursive: true });
@@ -136,30 +143,34 @@ class Tools {
   }
 
   /* ---------- staying current ---------- */
-  /* looks for newer ones unless that was done less than `age` ago. Answers { ytdlp, gallerydl }: 'new', 'same' or what
-     went wrong; null when it is too early to look again */
-  refresh(age) {
-    if (this.looking) return this.looking;
-    if (!isWin && !this.o.from) return Promise.resolve(null);
-    if (Date.now() - (this.stamp().looked || 0) < age && Date.now() >= (this.stamp().looked || 0)) return Promise.resolve(null);
-    this.looking = (async () => {
-      const r = {};
-      for (const k of SELF) {
+  /* looks for newer ones unless that was done less than `age` ago, or in vain a few minutes ago. Answers { ytdlp,
+     gallerydl }: 'new', 'same' or what went wrong; null when it is too early to look again. With `only`: as soon as that
+     one is known */
+  refresh(age, only) {
+    if (!this.looking) {
+      const since = t => (Date.now() < t ? Infinity : Date.now() - t);
+      if (!isWin && !this.o.from || since(this.stamp().looked || 0) < age || age && since(this.failed) < SOON) return Promise.resolve(null);
+      const look = async k => {
         try {
           const n = await this.newest(k);
-          if (n.sum === await hashOf(this.file(k))) { r[k] = 'same'; continue; }
+          if (n.sum === await hashOf(this.file(k))) return 'same';
+          this.coming.add(k);
           const part = path.join(this.dir, k + '.new'), name = `${path.parse(FROM[k].file).name}-${n.sum.slice(0, 8)}${path.extname(FROM[k].file)}`;
           await this.fetch(k, part, n);
           if (!isWin) fs.chmodSync(part, 0o755);
           fs.renameSync(part, path.join(this.dir, name));
-          this.note({ [k]: name }); this.count++; r[k] = 'new';
-        } catch (e) { r[k] = String(e.message || e); }
-      }
-      this.o.log('newest tools:', JSON.stringify(r));
-      if (r.ytdlp === 'same' || r.ytdlp === 'new') this.note({ looked: Date.now() });   // (without a connection: again the next time)
-      return r;
-    })().finally(() => { this.looking = null; });
-    return this.looking;
+          this.note({ [k]: name }); this.count[k]++; return 'new';
+        } catch (e) { return String(e.message || e); } finally { this.coming.delete(k); }
+      };
+      const [ytdlp, gallerydl] = SELF.map(look);
+      this.looking = { ytdlp, gallerydl, all: Promise.all([ytdlp, gallerydl]).then(([a, b]) => {
+        const r = { ytdlp: a, gallerydl: b }; this.looking = null;
+        this.o.log('newest tools:', JSON.stringify(r));
+        if (/^(same|new)$/.test(a)) this.note({ looked: Date.now() }); else this.failed = Date.now();
+        return r;
+      }) };
+    }
+    return only ? this.looking[only] : this.looking.all;
   }
 }
 
