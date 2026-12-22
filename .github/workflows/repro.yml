@@ -1,0 +1,22 @@
+name: Reported problems
+on: { push: { branches: ['check/repro*'] } }
+permissions: { contents: read }
+jobs:
+  repro:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - uses: ./.github/actions/two-versions
+        with: { base: f5d7a32aac0d6bab1c56982a5e234a6d551cb254 }
+      - shell: pwsh
+        env: { TZT_PROFILE: '${{ runner.temp }}\profile' }
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction SilentlyContinue
+          node tests/repro.mjs base\dist\3zT\3zT.exe
+          $env:SCALES = '1'; $env:SITE = 'https://www.tiktok.com/foryou'; node tests/social-layout.mjs base\dist\3zT\3zT.exe
+          exit 0
+      - uses: actions/upload-artifact@v4
+        with: { name: repro, path: tests/out/ }
