@@ -198,6 +198,10 @@ async function loadAll(from) {
     ...settings.data.extensions.slice().map(p => loadExtensionDir(p).catch(e => console.warn('extension failed', p, e.message))),
     setupWebStore().catch(e => console.warn('web store failed', e.message))
   ]);
+  /* The scripts extensions put into pages are read only after `loadExtension` has answered, and a page opened before that
+     never gets them: Dark Reader was not at work on the first page after most starts. They are read by the same queue that
+     looks for an extension's folder, so an answer about a folder that is not there means: all read. */
+  if (extApi().getAllExtensions().length) await extApi().loadExtension(path.join(app.getPath('userData'), 'no-such-extension')).catch(() => {});
   for (const ev of ['extension-loaded', 'extension-unloaded']) extApi().on(ev, from.changed);
 }
 
