@@ -22,6 +22,8 @@ const tally = {}, check = (what, good, detail) => { const t = tally[what] = tall
 const tell = () => { for (const [what, t] of Object.entries(tally)) { ok(what, !t.bad.length, `${t.n - t.bad.length} of ${t.n}${t.bad.length ? ': ' + t.bad.slice(0, 4).join(' | ') : ''}`); delete tally[what]; } };
 const size = (c, [width, height], deviceScaleFactor) => c.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor, mobile: false });
 const bar = async code => { const tb = await b.toolbar(); try { return await tb.ev(code, true); } finally { tb.close(); } };
+// (of several such pages, the one on screen)
+const front = async what => poll(async () => { for (const t of (await b.targets()).filter(t => t.type === 'page' && t.url.includes(what))) { const c = await connect(t); if (await c.ev(`document.visibilityState`) === 'visible') return c; c.close(); } }, 15000);
 const set = (k, v) => bar(`ui.send('set', ${JSON.stringify(k)}, ${JSON.stringify(v)}), 1`);
 
 /* ---------- the window buttons ---------- */
@@ -34,9 +36,10 @@ const meet = (a, c) => a[0] < c[2] && c[0] < a[2] && a[1] < c[3] && c[1] < a[3];
 async function buttons() {
   const media = async () => connect(await b.find('newtab/media.html', 40));
   await b.go(PAGE); await sleep(1500); await b.go('3zt://downloads'); const dp = await connect(await b.find('downloads.html')); await sleep(800); await dp.ev('tzt.mediaWindow(), 1'); dp.close();
+  const normal = (await b.find('ui/toolbar.html')).id;
   const priv = await poll(async () => { await bar(`ui.send('tab', 'incognito'), 1`); await sleep(2500); return (await b.targets()).filter(t => t.url.includes('ui/toolbar.html')).length > 1; }, 9000, 100);
   ok('a normal, a private and the downloader window are open', priv && !!(await b.find('newtab/media.html', 20)));
-  const windows = [...(await b.targets()).filter(t => t.type === 'page' && t.url.includes('ui/toolbar.html')).map((t, i) => [i ? 'second' : 'first', t]), ['downloader', await b.find('newtab/media.html')]];
+  const windows = [...(await b.targets()).filter(t => t.type === 'page' && t.url.includes('ui/toolbar.html')).map(t => [t.id === normal ? 'normal' : 'private', t]).sort(), ['downloader', await b.find('newtab/media.html')]];
   for (const lang of LANGS) for (const side of ['auto', 'left', 'right']) for (const y of [0, -4, 17, 54]) {
     await set('lang', lang); await set('winSide', side); await set('winY', y); await sleep(450);
     const want = side === 'auto' ? (lang === 'en' ? 'right' : 'left') : side;
@@ -63,7 +66,8 @@ async function buttons() {
   ok('and back to where they were', await top() === before && await bar(`document.getElementById('winctl').dataset.side`) === 'left');
   // what they do, in the browser's window and the downloader's (this needs a real desktop: Windows)
   const real = async code => { const c = await media(); try { return await c.ev(code, true); } finally { c.close(); } };
-  if (WIN) for (const [name, ev] of [['the browser', bar], ['the downloader', real]]) {
+  const own = async code => { const c = await connect((await b.targets()).find(t => t.id === windows[0][1].id)); try { return await c.ev(code, true); } finally { c.close(); } };   // (not `bar`: that is the window used last)
+  if (WIN) for (const [name, ev] of [['the browser', own], ['the downloader', real]]) {
     const title = () => ev(`document.getElementById('wMax').title`), w = () => ev('outerWidth'), a = [await title(), await w()];
     await ev(`document.getElementById('wMax').click(), 1`); await sleep(1500); const m = [await title(), await w()];
     await ev(`document.getElementById('wMax').click(), 1`); await sleep(1500); const r = [await title(), await w()];
@@ -80,7 +84,7 @@ async function buttons() {
 
 /* ---------- the clock and the date ---------- */
 async function clock() {
-  await b.go('', true); const c = await connect(await b.find('newtab.html')); await sleep(1500);
+  await b.go('', true); const c = await front('newtab.html'); await sleep(1500);
   const fonts = JSON.parse(await c.ev(`JSON.stringify(Object.keys(FONTS).filter(k => k !== 'sys'))`));
   // an uploaded font with measurements that make no sense: Tajawal's letters, raised, in a very tall line
   await c.ev(`(async () => { const f = ${JSON.stringify(process.env.LOOKS_FONT ? fs.readFileSync(process.env.LOOKS_FONT).toString('base64') : '')}; if (f) await put('font', new Blob([Uint8Array.from(atob(f), x => x.charCodeAt(0))])); })()`);
@@ -126,7 +130,7 @@ async function clock() {
 
 /* ---------- the AI button's list ---------- */
 async function ai() {
-  const page = async () => { await b.go('', true); const c = await connect(await b.find('newtab.html')); await c.send('Page.bringToFront'); await poll(() => c.ev(`typeof showAiMenu === 'function'`)); await sleep(700);
+  const page = async () => { await b.go('', true); const c = await front('newtab.html'); await c.send('Page.bringToFront'); await poll(() => c.ev(`typeof showAiMenu === 'function'`)); await sleep(700);
     // where it goes is only written down; the page stays
     await c.send('Page.enable'); await c.send('Fetch.enable', { patterns: [{ urlPattern: 'https://*', resourceType: 'Document', requestStage: 'Request' }] }); c.went = [];
     c.on(m => { if (m.method === 'Fetch.requestPaused') { c.went.push(m.params.request.url); c.send('Fetch.failRequest', { requestId: m.params.requestId, errorReason: 'Aborted' }); } }); return c; };

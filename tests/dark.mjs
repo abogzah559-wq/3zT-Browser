@@ -69,6 +69,7 @@ const picture = async c => {   // (a window that is just coming back has no pict
    profile) made the page over by itself; then its styles say what it wants, and nothing may change that a second time */
 async function judge(b, name, how, host) {
   const c = await connect(await b.find(host)), [x, y, d] = JSON.parse(await c.ev(AT)), p = await picture(c), want = KIND === 'heavy' ? JSON.parse(await c.ev(`JSON.stringify(getComputedStyle(document.getElementById('bar')).backgroundColor.match(/\\d+/g).slice(0, 3).map(Number))`)) : [255, 255, 255], white = p.at(x * d, y * d), ground = p.at(x * d, (y - 60) * d), edge = p.at(p.width / 2, 8 * d); c.close();
+  if (KIND === 'heavy' && name === 'light') count('Dark Reader itself made the light page over', lum(want) < 0.25, `${host} bar's style ${want}`);
   if (PAGES[name].dark) count(`${name}, ${how}: white parts stay white`, far(white, want) <= 14 && lum(ground) < 0.25, `${host} bar ${white} (its style: ${want}), page ${ground}`);
   else count(`${name}, ${how}: darkened`, lum(ground) < 0.25, `${host} page ${ground}`);
   await sleep(1000);
@@ -90,7 +91,8 @@ async function again(b, host, want) {
   const flipped = seen.filter(([w, g]) => far(w, want) > 25 && far(w, g) > 6);
   count('second visit: right from the first picture', seen.length > 0 && !flipped.length && (KIND === 'heavy' || seen.some(([w]) => far(w, want) <= 25)), `${host} ${seen.length} pictures, ${JSON.stringify(flipped.slice(0, 2))}`);
 }
-const names = NAMES, hostOf = (name, how, i) => `${name}-${how}-${i}.dark${i}${how}.test`, url = h => `http://${h}/`;
+// (the stand-in for a page of Dark Reader is for the profile without it: the real one cleans its marks away)
+const names = NAMES.filter(n => KIND !== 'heavy' || n !== 'reader'), hostOf = (name, how, i) => `${name}-${how}-${i}.dark${i}${how}.test`, url = h => `http://${h}/`;
 const win = async (b, cmd) => { const tb = await b.toolbar(); await tb.ev(`ui.send('win', '${cmd}'), 1`); tb.close(); };
 
 let b = start(); await b.firstPage(); await sleep(6000);
