@@ -235,6 +235,7 @@ async function loadAllExtensions(session, extensionsPath, options = {}) {
   let extensions = await discoverExtensions(extensionsPath);
   extensions = filterOutdatedExtensions(extensions);
   d("discovered %d extension(s) in %s", extensions.length, extensionsPath);
+  const started = [];
   await Promise.all(extensions.map(async (ext) => {
     try {
       let extension;
@@ -252,15 +253,16 @@ async function loadAllExtensions(session, extensionsPath, options = {}) {
       }
       if (extension && extension.manifest.manifest_version === 3 && extension.manifest.background?.service_worker) {
         const scope = `chrome-extension://${extension.id}`;
-        session.serviceWorkers.startWorkerForScope(scope).catch(() => {
+        started.push(session.serviceWorkers.startWorkerForScope(scope).catch(() => {
           console.error(`Failed to start worker for extension ${extension.id}`);
-        });
+        }));
       }
     } catch (error) {
       console.error(`Failed to load extension from ${ext.path}`);
       console.error(error);
     }
   }));
+  return { started: Promise.all(started) };
 }
 async function findExtensionInstall(extensionId, extensionsPath) {
   const extensionPath = path2.join(extensionsPath, extensionId);
@@ -891,12 +893,14 @@ async function installChromeWebStore(opts = {}) {
   }
   registerWebStoreApi(webStoreState);
   await import_electron5.app.whenReady();
+  let loaded = {};
   if (loadExtensions) {
-    await loadAllExtensions(session, extensionsPath, { allowUnpacked: allowUnpackedExtensions });
+    loaded = await loadAllExtensions(session, extensionsPath, { allowUnpacked: allowUnpackedExtensions });
   }
   if (autoUpdate) {
     void initUpdater(webStoreState);
   }
+  return loaded;
 }
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {

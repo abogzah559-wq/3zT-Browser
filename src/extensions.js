@@ -13,6 +13,13 @@ const FEAT = require('./features');
 const PROFILE = require('./profile');
 
 let windowOf = () => undefined, logError = console.warn;   // (from main.js, see loadAll)
+/* The scripts extensions put into pages are read only after `loadExtension` has answered, and a page that begins before that
+   never gets them: Dark Reader was not at work on the first page after most starts. They are read by the same queue that
+   looks for an extension's folder, so an answer about a folder that is not there means: all read. Some extensions name
+   their scripts only when their worker runs (uBlock Origin Lite), so that is waited for too. Meanwhile the first website is
+   asked for, and waits with its first line (its question to the browser is answered then). */
+let reading = null;
+const whenRead = f => { if (reading) reading.then(f); else f(); };
 
 const extApi = () => session.defaultSession.extensions;
 /* the folder with the manifest: this one, or one just inside it */
@@ -92,7 +99,7 @@ async function setupWebStore() {
   const CWS = require('./vendor/chrome-web-store');
   // patch every store download for Electron before it is loaded (keeps its update address so it can update)
   globalThis.__tztCwsUnpacked = dir => { try { return EXT.patch(dir, shim(), { keepUpdateUrl: true }); } catch (e) { console.warn('patch failed', e.message); } };
-  await CWS.installChromeWebStore({
+  return CWS.installChromeWebStore({
     session: session.defaultSession, extensionsPath: storeRoot(), loadExtensions: true, autoUpdate: true,
     beforeInstall: async d => {
       if (process.env.TZT_E2E === '1') return { action: 'allow' };   // automated tests only
@@ -194,15 +201,15 @@ async function loadAll(from) {
   if (!PROFILE.separate) try { mergeBuiltInExtensions(); } catch (e) { console.warn('merge failed', e.message); }
   if (!PROFILE.separate) try { retireTikTokView(); } catch (e) { console.warn('TikTok View retire failed', e.message); }
   // all at the same time, not one after another
-  await Promise.all([
+  const loaded = await Promise.all([
     ...settings.data.extensions.slice().map(p => loadExtensionDir(p).catch(e => console.warn('extension failed', p, e.message))),
     setupWebStore().catch(e => console.warn('web store failed', e.message))
   ]);
-  /* The scripts extensions put into pages are read only after `loadExtension` has answered, and a page opened before that
-     never gets them: Dark Reader was not at work on the first page after most starts. They are read by the same queue that
-     looks for an extension's folder, so an answer about a folder that is not there means: all read. */
-  if (extApi().getAllExtensions().length) await extApi().loadExtension(path.join(app.getPath('userData'), 'no-such-extension')).catch(() => {});
+  if (extApi().getAllExtensions().length) {
+    const queue = () => extApi().loadExtension(path.join(app.getPath('userData'), 'no-such-extension')).catch(() => {}), web = loaded.at(-1);
+    reading = Promise.race([Promise.all([queue(), web && web.started]).then(queue), new Promise(done => setTimeout(done, 2000))]).then(() => { reading = null; });
+  }
   for (const ev of ['extension-loaded', 'extension-unloaded']) extApi().on(ev, from.changed);
 }
 
-module.exports = { STORE_URL, extApi, extInfo, listExtensions, pinnedExtensions, importAgain, addExtensionFolder, loadExtensionDir, removeExtension, loadAll };
+module.exports = { STORE_URL, extApi, extInfo, listExtensions, pinnedExtensions, importAgain, addExtensionFolder, loadExtensionDir, removeExtension, loadAll, whenRead };

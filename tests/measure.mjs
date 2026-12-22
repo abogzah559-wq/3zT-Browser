@@ -6,7 +6,8 @@
 // The two sides take turns (a b b a …). what:
 //   start    program started → its first window on screen, after emptying the file memory (cold) and again (warm),
 //            for a new and a long used profile, and the same for Chrome
-//   link     started with a link and 8 saved tabs: the link asked for, its page ready, how many pages were loaded
+//   link     started with a link and 8 saved tabs: the link asked for, its page ready, how many pages were loaded; the
+//            website is on this computer, and then one that takes 100 ms to answer
 //   second   a link opened while 3zT runs, 20 times: the link asked for
 //   pages    messages pages wait for, work per network request, messages to the toolbar, delays of the main process
 //   browse   10 minutes of browsing: files written while everything waits
@@ -51,13 +52,15 @@ const DO = {
       const dir = profile(s, 'link');
       await makeProfile('heavy', { dir, tabs: 8, site: site.url, active: site.url + '/tab/active' });
       const warm = launch({ ...s.plain, profile: dir }); await sleep(9000); await warm.quit();
-      site.reset();
-      const t = Date.now(), b = launch({ ...s.plain, args: [...s.plain.args, site.url + '/link'], profile: dir });
-      const ready = await poll(() => site.ready.find(x => x.url === '/link'), 60000, 20), hit = site.hits.find(x => x.url === '/link');
-      await sleep(5000);
-      put('Start with a link: asked for', 'ms', s.name, hit ? hit.t - t : null); put('Start with a link: page ready', 'ms', s.name, ready ? ready.t - t : null);
-      put('Start with a link: pages loaded', '', s.name, site.hits.filter(x => x.dest === 'document').length);
-      await b.quit();
+      for (const [url, label] of [['/link', 'Start with a link'], ['/link?away=100', 'Start with a link, website 100 ms away']]) {
+        site.reset();
+        const t = Date.now(), b = launch({ ...s.plain, args: [...s.plain.args, site.url + url], profile: dir });
+        const ready = await poll(() => site.ready.find(x => x.url === url), 60000, 20), hit = site.hits.find(x => x.url === url);
+        await sleep(5000);
+        put(`${label}: asked for`, 'ms', s.name, hit ? hit.t - t : null); put(`${label}: page ready`, 'ms', s.name, ready ? ready.t - t : null);
+        put(`${label}: pages loaded`, '', s.name, site.hits.filter(x => x.dest === 'document').length);
+        await b.quit(); await sleep(1000);
+      }
     }
     site.stop();
   },

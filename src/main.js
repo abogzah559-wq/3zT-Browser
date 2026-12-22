@@ -1990,7 +1990,8 @@ function setupSiteIpc() {
     if (!topFrame(e) || !host) { e.returnValue = {}; return; }   // (the first answer is the one that is sent)
     if (!t) { e.returnValue = { pk: pkMode(), fp: fpSeed(host), dark: darkOf(privateOf(e.sender), host) }; return; }   // a popup window
     t.dark = { state: darkOf(t.win, host), sure: false };
-    e.returnValue = { ...siteCfg(host), dark: t.dark.state };
+    const answer = { ...siteCfg(host), dark: t.dark.state };
+    EXT.whenRead(() => { try { e.returnValue = answer; } catch (x) {} });   // (the page may be gone by then)
   });
   // the page has found out whether it is dark (darkmode.js), and is on screen
   ipcMain.on('dark:is', (e, state, learn) => {
