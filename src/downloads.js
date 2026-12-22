@@ -11,24 +11,26 @@
  */
 const fs = require('fs');
 const path = require('path');
+const makeStore = require('./store');
 
 class DownloadManager {
-  constructor({ app, store, settings, notify, aria = null, log = () => {} }) {
+  constructor({ app, settings, notify, aria = null, log = () => {} }) {
     this.app = app;
     this.aria = aria;                 // Aria2 (src/aria2.js), or null
     this.log = log;
     this.ariaLive = new Map();        // id -> { gid, rec } of a download aria2 is doing (rec kept: a private window's list may be gone)
     this.ariaTimer = null;
-    this.store = store;               // makeStore('downloads.json', [])
+    // anything that was running when the browser closed can be resumed
+    this.store = makeStore('downloads.json', [], { later: true, fix: list => list.filter(Boolean).map(r => {   // (private downloads are saved as null)
+      if (r.state === 'progressing' || r.state === 'paused') r.state = 'interrupted';
+      delete r.handing; return r;
+    }) });
     this.settings = settings;
     this.notify = notify;             // (rec, event) => void   event: 'start' | 'update' | 'done'
     this.live = new Map();            // id -> Electron DownloadItem
     this.speed = new Map();           // id -> { t, b, v }
     this.seq = Date.now();
     this.session = [];                // ids downloaded since the browser opened (the bar's download list)
-    // anything that was running when the browser closed can be resumed
-    this.store.data = this.store.data.filter(Boolean);   // (private downloads are saved as null)
-    for (const r of this.store.data) { if (r.state === 'progressing' || r.state === 'paused') r.state = 'interrupted'; delete r.handing; }
   }
 
   list() { return this.store.data; }

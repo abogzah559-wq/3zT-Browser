@@ -9,6 +9,13 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
   row, the version before it is put back and opens, and the failed one is not downloaded again.
 
 ### Changed
+- The window opens first, and the rest is read behind it: history, icons, downloads, extensions, the block lists and the
+  cookie popup rules. Websites still wait for the last three, so nothing gets past them on the first page.
+- Opening 3zT with a link loads that link alone; the tabs of last time sleep until they are opened.
+- A tab opened in the background has its real size from the beginning (sites used to be laid out for a width of zero).
+- The new tab page shows its clock and search box before its video, and asks Google Fonts only for a font you chose.
+- The block lists are kept as tables that need no parsing: ready in 2 ms instead of 33, with a tenth of the memory.
+- `logs\startup.jsonl` keeps the times of the last 30 starts, on the computer only.
 - The installer puts 3zT's own code in as a whole, beside the one in use, and swaps the two at the end: files a version
   no longer has do not stay behind.
 

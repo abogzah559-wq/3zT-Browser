@@ -228,31 +228,6 @@ function installOnQuit() {
   } catch (e) { log('install on quit failed', e && e.message); try { fs.unlinkSync(lockFile()); } catch (x) {} return false; }
 }
 
-/* called first thing on start: an update is being installed right now -> ask the setup to open
-   3zT again (with the same arguments) when it is done, and close this copy at once */
-function waitIfInstalling() {
-  if (process.platform !== 'win32') return false;
-  let at = 0; try { at = +fs.readFileSync(lockFile(), 'utf8') || fs.statSync(lockFile()).mtimeMs; } catch (e) { return false; }
-  if (Date.now() - at > 3 * 60 * 1000) { try { fs.unlinkSync(lockFile()); } catch (e) {} return false; }   // stale
-  const q = quoteArg;
-  try { fs.writeFileSync(path.join(dir(), 'relaunch.flag'), process.argv.slice(1).map(q).join(' ')); } catch (e) { return false; }
-  return true;
-}
-
-/* one command-line argument the way Windows reads it back (CommandLineToArgvW):
-   backslashes are only special right before a quote, so they are doubled there */
-function quoteArg(a) {
-  a = String(a);
-  if (a && !/[\s"]/.test(a)) return a;
-  let out = '"', bs = 0;
-  for (const ch of a) {
-    if (ch === '\\') { bs++; continue; }
-    if (ch === '"') { out += '\\'.repeat(bs * 2 + 1) + '"'; bs = 0; continue; }
-    out += '\\'.repeat(bs) + ch; bs = 0;
-  }
-  return out + '\\'.repeat(bs * 2) + '"';
-}
-
 /* leftovers of an update that is already installed (or older than this version) */
 function cleanup() {
   try {
@@ -284,4 +259,4 @@ function start(opts = {}) {
   return true;
 }
 
-module.exports = { quoteArg, start, check, installOnQuit, settled, waitIfInstalling, takeUpdated, installed, newer, notesFor, signedText };
+module.exports = { start, check, installOnQuit, settled, takeUpdated, installed, newer, notesFor, signedText };

@@ -105,6 +105,8 @@ jobs:
         run: node tests/songid.mjs
       - name: TikTok layout names (checks, merging, the copy on GitHub)
         run: node tests/social.mjs
+      - name: Ad blocker (its decisions against a plain reading of the lists)
+        run: node tests/adblock.mjs
 
   e2e:
     name: Installed browser (${{ matrix.lang }}, ${{ matrix.profile }} profile${{ matrix.folder && ', Arabic folder name' }}, ${{ matrix.os }})
@@ -130,6 +132,11 @@ jobs:
           E2E_LANG: ${{ matrix.lang }}
           E2E_PROFILE: ${{ matrix.profile }}
         run: node tests/e2e.mjs "${{ steps.app.outputs.exe }}" --store
+      - name: Opening with a link, 20 times
+        if: matrix.profile == 'clean'
+        env:
+          TZT_PROFILE: ${{ runner.temp }}\start
+        run: node tests/startup.mjs "${{ steps.app.outputs.exe }}"
       - name: Uninstall test
         shell: pwsh
         run: |

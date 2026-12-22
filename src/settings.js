@@ -1,0 +1,17 @@
+'use strict';
+/*
+ * The settings file. Read before anything else: some choices are for Chromium's own start.
+ */
+const makeStore = require('./store');
+
+const settings = makeStore('settings.json', {
+  lang: 'ar', memorySaverMin: 15, restoreTabs: true, extensions: [], bookmarksImported: false,
+  favImported: false, ntpImported: false, hwAccel: true,
+  adblock: true, adAllow: [], adBlockedTotal: 0,
+  ytAds: true, dlAsk: true, pinnedExt: [], extImported: false, pwNever: [],
+  perfMode: 'normal', sponsorBlock: true, sbCats: ['sponsor', 'selfpromo', 'interaction'], twitchAds: true, ytClean: {}, mergedExt: false
+});
+const early = { ...settings.data };   // what this run started with (a change to some settings waits for the next start)
+const T = (ar, en) => (settings.data.lang === 'en' ? en : ar);
+
+module.exports = { settings, early, T };

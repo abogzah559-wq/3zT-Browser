@@ -9,34 +9,27 @@ const {
   app, BaseWindow, BrowserWindow, WebContentsView, ipcMain, Menu, session, dialog,
   screen, net, shell, clipboard, nativeImage, safeStorage, protocol, webContents, desktopCapturer, nativeTheme
 } = require('electron');
-const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { pathToFileURL } = require('url');
 const PROFILE = require('./profile');
-const CI = require('./chrome-import');
+const { settings, early, T } = require('./settings');
+const makeStore = require('./store');
+const START = require('./startlog');
+const { hostOf, normUrl } = require('./urls');
 const { AdBlocker } = require('./adblock');
-const EXT = require('./ext-import');
-const PW = require('./passwords');
+const AC = require('./autoconsent');
+const EXT = require('./extensions');
 const FEAT = require('./features');
-const { DownloadManager } = require('./downloads');
-const { Aria2 } = require('./aria2');
-const { LinkCleaner } = require('./cleanlinks');
 const UPD = require('./updater');
 const PERM = require('./permissions');
 const { knownMediaPage } = require('./media/detect');
 const { site: siteOf } = require('./domains');
 const YTRULES = require('./ytrules');
-const SONGID = require('./songid');
-const { SocialLayout } = require('./sociallayout');
+const WINDOWS = require('./default-browser');
 
-// an update is being installed right now: open again by itself as soon as it is done
-if (UPD.waitIfInstalling()) process.exit(0);
 if (process.platform === 'win32') app.setAppUserModelId(PROFILE.appId);
-
-/* settings that must be known before the app is ready */
-const early = (() => { try { return JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'settings.json'), 'utf8')); } catch (e) { return {}; } })();
 if (early.hwAccel === false) app.disableHardwareAcceleration();
 
 /* ---------- lighter Chromium ---------- */
@@ -70,9 +63,6 @@ if (early.hwAccel !== false) {
   app.userAgentFallback = `Mozilla/5.0 (${plat}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`;
 })();
 
-const gotLock = app.requestSingleInstanceLock();
-if (!gotLock) { app.quit(); }
-
 /* never block the browser with an error box: log it (console + logs/3zt.log, kept small) and keep going */
 const LOG_FILE = path.join(app.getPath('userData'), 'logs', '3zt.log');
 function logError(kind, err) {
@@ -83,17 +73,6 @@ function logError(kind, err) {
     try { if (fs.statSync(LOG_FILE).size > 1024 * 1024) fs.renameSync(LOG_FILE, LOG_FILE + '.old'); } catch (e) {}
     fs.appendFileSync(LOG_FILE, text);
   } catch (e) {}
-}
-/* how long the browser takes to open: kept in the log when the window shows later than 3 s after the program
-   started (a cold start after Windows boots is the slow one), with the time each part of the start took */
-const START = { marks: [] };
-const startMark = name => { if (!START.done) START.marks.push(name + ' ' + Math.round(performance.now())); };
-function startShown() {
-  if (START.done) return; START.done = true;
-  UPD.settled();
-  const ms = Math.round(performance.now());
-  if (process.env.TZT_TIMING) console.log('[timing] window shown', ms, 'ms');
-  if (ms > 3000) logError('slow start', `${ms} ms: ${START.marks.join(', ')}`);
 }
 process.on('uncaughtException', err => logError('uncaught', err));
 process.on('unhandledRejection', err => logError('unhandled', err));
@@ -126,7 +105,6 @@ const PRELOAD_TAB = path.join(SRC, 'preload-newtab.js');
 const ICON = path.join(SRC, '..', 'assets', process.platform === 'win32' ? 'icon.ico' : 'icon.png');
 const ICON_OPT = fs.existsSync(ICON) ? { icon: ICON } : {};
 
-const STRIP = 56;
 const same = (u, base) => !!u && (u === base || u.startsWith(base + '#') || u.startsWith(base + '?'));
 const isNewtab = u => !u || same(u, NEWTAB_URL);
 const isHistory = u => same(u, HISTORY_URL);
@@ -141,29 +119,24 @@ const isInternal = u => isNewtab(u) || isHistory(u) || isTasks(u) || isPasswords
 const readerSrc = u => { try { const x = new URL(u).searchParams.get('u') || ''; return /^https?:\/\//i.test(x) ? x : ''; } catch (e) { return ''; } };
 const shownUrl = u => (isNewtab(u) ? '' : isHistory(u) ? '3zt://history' : isTasks(u) ? '3zt://tasks' : isPasswords(u) ? '3zt://passwords' : isSettings(u) ? '3zt://settings' : isDownloads(u) ? '3zt://downloads' : isReader(u) ? readerSrc(u) : u);
 
-/* ---------- tiny JSON stores (debounced, atomic save) ---------- */
-function makeStore(name, def) {
-  const f = () => path.join(app.getPath('userData'), name);
-  let data;
-  try { data = JSON.parse(fs.readFileSync(f(), 'utf8')); } catch (e) { data = null; }
-  if (Array.isArray(def)) { if (!Array.isArray(data)) data = []; }
-  else data = Object.assign(JSON.parse(JSON.stringify(def)), data && typeof data === 'object' ? data : {});
-  let t = null;
-  const flush = () => {
-    clearTimeout(t); t = null;
-    try { fs.writeFileSync(f() + '.tmp', JSON.stringify(data)); fs.renameSync(f() + '.tmp', f()); }
-    catch (e) { console.error('save failed', name, e.message); }
-  };
-  return { get data() { return data; }, set data(v) { data = v; this.save(); }, save() { if (!t) t = setTimeout(flush, 800); }, flush };
-}
-let settings, bookmarks, history, sessionStore, favStore, dl;
-let adblock = null;
+/* what is kept between runs: the windows need only the last session, the rest is read while they open */
+const sessionStore = makeStore('session.json', { windows: [] });
+const bookmarks = makeStore('bookmarks.json', { children: [] }, { later: true });
+const history = makeStore('history.json', [], { later: true });
+const favStore = makeStore('favicons.json', {}, { later: true });
+const stores = () => [settings, bookmarks, history, sessionStore, favStore, ...(dl ? [dl.store] : [])];
+const adblock = new AdBlocker(path.join(app.getPath('userData'), 'adblock'));
+let dl = null;             // downloads (src/downloads.js)
 let socialLayout = null;   // where TikTok's parts are (src/sociallayout.js)
-let linkCleaner = null;   // tracking parts off addresses (src/cleanlinks.js)
-let passwords = null;
-const stores = () => [settings, bookmarks, history, sessionStore, favStore].filter(Boolean);
+let linkCleaner = null;    // tracking parts off addresses (src/cleanlinks.js)
+let passwordStore = null;
+const passwords = () => passwordStore || (passwordStore = new (require('./passwords').PasswordStore)(path.join(app.getPath('userData'), 'passwords.json'), safeStorage));
 
-const T = (ar, en) => (settings && settings.data.lang === 'en' ? en : ar);
+/* websites wait for this at the start: the full block lists, the extensions and the cookie popup rules are there for
+   the very first page. The browser's own pages do not wait */
+let webOpen = false, openWeb, askWeb;
+const web = new Promise(done => { openWeb = () => { webOpen = true; done(); }; });
+const webAsked = new Promise(done => { askWeb = done; });   // (one is waiting)
 
 /* ---------- windows + tabs ---------- */
 const wins = [];
@@ -216,6 +189,10 @@ class Win {
       width: 1280, height: 800, minWidth: 560, minHeight: 320,
       frame: false, backgroundColor: '#000000', show: false, title: '3zT'
     }, b || {}, ICON_OPT));
+    // on screen at once: its bar and page fill in as they load
+    if (opts.maximized) this.win.maximize();
+    if (opts.show === 'behind') this.win.showInactive(); else if (opts.show !== false) this.win.show();
+    START.mark('window');
 
     this.ui = new WebContentsView({
       webPreferences: { preload: PRELOAD_UI, contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, partition: 'tzt-ui' }
@@ -225,15 +202,14 @@ class Win {
     this.ui.webContents.loadFile(UI_FILE);
     this.ui.webContents.on('before-input-event', (e, input) => { if (handleKey(this, input)) e.preventDefault(); });
     this.ui.webContents.once('did-finish-load', () => {
-      if (opts.maximized) this.win.maximize();
-      if (opts.show !== false) this.win.show();
-      startShown();
+      START.mark('bar'); UPD.settled();
       this.pushState();
       const t = this.active(); if (t && isNewtab(t.url)) this.focusAddress();
     });
 
     const w = this.win;
-    w.on('focus', () => { lastFocused = this; });
+    // (after a start with a link the other windows' tabs are asleep until their window is used)
+    w.on('focus', () => { lastFocused = this; const t = this.active(); if (t && t.discarded) this.activate(t.id); });
     w.on('blur', () => { setTimeout(() => { if (!BrowserWindow.getFocusedWindow() && !wins.some(x => !x.win.isDestroyed() && x.win.isFocused())) closeExtPopup(); }, 150); });
     for (const ev of ['move', 'minimize']) w.on(ev, () => closeExtPopup());
     w.on('resize', () => this.layout());
@@ -292,15 +268,16 @@ class Win {
   active() { return this.tabs.find(t => t.id === this.activeId) || null; }
   tab(id) { return this.tabs.find(t => t.id === id) || null; }
 
+  /* where a tab's page goes: under the bar, or the whole window */
+  pageArea(t) {
+    const { width, height } = this.win.getContentBounds(), top = this.htmlFs || isNewtab(t.url) ? 0 : this.stripH;
+    return { x: 0, y: top, width, height: Math.max(0, height - top) };
+  }
   layout() {
     const w = this.win; if (w.isDestroyed() || this.ui.webContents.isDestroyed()) return;
     const { width, height } = w.getContentBounds();
     const t = this.active();
-    if (t && t.view && !t.pip) {
-      const flush = this.htmlFs || isNewtab(t.url);
-      const top = this.stripH;
-      t.view.setBounds(flush ? { x: 0, y: 0, width, height } : { x: 0, y: top, width, height: Math.max(0, height - top) });
-    }
+    if (t && t.view && !t.pip) t.view.setBounds(this.pageArea(t));
     this.ui.setVisible(!this.htmlFs);
     // the tab's page is in the picture-in-picture window: the bar covers its place with a note (toolbar.js)
     const uh = (t && t.pip) || this.uiExpanded === true ? height : typeof this.uiExpanded === 'number' ? Math.min(height, this.uiExpanded)
@@ -391,7 +368,7 @@ class Win {
         loading: !!(t && t.loading),
         canGoBack: !!(wc && wc.navigationHistory.canGoBack()),
         canGoForward: !!(wc && wc.navigationHistory.canGoForward()),
-        bookmarked: !!(url && /^https?:/i.test(url) && findBookmark(url)),
+        bookmarked: !!(url && /^https?:/i.test(url) && bookmarks.loaded && findBookmark(url)),
         maximized: this.win.isMaximized(),
         fullscreen: this.win.isFullScreen(),
         lang: settings.data.lang,
@@ -405,7 +382,7 @@ class Win {
         adSiteOff: !!(url && /^https?:/i.test(url) && settings.data.adAllow.includes(AdBlocker.site(hostOf(url) || ''))),
         blocked: (t && t.blocked) || 0,
         blockedTotal: settings.data.adBlockedTotal || 0,
-        adRules: adblock ? adblock.ruleCount : 0,
+        adRules: adblock.ruleCount,
         perm: (() => {
           const o = PERM.originOf(url); if (!o || !perms) return null;
           const site = perms.site(o, partOf(t));
@@ -416,8 +393,8 @@ class Win {
         media: !!(t && (t.media || t.mediaSeen) && /^https?:/i.test(url)),
         reader: !!(t && t.readerable && /^https?:/i.test(url) && settings.data.reader !== false), readerOn: isReader(url),
         dl: dlSummary(),
-        isDefault: isDefaultCache, canDefault: process.platform === 'win32',
-        pinned: pinnedExtensions(),
+        isDefault: WINDOWS.isDefault(), canDefault: process.platform === 'win32',
+        pinned: webOpen ? EXT.pinnedExtensions() : [],
         versions: { app: app.getVersion(), chrome: process.versions.chrome }
       });
     }, 16);
@@ -557,11 +534,15 @@ function makeView(tab, fromOpener) {
   });
   if (tab.win.private) setupSession(view.webContents.session);
   view.setBackgroundColor(isNewtab(tab.url) ? '#000000' : PAGE_BG);
+  view.setBounds(tab.win.pageArea(tab));   // (a tab opened behind the others lays its page out for the real size too)
   const wc = view.webContents;
   if (tab.muted) wc.setAudioMuted(true);
 
   // links for other programs (mailto:, discord://, steam://...) go to Windows, like in Chrome
-  wc.on('will-frame-navigate', d => { if (isExternalUrl(d.url)) { d.preventDefault(); openExternalAsk(tab, d.url); } });
+  wc.on('will-frame-navigate', d => {
+    if (isExternalUrl(d.url)) { d.preventDefault(); openExternalAsk(tab, d.url); }
+    else if (!webOpen && d.isMainFrame && !isInternal(d.url)) { d.preventDefault(); loadInto(tab, d.url); }
+  });
   wc.setWindowOpenHandler(d => {
     if (isExternalUrl(d.url)) { openExternalAsk(tab, d.url); return { action: 'deny' }; }
     const pop = popupCheck(tab, d);
@@ -652,17 +633,17 @@ function makeView(tab, fromOpener) {
   return view;
 }
 
+const PAGES = [[isNewtab, NEWTAB_FILE], [isHistory, HISTORY_FILE], [isTasks, TASKS_FILE], [isPasswords, PASSWORDS_FILE], [isSettings, SETTINGS_FILE], [isDownloads, DOWNLOADS_FILE]];
 function loadInto(tab, url) {
-  const wc = tab.view.webContents;
-  tab.view.setBackgroundColor(isNewtab(url) ? '#000000' : PAGE_BG);
-  if (isNewtab(url)) wc.loadFile(NEWTAB_FILE).catch(() => {});
-  else if (isHistory(url)) wc.loadFile(HISTORY_FILE).catch(() => {});
-  else if (isTasks(url)) wc.loadFile(TASKS_FILE).catch(() => {});
-  else if (isPasswords(url)) wc.loadFile(PASSWORDS_FILE).catch(() => {});
-  else if (isSettings(url)) wc.loadFile(SETTINGS_FILE).catch(() => {});
-  else if (isDownloads(url)) wc.loadFile(DOWNLOADS_FILE).catch(() => {});
-  else if (isReader(url)) wc.loadURL(url).catch(() => {});
-  else wc.loadURL(url).catch(() => {});
+  const view = tab.view, wc = view.webContents, own = PAGES.find(([is]) => is(url));
+  view.setBackgroundColor(isNewtab(url) ? '#000000' : PAGE_BG);
+  tab.waiting = '';
+  if (own) wc.loadFile(own[1]).catch(() => {});
+  else if (webOpen || isReader(url)) wc.loadURL(url).catch(() => {});
+  else {
+    tab.waiting = url; tab.loading = true; askWeb();
+    web.then(() => { if (tab.view === view && tab.waiting === url && !wc.isDestroyed()) loadInto(tab, url); });
+  }
 }
 
 /* memory saver: tabs you haven't looked at for a while go to sleep (their RAM is freed).
@@ -709,7 +690,6 @@ setInterval(() => {
 let sessTimer = null;
 function saveSessionSoon() { if (quitting) return; clearTimeout(sessTimer); sessTimer = setTimeout(saveSession, 1000); }
 function saveSession() {
-  if (!sessionStore) return;
   sessionStore.data = {
     windows: wins.filter(w => !w.private && !w.win.isDestroyed()).map(w => ({
       bounds: w.win.isMaximized() || w.win.isFullScreen() ? (w.win.getNormalBounds ? w.win.getNormalBounds() : w.win.getBounds()) : w.win.getBounds(),
@@ -734,10 +714,8 @@ function addHistory(url, title) {
 }
 
 /* ---------- favicons: Chrome's own icons + icons of pages you visit ---------- */
-const normUrl = CI.normUrl;
-const hostOf = CI.hostOf;
 function cachedFavicon(url) {
-  if (!favStore || !/^https?:/i.test(url || '')) return '';
+  if (!favStore.loaded || !/^https?:/i.test(url || '')) return '';
   return favStore.data['u:' + normUrl(url)] || favStore.data['h:' + hostOf(url)] || '';
 }
 async function storeFavicon(tab, iconUrl) {
@@ -781,7 +759,7 @@ function smallIcon(data) {
 }
 // the icons saved before this: made small once, a little at a time, after the browser has started
 function shrinkStoredIcons() {
-  if (settings.data.iconsSmall || !favStore) return;
+  if (settings.data.iconsSmall) return;
   const keys = Object.keys(favStore.data).filter(k => typeof favStore.data[k] === 'string' && favStore.data[k].length > ICON_KEEP);
   let i = 0;
   const step = () => {
@@ -795,12 +773,13 @@ function shrinkStoredIcons() {
   };
   step();
 }
+const chromeImport = () => require('./chrome-import');   // (rarely needed)
 function bookmarkUrls(node = bookmarks.data, out = []) {
   for (const c of node.children || []) { if (c.url) out.push(c.url); if (c.children) bookmarkUrls(c, out); }
   return out;
 }
 function importChromeFavicons() {
-  const got = CI.readFavicons(app, bookmarkUrls());
+  const got = chromeImport().readFavicons(app, bookmarkUrls());
   for (const k of Object.keys(got)) { const v = smallIcon(got[k]); if (v) got[k] = v; else delete got[k]; }
   Object.assign(favStore.data, got); favStore.save();
   return Object.keys(got).length;
@@ -816,7 +795,7 @@ function findBookmark(url, node = bookmarks.data) {
   return null;
 }
 function importChromeBookmarks() {
-  const items = CI.readBookmarksBar(app);
+  const items = chromeImport().readBookmarksBar(app);
   const have = new Set(bookmarkUrls().map(normUrl));
   let added = 0;
   for (const it of items) { if (it.url && have.has(normUrl(it.url))) continue; bookmarks.data.children.push(it); added++; }
@@ -829,11 +808,11 @@ function importChromeBookmarks() {
 let pendingImport = null;
 function prepareNewtabImport() {
   try {
-    const r = CI.readNewtabSettings(app);
+    const r = chromeImport().readNewtabSettings(app);
     if (!r) return false;
     const s = Object.assign({}, r.settings);
     s.shiftX = 0;   // our bar is exactly centered, Chrome's needed an offset
-    const blobs = CI.readNewtabBlobs(r.profile, r.extId);
+    const blobs = chromeImport().readNewtabBlobs(r.profile, r.extId);
     pendingImport = { settings: s, blobs: {} };
     for (const k of ['font', 'bg']) {
       const b = blobs[k]; if (!b) continue;
@@ -844,112 +823,14 @@ function prepareNewtabImport() {
   } catch (e) { return false; }
 }
 
-/* ---------- extensions ---------- */
-const extApi = () => session.defaultSession.extensions || session.defaultSession;
-async function loadExtensionDir(dir) {
-  let d = dir;
-  if (!fs.existsSync(path.join(d, 'manifest.json'))) {
-    const sub = fs.readdirSync(d).map(n => path.join(d, n)).find(p => fs.existsSync(path.join(p, 'manifest.json')));
-    if (!sub) throw new Error('no manifest.json');
-    d = sub;
-  }
-  // websites only: never our new tab / toolbar (file:// pages)
-  return extApi().loadExtension(d, { allowFileAccess: false });
-}
-function extIcon(ext) {
-  try {
-    const m = ext.manifest || {};
-    const icons = m.icons || (m.action && m.action.default_icon) || (m.browser_action && m.browser_action.default_icon) || {};
-    const pick = typeof icons === 'string' ? icons : icons[Object.keys(icons).sort((a, b) => b - a)[0]];
-    if (!pick) return '';
-    const img = nativeImage.createFromPath(path.join(ext.path, pick));
-    return img.isEmpty() ? '' : img.resize({ width: 32 }).toDataURL();
-  } catch (e) { return ''; }
-}
-function extInfo(e) {
-  const m = e.manifest || {};
-  const opt = (m.options_ui && m.options_ui.page) || m.options_page || '';
-  const act = m.action || m.browser_action || {};
-  return {
-    id: e.id, name: e.name, version: e.version, icon: extIcon(e),
-    options: opt ? `chrome-extension://${e.id}/${opt.replace(/^\//, '')}` : '',
-    popup: act.default_popup ? act.default_popup.replace(/^\//, '') : '',
-    pinned: (settings.data.pinnedExt || []).includes(e.id)
-  };
-}
-function listExtensions() { return extApi().getAllExtensions().map(extInfo); }
-function pinnedExtensions() {
-  const ids = settings.data.pinnedExt || [];
-  return ids.map(id => extApi().getExtension(id)).filter(Boolean).map(extInfo);
-}
-const SHIM = (() => { try { return fs.readFileSync(path.join(SRC, 'ext-shim.js'), 'utf8'); } catch (e) { return ''; } })();
-const extRoot = () => path.join(app.getPath('userData'), 'extensions');
-function manifestName(dir) {
-  try { const m = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8').replace(/^\uFEFF/, '')); return (m.name || '').toLowerCase(); } catch (e) { return ''; }
-}
-/* bring the user's Chrome extensions in (compatible ones, patched for Electron, with their settings) */
-function importChromeExtensions() {
-  const own = settings.data.extensions.filter(p => !p.startsWith(extRoot()));   // folders added by hand
-  const r = EXT.importFromChrome(CI.profiles(app), app.getPath('userData'), SHIM);
-  // a folder added by hand (for example a modified build) wins over the copy imported from Chrome
-  const ownNames = new Set(own.map(manifestName).filter(Boolean));
-  const keep = r.imported.filter(x => !ownNames.has(manifestName(x.path)));
-  settings.data.extensions = [...own, ...keep.map(x => x.path)];
-  settings.save();
-  return { imported: keep, skipped: r.skipped };
-}
-/* the user picked a folder: copy it into our extensions folder and patch the copy (the original folder is not changed) */
-async function addExtensionFolder(dir) {
-  let d = dir;
-  if (!fs.existsSync(path.join(d, 'manifest.json'))) {
-    const sub = fs.readdirSync(d).map(n => path.join(d, n)).find(p => fs.existsSync(path.join(p, 'manifest.json')));
-    if (!sub) throw new Error('no manifest.json');
-    d = sub;
-  }
-  const slug = (path.basename(d === dir ? dir : path.dirname(d)) + '-' + Date.now().toString(36)).replace(/[^\w.-]+/g, '_');
-  const dst = path.join(extRoot(), 'manual', slug);
-  fs.mkdirSync(dst, { recursive: true });
-  fs.cpSync(d, dst, { recursive: true, filter: s => !/[\\/]_metadata$/.test(s) });
-  EXT.patch(dst, SHIM);
-  return dst;
-}
-
-/* Chrome Web Store: the "Add to Chrome" button works on chromewebstore.google.com */
-const storeRoot = () => path.join(app.getPath('userData'), 'webstore');
-const STORE_URL = 'https://chromewebstore.google.com/';
-async function setupWebStore() {
-  const CWS = require('./vendor/chrome-web-store');
-  // patch every store download for Electron before it is loaded (keeps its update address so it can update)
-  globalThis.__tztCwsUnpacked = dir => { try { return EXT.patch(dir, SHIM, { keepUpdateUrl: true }); } catch (e) { console.warn('patch failed', e.message); } };
-  await CWS.installChromeWebStore({
-    session: session.defaultSession, extensionsPath: storeRoot(), loadExtensions: true, autoUpdate: true,
-    beforeInstall: async d => {
-      if (process.env.TZT_E2E === '1') return { action: 'allow' };   // automated tests only
-      let parent;
-      try { const wc = webContents.fromFrame(d.frame); const t = wc && tabOfWc(wc); parent = t && t.win && !t.win.win.isDestroyed() ? t.win.win : undefined; } catch (e) {}
-      const perms = [...new Set([...(d.manifest.permissions || []), ...(d.manifest.host_permissions || [])])].filter(x => typeof x === 'string');
-      const r = await dialog.showMessageBox(parent, {
-        type: 'question', title: '3zT', icon: d.icon && !d.icon.isEmpty() ? d.icon.resize({ width: 48 }) : undefined,
-        buttons: [T('إضافة الإضافة', 'Add extension'), T('إلغاء', 'Cancel')], defaultId: 0, cancelId: 1, noLink: true,
-        message: T(`إضافة "${d.localizedName}"؟`, `Add "${d.localizedName}"?`),
-        detail: perms.length ? T('تقدر الإضافة: ', 'It can: ') + perms.slice(0, 8).join('، ') + (perms.length > 8 ? ' …' : '') : ''
-      });
-      return { action: r.response === 0 ? 'allow' : 'deny' };
-    }
-  });
-  webStore = CWS;
-}
-let webStore = null;
-function isStoreExt(ext) { return !!ext && typeof ext.path === 'string' && ext.path.startsWith(storeRoot() + path.sep); }
-
 /* extension popup: small window under the button that does not take focus away from the page,
    so the extension sees the page as the active tab (Electron decides "active" by focus) */
 let extPopup = null;
 function closeExtPopup() { if (extPopup && !extPopup.isDestroyed()) extPopup.destroy(); extPopup = null; }
 function openExtPopup(w, id, rect) {
   closeExtPopup();
-  const e = extApi().getExtension(id); if (!e) return;
-  const info = extInfo(e);
+  const e = EXT.extApi().getExtension(id); if (!e) return;
+  const info = EXT.extInfo(e);
   if (!info.popup) { if (info.options) w.createTab(info.options); return; }
   const t = w.active(); if (t && t.view) t.view.webContents.focus();
   const pop = new BrowserWindow({
@@ -1006,7 +887,7 @@ function popupCheck(tab, d) {
   try { opener = tab.view.webContents.getURL(); } catch (e) {}
   const s = settings.data, url = d.url || '';
   const res = { verdict: 'ok', opener, link: '' };
-  if (!adblock || s.adblock === false || !/^https?:/i.test(opener) || s.adAllow.includes(siteOfUrl(opener))) return res;
+  if (s.adblock === false || !/^https?:/i.test(opener) || s.adAllow.includes(siteOfUrl(opener))) return res;
   if (/^https?:/i.test(url) && adblock.isAdPage(url, opener)) { res.verdict = 'block'; return res; }
   if (d.disposition === 'new-window' && d.features) return res;                       // a real small window: the lists only
   const g = tab.gesture && Date.now() - tab.gesture.t < 4000 ? tab.gesture : null;
@@ -1018,7 +899,7 @@ function popupCheck(tab, d) {
   return res;
 }
 function popupHopIsAd(w, url) {
-  if (!adblock || settings.data.adblock === false) return false;
+  if (settings.data.adblock === false) return false;
   if (adblock.isAdPage(url, w.opener)) return true;
   if (!w.strict || siteOfUrl(url) === siteOfUrl(w.opener)) return false;
   return !(w.link && (hostOf(w.link) === hostOf(url) || siteOfUrl(w.link) === siteOfUrl(url)));
@@ -1195,10 +1076,6 @@ function navigate(w, text, newTab) {
 }
 
 /* ---------- page translation (Google Translate) ---------- */
-function translateUrl(url) {
-  const tl = settings.data.lang === 'en' ? 'en' : 'ar';
-  return `https://translate.google.com/translate?sl=auto&tl=${tl}&hl=${tl}&u=${encodeURIComponent(url)}`;
-}
 function untranslateUrl(url) {
   try {
     const x = new URL(url);
@@ -1522,7 +1399,7 @@ function setupSession(ses) {
       const c = linkCleaner.clean(d.url);
       if (c !== d.url) { if (process.env.TZT_E2E) console.log('[3zT] link cleaned', d.url.slice(0, 160)); return cb({ redirectURL: c }); }
     }
-    if (!adblock || settings.data.adblock === false || d.resourceType === 'mainFrame') return cb({});
+    if (settings.data.adblock === false || d.resourceType === 'mainFrame') return cb({});
     let page = '';
     try { page = d.frame && d.frame.top ? d.frame.top.url : (d.webContents ? d.webContents.getURL() : ''); } catch (e) {}
     if (!page) { try { page = d.webContents ? d.webContents.getURL() : ''; } catch (e) {} }
@@ -1770,7 +1647,7 @@ function openDownloads(w) {
   if (ex) { ex.win.activate(ex.id); ex.win.win.focus(); } else w.createTab(DOWNLOADS_URL);
 }
 function dlSummary() {
-  const live = dl ? dl.list().filter(r => r.state === 'progressing') : [];
+  const live = dl && dl.store.loaded ? dl.list().filter(r => r.state === 'progressing') : [];
   let got = 0, all = 0; for (const r of live) { got += r.received || 0; all += r.total || 0; }
   return { active: live.length, progress: all ? got / all : -1, session: dl ? dl.sessionList().length : 0 };
 }
@@ -2119,21 +1996,21 @@ function setupPasswordIpc() {
   };
   ipcMain.handle('pw:query', e => {
     const o = pageOrigin(e); if (!o) return [];
-    return passwords.forOrigin(o).slice(0, 8).map(x => ({ id: x.id, username: x.username, host: hostOf(x.origin) }));
+    return passwords().forOrigin(o).slice(0, 8).map(x => ({ id: x.id, username: x.username, host: hostOf(x.origin) }));
   });
   ipcMain.handle('pw:get', (e, id) => {
     const o = pageOrigin(e); if (!o) return null;
-    const x = passwords.forOrigin(o).find(v => v.id === id); if (!x) return null;
-    passwords.touch(id);
-    return { username: x.username, password: passwords.reveal(id) };
+    const x = passwords().forOrigin(o).find(v => v.id === id); if (!x) return null;
+    passwords().touch(id);
+    return { username: x.username, password: passwords().reveal(id) };
   });
   ipcMain.on('pw:offer', (e, a) => {
     const o = pageOrigin(e); if (!o || !a || !a.password || a.password.length > 512) return;
     const site = AdBlocker.site(hostOf(o) || '');
     if ((settings.data.pwNever || []).includes(site)) return;
     const un = String(a.username || '').slice(0, 256);
-    const ex = passwords.find(o, un);
-    if (ex && passwords.reveal(ex.id) === a.password) return;
+    const ex = passwords().find(o, un);
+    if (ex && passwords().reveal(ex.id) === a.password) return;
     const id = require('crypto').randomUUID();
     pwOffers.set(id, { origin: o, username: un, password: a.password, update: !!ex });
     setTimeout(() => pwOffers.delete(id), 120000);
@@ -2143,13 +2020,13 @@ function setupPasswordIpc() {
   ipcMain.on('pw:answer', (e, a) => {
     if (!uiWin(e) || !a) return;
     const off = pwOffers.get(a.id); pwOffers.delete(a.id); if (!off) return;
-    if (a.choice === 'save') passwords.upsert(off.origin, off.username, off.password);
+    if (a.choice === 'save') passwords().upsert(off.origin, off.username, off.password);
     if (a.choice === 'never') { const l = settings.data.pwNever || (settings.data.pwNever = []); l.push(AdBlocker.site(hostOf(off.origin) || '')); settings.save(); }
   });
   // the passwords page
-  ipcMain.handle('pw:list', e => (passwordsPage(e) ? { entries: passwords.list().map(x => Object.assign(x, { favicon: cachedFavicon(x.origin) })), encrypted: passwords.encrypted, never: settings.data.pwNever || [] } : null));
-  ipcMain.handle('pw:reveal', (e, id) => (passwordsPage(e) ? passwords.reveal(id) : ''));
-  ipcMain.handle('pw:delete', (e, id) => (passwordsPage(e) ? passwords.remove(id) : false));
+  ipcMain.handle('pw:list', e => (passwordsPage(e) ? { entries: passwords().list().map(x => Object.assign(x, { favicon: cachedFavicon(x.origin) })), encrypted: passwords().encrypted, never: settings.data.pwNever || [] } : null));
+  ipcMain.handle('pw:reveal', (e, id) => (passwordsPage(e) ? passwords().reveal(id) : ''));
+  ipcMain.handle('pw:delete', (e, id) => (passwordsPage(e) ? passwords().remove(id) : false));
   ipcMain.handle('pw:unnever', (e, site) => { if (!passwordsPage(e)) return false; settings.data.pwNever = (settings.data.pwNever || []).filter(x => x !== site); settings.save(); return true; });
   // the file picked for the last import: the only file the page may then move to the recycle bin (for 10 minutes)
   let importedFile = null;
@@ -2159,7 +2036,7 @@ function setupPasswordIpc() {
     const r = await dialog.showOpenDialog(w.win, { title: T('اختر ملف كلمات السر من كروم (CSV)', 'Choose the Chrome passwords file (CSV)'), properties: ['openFile'], filters: [{ name: 'CSV', extensions: ['csv'] }] });
     if (r.canceled || !r.filePaths[0]) return null;
     try {
-      const res = passwords.importCSV(fs.readFileSync(r.filePaths[0], 'utf8'));
+      const res = passwords().importCSV(fs.readFileSync(r.filePaths[0], 'utf8'));
       importedFile = { path: r.filePaths[0], t: Date.now() };
       res.file = r.filePaths[0];
       return res;
@@ -2373,41 +2250,6 @@ function fpSeed(host) {
   if (d.adAllow.includes(site)) return 0;
   return require('crypto').createHmac('sha256', FP_KEY).update(site).digest().readUInt32LE(0) || 1;
 }
-/* Cookie popups: DuckDuckGo's Autoconsent (src/vendor/autoconsent, fetched at build time) answers them with
-   "reject" / "necessary only" the way a person would, so the page carries on as if you had clicked it (no
-   hidden popup leaving the page locked). The library and only the rules that can apply to the page are sent. */
-const AC = {
-  dir: path.join(SRC, 'vendor', 'autoconsent'),
-  _ok: null, _code: null, _rules: null, _lib: null, _own: null, _cache: new Map(),
-  ready() { if (this._ok === null) this._ok = fs.existsSync(path.join(this.dir, 'autoconsent.cjs.js')) && fs.existsSync(path.join(this.dir, 'compact-rules.json')); return this._ok; },
-  load() {
-    if (this._lib) return true;
-    try {
-      this._code = fs.readFileSync(path.join(this.dir, 'autoconsent.cjs.js'), 'utf8');
-      this._rules = JSON.parse(fs.readFileSync(path.join(this.dir, 'compact-rules.json'), 'utf8'));
-      // only its rule filter is used here, in a bare JavaScript context: no Node, no require, no process, no files
-      const m = { exports: {} };
-      require('vm').runInNewContext(this._code, { module: m, exports: m.exports, URL, console: { log() {}, warn() {}, error() {}, debug() {}, info() {} } }, { timeout: 2000 });
-      this._lib = m.exports;
-      return typeof this._lib.filterCompactRules === 'function';
-    } catch (e) { logError('autoconsent', e); this._ok = false; return false; }
-  },
-  forPage(url) {
-    if (!this.ready() || !this.load()) return null;
-    let host; try { const x = new URL(url); host = x.hostname + x.pathname; } catch (e) { return null; }   // rules can depend on the path
-    let rules = this._cache.get(host);
-    if (!rules) {
-      try { rules = this._lib.filterCompactRules(this._rules, { url, mainFrame: true }); } catch (e) { return null; }
-      this._cache.set(host, rules); if (this._cache.size > 100) this._cache.delete(this._cache.keys().next().value);
-    }
-    return { code: this._code, rules, own: this.ownFor(url) };
-  },
-  // 3zT's own rules (src/consent-rules.json, Autoconsent's rule format) for popups the shared list does not know yet
-  ownFor(url) {
-    if (this._own === null) { try { this._own = JSON.parse(fs.readFileSync(path.join(SRC, 'consent-rules.json'), 'utf8')); } catch (e) { this._own = []; } }
-    return this._own.filter(r => { try { return new RegExp(r.runContext.urlPattern).test(url); } catch (e) { return false; } });
-  }
-};
 function ytCleanAttrs() {
   const on = settings.data.ytClean || {}, out = {};
   for (const [id, attrs] of Object.entries(FEAT.YT_CLEAN)) for (const a of attrs) out[a] = !!on[id];
@@ -2461,41 +2303,6 @@ function pushSiteCfg() {
     if (isYT(h)) t.view.webContents.send('site:update', siteCfg(h));
   }
 }
-/* the extensions that are now built in: carry their settings over once, then remove them */
-const MERGED = { sponsorBlock: 'mnjggcdmjocbbbhaepdhchncahnbgone', cleanYT: 'kalhfjomailhflienkfajocjodgjipie' };
-function mergeBuiltInExtensions() {
-  if (settings.data.mergedExt) return;
-  const ud = app.getPath('userData');
-  const local = id => CI.readExtStorage(path.join(ud, 'Local Extension Settings', id));
-  const chromeStore = (kind, id) => { for (const p of CI.profiles(app)) { const s = CI.readExtStorage(path.join(p, kind, id)); if (Object.keys(s).length) return s; } return {}; };
-  try {
-    let cy = local(MERGED.cleanYT); if (!Object.keys(cy).length) cy = chromeStore('Sync Extension Settings', MERGED.cleanYT);
-    const clean = FEAT.cleanFromExtension(cy);
-    if (Object.keys(clean).length) settings.data.ytClean = Object.assign({}, settings.data.ytClean, clean);
-  } catch (e) {}
-  const ids = Object.values(MERGED);
-  settings.data.extensions = (settings.data.extensions || []).filter(p => !ids.some(id => p.includes(id)));
-  settings.data.pinnedExt = (settings.data.pinnedExt || []).filter(id => !ids.includes(id));
-  for (const id of ids) { try { fs.rmSync(path.join(extRoot(), id), { recursive: true, force: true }); } catch (e) {} }
-  settings.data.mergedExt = true; settings.save();
-}
-
-/* The standalone "3zT TikTok View" extension duplicates the built-in layout (src/inject/social-view.*): a copy
-   added as an extension is not loaded, so the two never run together. Its source folder is not touched. */
-function retireTikTokView() {   // (every start: a few small files read; Chrome's import could bring it back)
-  const isTTV = dir => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8')).name === '3zT TikTok View'; } catch (e) { return false; } };
-  // (and any extension copy whose folder is gone: it can't load, and it was tried again at every start)
-  const lost = (settings.data.extensions || []).filter(p => p.startsWith(extRoot() + path.sep) && !fs.existsSync(path.join(p, 'manifest.json')));
-  if (lost.length) { settings.data.extensions = settings.data.extensions.filter(p => !lost.includes(p)); settings.save(); }
-  const gone = (settings.data.extensions || []).filter(isTTV);
-  if (gone.length) {
-    settings.data.extensions = settings.data.extensions.filter(p => !gone.includes(p));
-    for (const p of gone) if (p.startsWith(extRoot() + path.sep)) { try { fs.rmSync(p, { recursive: true, force: true }); } catch (e) {} }
-    console.log('[3zT] 3zT TikTok View is built in now: the extension copy was removed');
-    settings.save();
-  }
-}
-
 /* ---------- the music button: what song is playing (src/songid.js) ---------- */
 // Music sites say it themselves (their player's media session). Anywhere else a hidden page listens to the tab
 // for up to 11 seconds (src/ui/songid.html); at 4, 7.5 and 11 seconds what it heard so far is fingerprinted and
@@ -2504,7 +2311,8 @@ const SONG_FILE = path.join(SRC, 'ui', 'songid.html');
 const SONG_TRIES = [4, 7.5, 11];      // seconds heard when a fingerprint is sent
 const songRec = new Map();            // hidden listener webContents id -> { target: the tab webContents it may hear, shown }
 let songId = null, songBusy = false;
-const songLib = () => songId || (songId = new SONGID.SongId(path.join(app.getPath('userData'), 'songid'), (...a) => console.log('[3zT]', ...a)));
+const songid = () => require('./songid');
+const songLib = () => songId || (songId = new (songid().SongId)(path.join(app.getPath('userData'), 'songid'), (...a) => console.log('[3zT]', ...a)));
 const audibleTab = t => !!(t && t.view && !t.view.webContents.isDestroyed() && t.view.webContents.isCurrentlyAudible());
 // the tab to listen to: this one if it plays sound, else another playing tab of this window, else of another
 // window of the same kind (a private window only looks at its own tabs)
@@ -2521,7 +2329,7 @@ async function songTab(w) {
   return playing ? a : null;
 }
 async function songFromPage(t) {
-  if (!SONGID.musicSite(hostOf(t.url))) return null;
+  if (!songid().musicSite(hostOf(t.url))) return null;
   try {
     // (read in the page itself: the player's media session is not visible from an isolated world)
     const m = await Promise.race([
@@ -2561,15 +2369,15 @@ async function songListen(t) {
       while (!rec.isDestroyed() && Date.now() - started < (sec + 2) * 1000 && (await run('rec.seconds()')) < sec) await new Promise(r => setTimeout(r, 200));
       if (rec.isDestroyed()) throw new Error('listener closed');
       const pcm = new Int16Array(new Uint8Array(Buffer.from(await run('rec.take()'), 'base64')).buffer);
-      if (pcm.length < SONGID.RATE * 2) { if (target.isDestroyed()) return { status: 'silent' }; continue; }
+      if (pcm.length < songid().RATE * 2) { if (target.isDestroyed()) return { status: 'silent' }; continue; }
       // nothing heard yet (digital silence, not a quiet passage): keep listening; still nothing at the end: say so
-      if (SONGID.peak(pcm) < 0.0015) { if (sec === SONG_TRIES[SONG_TRIES.length - 1]) return { status: 'silent' }; continue; }
+      if (songid().peak(pcm) < 0.0015) { if (sec === SONG_TRIES[SONG_TRIES.length - 1]) return { status: 'silent' }; continue; }
       const req = await sid.request(pcm, tz);
       const headers = {};
       for (const [k, v] of Object.entries(req.headers || {})) if (!/^(accept-encoding|content-length|host)$/i.test(k)) headers[k] = String(v);
       const r = await target.session.fetch(req.url, { method: 'POST', headers, body: req.body, cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(10000) });
       if (!r.ok) throw new Error('recognition: HTTP ' + r.status);
-      const found = SONGID.parseAnswer(await r.json());
+      const found = songid().parseAnswer(await r.json());
       if (found) return Object.assign({ status: 'found', secs: sec }, found);
     }
     return { status: 'none' };
@@ -2676,7 +2484,7 @@ function setupIpc() {
         const i = list.indexOf(site); if (i >= 0) list.splice(i, 1); else list.push(site);
         settings.save(); if (wc) wc.reload(); w.pushState(); break;
       }
-      case 'store': { const ex = allTabs().find(x => /^https:\/\/chromewebstore\.google\.com\//.test(x.url || '')); if (ex) { ex.win.activate(ex.id); ex.win.win.focus(); } else w.createTab(STORE_URL); break; }
+      case 'store': { const ex = allTabs().find(x => /^https:\/\/chromewebstore\.google\.com\//.test(x.url || '')); if (ex) { ex.win.activate(ex.id); ex.win.win.focus(); } else w.createTab(EXT.STORE_URL); break; }
       case 'newWindow': newWindow(); break;
       case 'incognito': newWindow({ private: true }); break;
       case 'move': {   // reorder inside this window: arg = {id, to}
@@ -2777,20 +2585,20 @@ function setupIpc() {
     if (key === 'lang') { for (const t of allTabs()) if (t.view && isInternal(t.url)) t.view.webContents.send('lang', settings.data.lang); for (const mw of mediaWins.values()) mw.webContents.send('lang', settings.data.lang); if (pip) pip.lang(); }
   });
 
-  ipcMain.handle('ext:list', e => (uiWin(e) ? listExtensions() : []));
+  ipcMain.handle('ext:list', e => (uiWin(e) ? EXT.listExtensions() : []));
   ipcMain.handle('ext:add', async e => {
     const w = uiWin(e); if (!w) return { ok: false };
     const r = await dialog.showOpenDialog(w.win, { title: T('اختر مجلد الإضافة', 'Choose the extension folder'), properties: ['openDirectory'] });
     if (r.canceled || !r.filePaths[0]) return { ok: false };
     try {
-      const dst = await addExtensionFolder(r.filePaths[0]);
-      const ext = await loadExtensionDir(dst);
+      const dst = await EXT.addExtensionFolder(r.filePaths[0]);
+      const ext = await EXT.loadExtensionDir(dst);
       const list = settings.data.extensions.filter(p => p !== ext.path); list.push(ext.path);
       settings.data.extensions = list; settings.save();
       return { ok: true, name: ext.name };
     } catch (err) { return { ok: false, error: String(err.message || err) }; }
   });
-  ipcMain.handle('ext:remove', (e, id) => (uiWin(e) ? removeExtension(id) : false));
+  ipcMain.handle('ext:remove', (e, id) => (uiWin(e) ? EXT.removeExtension(id) : false));
   ipcMain.on('ext:popup', (e, a) => { const w = uiWin(e); if (w && a && a.id) openExtPopup(w, a.id, a.rect || { x: 0, y: 0, w: 0, h: 40 }); });
   ipcMain.on('ext:popupClose', e => { if (uiWin(e)) closeExtPopup(); });
   ipcMain.on('ext:pin', (e, id) => {
@@ -2799,28 +2607,23 @@ function setupIpc() {
     const i = l.indexOf(id); if (i >= 0) l.splice(i, 1); else l.push(id);
     settings.save(); for (const w of wins) w.pushState();
   });
-  ipcMain.handle('ext:importChrome', async e => {
-    if (!uiWin(e)) return null;
-    for (const x of extApi().getAllExtensions()) if (x.path.startsWith(extRoot()) && !x.path.includes(path.sep + 'manual' + path.sep)) { try { extApi().removeExtension(x.id); } catch (err) {} }
-    const r = importChromeExtensions();
-    for (const p of settings.data.extensions) { try { await loadExtensionDir(p); } catch (err) {} }
-    for (const w of wins) w.pushState();
-    return { imported: r.imported.map(x => x.name), skipped: r.skipped.map(x => ({ name: x.name, reason: x.reason })) };
-  });
+  ipcMain.handle('ext:importChrome', e => (uiWin(e) ? EXT.importAgain() : null));
   ipcMain.on('ext:options', (e, url) => { const w = uiWin(e); if (w && /^chrome-extension:\/\//.test(url)) w.createTab(url); });
 
   ipcMain.handle('bm:import', e => (uiWin(e) ? importChromeBookmarks() : 0));
-  ipcMain.handle('bm:get', e => (internalPage(e) || uiWin(e) ? bookmarks.data : { children: [] }));
-  ipcMain.handle('fav:get', (e, urls) => {
+  ipcMain.handle('bm:get', async e => { await bookmarks.ready; return internalPage(e) || uiWin(e) ? bookmarks.data : { children: [] }; });
+  ipcMain.handle('fav:get', async (e, urls) => {
     if (!internalPage(e) || !Array.isArray(urls)) return {};
+    await favStore.ready;
     const out = {}; for (const u of urls.slice(0, 500)) { const f = cachedFavicon(u); if (f) out[u] = f; }
     return out;
   });
   ipcMain.handle('ntp:take', e => { if (!internalPage(e) || !pendingImport) return null; const p = pendingImport; pendingImport = null; return p; });
   ipcMain.handle('ntp:import', e => (uiWin(e) ? prepareNewtabImport() : false));
 
-  ipcMain.handle('history:search', (e, text, max) => {
+  ipcMain.handle('history:search', async (e, text, max) => {
     if (!internalPage(e) && !uiWin(e)) return [];
+    await history.ready;
     const q = String(text || '').toLowerCase(), out = [], seen = new Set();
     const h = history.data;
     for (let i = h.length - 1; i >= 0 && out.length < (max || 600); i--) {
@@ -2844,7 +2647,7 @@ function setupIpc() {
     if (!t || !t.view || t.view.webContents.isDestroyed()) return;
     let u; try { u = new URL(String(origin)); } catch (x) { return; }
     if (!/^https?:$/.test(u.protocol)) return;
-    if (adblock && settings.data.adblock !== false && adblock.shouldBlock(u.origin + '/', t.url)) return;   // never for ad/tracker hosts
+    if (settings.data.adblock !== false && adblock.shouldBlock(u.origin + '/', t.url)) return;   // never for ad/tracker hosts
     const now = Date.now(), last = warmed.get(u.origin) || 0;
     if (now - last < 20000) return;
     warmed.set(u.origin, now); if (warmed.size > 300) warmed.clear();
@@ -2899,7 +2702,7 @@ async function runMisc(w, cmd) {
   {
     const t = w.active();
     if (cmd === 'downloads') openDownloads(w);
-    if (cmd === 'makeDefault') makeDefault();
+    if (cmd === 'makeDefault') WINDOWS.makeDefault();
     if (cmd === 'devtools' && t && t.view) t.view.webContents.toggleDevTools();
     if (cmd === 'fullscreen') w.win.setFullScreen(!w.win.isFullScreen());
     if (cmd === 'relaunch') { quitting = true; saveSession(); for (const s of stores()) s.flush(); app.relaunch(); app.exit(0); }
@@ -2918,20 +2721,6 @@ async function runMisc(w, cmd) {
 }
 
 /* ---------- settings page (3zt://settings) ---------- */
-function removeExtension(id) {
-  const ext = extApi().getExtension(id); if (!ext) return false;
-  extApi().removeExtension(id);
-  settings.data.extensions = settings.data.extensions.filter(p => p !== ext.path);
-  settings.data.pinnedExt = (settings.data.pinnedExt || []).filter(x => x !== id);
-  settings.save();
-  if (ext.path.startsWith(extRoot())) { try { fs.rmSync(ext.path, { recursive: true, force: true }); } catch (err) {} }
-  if (isStoreExt(ext)) { try { fs.rmSync(path.join(storeRoot(), id), { recursive: true, force: true }); } catch (err) {} }
-  // like Chrome: removing an extension also removes what it saved
-  session.defaultSession.clearStorageData({ origin: `chrome-extension://${id}` }).catch(() => {});
-  setTimeout(() => { for (const k of ['Local Extension Settings', 'Sync Extension Settings', 'Managed Extension Settings']) { try { fs.rmSync(path.join(app.getPath('userData'), k, id), { recursive: true, force: true }); } catch (err) {} } }, 1500);
-  for (const w of wins) w.pushState();
-  return true;
-}
 function settingsChanged() {
   for (const t of allTabs()) if (t.view && isSettings(t.url) && !t.view.webContents.isDestroyed()) t.view.webContents.send('settings:changed');
 }
@@ -2943,18 +2732,18 @@ function setupSettingsIpc() {
       lang: d.lang, perfMode: d.perfMode || 'normal', perfActive: FAST ? 'fast' : 'normal',
       memorySaverMin: d.memorySaverMin, hwAccel: d.hwAccel !== false, hwAccelActive: early.hwAccel !== false, darkPages: d.darkPages !== false, darkPagesActive: DARK_PAGES, siteFont: !!d.siteFont, restoreTabs: !!d.restoreTabs,
       adblock: d.adblock !== false, cookiePopups: d.cookiePopups !== false, hqVideo: d.hqVideo !== false, socialView: d.socialView !== false, reader: d.reader !== false, ytAds: d.ytAds !== false, twitchAds: d.twitchAds !== false, adAllow: d.adAllow || [],
-      blockedTotal: d.adBlockedTotal || 0, adRules: adblock ? adblock.ruleCount : 0,
+      blockedTotal: d.adBlockedTotal || 0, adRules: adblock.ruleCount,
       sponsorBlock: d.sponsorBlock !== false, sbCats: d.sbCats || [], ytMaxQuality: d.ytMaxQuality !== false, ytDislikes: d.ytDislikes !== false, ytClean: d.ytClean || {},
-      passkeys: !!d.passkeys, cleanLinks: d.cleanLinks !== false, fpProtect: d.fpProtect !== false, dlAsk: d.dlAsk !== false, dlDir: dl ? dl.folder() : '', canDefault: process.platform === 'win32', isDefault: isDefaultCache,
+      passkeys: !!d.passkeys, cleanLinks: d.cleanLinks !== false, fpProtect: d.fpProtect !== false, dlAsk: d.dlAsk !== false, dlDir: dl.folder(), canDefault: process.platform === 'win32', isDefault: WINDOWS.isDefault(),
       perms: perms ? perms.all() : [],
-      extensions: listExtensions(), versions: { app: app.getVersion(), chrome: process.versions.chrome }
+      extensions: EXT.listExtensions(), versions: { app: app.getVersion(), chrome: process.versions.chrome }
     };
   });
   ipcMain.handle('settings:act', async (e, cmd, arg) => {
     if (!settingsPage(e)) return null;
     const t = tabOfWc(e.sender), w = t ? t.win : focusedWin();
     switch (cmd) {
-      case 'makeDefault': makeDefault(); return true;
+      case 'makeDefault': WINDOWS.makeDefault(); return true;
       case 'relaunch': if (w) runMisc(w, 'relaunch'); return true;
       // "Check for updates": looks now instead of waiting; a found update is downloaded and checked right away
       case 'checkUpdate': {
@@ -2966,15 +2755,9 @@ function setupSettingsIpc() {
       case 'clearData': return w ? runMisc(w, 'clearData') : false;
       case 'importBookmarks': return importChromeBookmarks();
       case 'importLook': return prepareNewtabImport();
-      case 'extRemove': { const r = removeExtension(arg); settingsChanged(); return r; }
-      case 'extImport': {
-        for (const x of extApi().getAllExtensions()) if (x.path.startsWith(extRoot()) && !x.path.includes(path.sep + 'manual' + path.sep)) { try { extApi().removeExtension(x.id); } catch (err) {} }
-        const r = importChromeExtensions();
-        for (const p of settings.data.extensions) { try { await loadExtensionDir(p); } catch (err) {} }
-        for (const x of wins) x.pushState(); settingsChanged();
-        return { imported: r.imported.map(x => x.name) };
-      }
-      case 'openStore': if (w) w.createTab(STORE_URL); return true;
+      case 'extRemove': return EXT.removeExtension(arg);
+      case 'extImport': return EXT.importAgain();
+      case 'openStore': if (w) w.createTab(EXT.STORE_URL); return true;
       case 'permSet': {   // arg: JSON {origin, kind, value}
         let o = null; try { o = JSON.parse(arg); } catch (x) {}
         if (!o || !PERM.originOf(o.origin) || !PERM.KINDS[o.kind]) return false;
@@ -3003,61 +2786,9 @@ function setupSettingsIpc() {
 }
 
 /* ---------- start ---------- */
-/* ---------- default browser (Windows) ---------- */
-// a link or file Windows hands us on the command line ("3zT.exe" "https://...")
-function urlFromArgv(argv) {
-  for (const a of argv.slice(1)) {
-    if (!a || a.startsWith('-')) continue;
-    if (/^(https?|ftp|file):/i.test(a)) return a;
-    if (/\.(html?|xhtml|pdf|svg|webp|mht(ml)?)$/i.test(a) && fs.existsSync(a)) return pathToFileURL(a).href;
-  }
-  return '';
-}
-const PROGID = '3zTBrowserHTML', APPKEY = 'Software\\Clients\\StartMenuInternet\\3zT Browser';
-function reg(args) {
-  return new Promise(res => { try { const p = spawn('reg', args, { windowsHide: true }); let out = ''; p.stdout.on('data', d => out += d); p.on('close', c => res(c === 0 ? out : null)); p.on('error', () => res(null)); } catch (e) { res(null); } });
-}
-// tell Windows we are a browser (current user only, no admin needed)
-async function registerBrowser() {
-  if (process.platform !== 'win32' || PROFILE.separate) return false;
-  const exe = process.execPath, cmd = `"${exe}" "%1"`, ico = `"${exe}",0`;
-  const K = 'HKCU\\' + APPKEY, C = 'HKCU\\Software\\Classes\\' + PROGID;
-  const add = (key, name, val) => reg(['add', key, ...(name ? ['/v', name] : ['/ve']), '/t', 'REG_SZ', '/d', val, '/f']);
-  const jobs = [
-    add(C, '', '3zT HTML Document'), add(C + '\\DefaultIcon', '', ico), add(C + '\\shell\\open\\command', '', cmd),
-    add(C + '\\Application', 'ApplicationName', '3zT'), add(C + '\\Application', 'ApplicationIcon', ico),
-    add(K, '', '3zT'), add(K + '\\DefaultIcon', '', ico), add(K + '\\shell\\open\\command', '', `"${exe}"`),
-    add(K + '\\Capabilities', 'ApplicationName', '3zT'), add(K + '\\Capabilities', 'ApplicationIcon', ico),
-    add(K + '\\Capabilities', 'ApplicationDescription', 'A light browser built on Chromium'),
-    add(K + '\\Capabilities\\StartMenu', 'StartMenuInternet', '3zT Browser'),
-    add('HKCU\\Software\\RegisteredApplications', '3zT Browser', APPKEY + '\\Capabilities')
-  ];
-  for (const p of ['http', 'https', 'ftp']) jobs.push(add(K + '\\Capabilities\\URLAssociations', p, PROGID));
-  for (const x of ['.htm', '.html', '.xhtml', '.pdf', '.svg', '.webp', '.shtml', '.mht', '.mhtml']) jobs.push(add(K + '\\Capabilities\\FileAssociations', x, PROGID));
-  const ok = (await Promise.all(jobs)).every(Boolean);
-  if (ok) { settings.data.registeredExe = exe; settings.save(); }
-  return ok;
-}
-let isDefaultCache = false;
-async function checkDefault() {
-  if (process.platform !== 'win32') return false;
-  const q = k => reg(['query', 'HKCU\\Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\https\\' + k, '/v', 'ProgId']);
-  const out = (await q('UserChoice')) || (await q('UserChoiceLatest'));
-  const v = !!(out && out.includes(PROGID));
-  if (v !== isDefaultCache) { isDefaultCache = v; for (const w of wins) w.pushState(); }
-  return v;
-}
-async function makeDefault() {
-  if (PROFILE.separate) return;
-  await registerBrowser();
-  // Windows only lets the user pick the default browser: open the settings page for our app
-  shell.openExternal('ms-settings:defaultapps?registeredAppUser=' + encodeURIComponent('3zT Browser'));
-  let n = 0; const iv = setInterval(() => { checkDefault(); if (++n > 40) clearInterval(iv); }, 3000);   // notice when they switch
-}
-
 app.on('second-instance', (e, argv) => {
   const w = focusedWin();
-  const u = urlFromArgv(argv);
+  const u = WINDOWS.urlFromArgv(argv);
   if (!w) { newWindow({ url: u }); return; }
   if (w.win.isMinimized()) w.win.restore();
   w.win.focus();
@@ -3066,138 +2797,130 @@ app.on('second-instance', (e, argv) => {
 let ariaClosing = false;
 app.on('before-quit', e => {
   if (!quitting) { quitting = true; saveSession(); }
+  if (adSaveTimer) settings.save();
   for (const s of stores()) s.flush();
   if (media) media.close();
   // aria2 first closes cleanly (a few hundred ms), then the browser quits
   if (dl && dl.ariaRunning() && !ariaClosing) { ariaClosing = true; e.preventDefault(); dl.stopAll().finally(() => app.quit()); }
 });
 // a downloaded update is installed silently once the browser has closed
-app.on('will-quit', () => { if (gotLock) { try { UPD.installOnQuit(); } catch (e) {} } });   // never from a second copy that is only handing over a link
+app.on('will-quit', () => { try { UPD.installOnQuit(); } catch (e) {} });
 
-app.whenReady().then(async () => {
-  // dark everywhere: sites, error pages, scrollbars, form controls, the PDF viewer, menus
-  nativeTheme.themeSource = DARK_PAGES ? 'dark' : 'system';
-  if (process.env.TZT_TIMING) console.log('[timing] ready', Math.round(performance.now()), 'ms');
-  startMark('ready');
-  Menu.setApplicationMenu(null);
-  settings = makeStore('settings.json', {
-    lang: 'ar', memorySaverMin: 15, restoreTabs: true, extensions: [], bookmarksImported: false,
-    favImported: false, ntpImported: false, hwAccel: true,
-    adblock: true, adAllow: [], adBlockedTotal: 0,
-    ytAds: true, dlAsk: true, pinnedExt: [], extImported: false, pwNever: [],
-    perfMode: 'normal', sponsorBlock: true, sbCats: ['sponsor', 'selfpromo', 'interaction'], twitchAds: true, ytClean: {}, mergedExt: false
-  });
-  bookmarks = makeStore('bookmarks.json', { children: [] });
-  history = makeStore('history.json', []);
-  sessionStore = makeStore('session.json', { windows: [] });
-  favStore = makeStore('favicons.json', {});
-  startMark('stores');
+const log = (...a) => console.log('[3zT]', ...a), userDir = name => path.join(app.getPath('userData'), name);
+const pushAll = () => { for (const w of wins) w.pushState(); };
+const HOUR = 3600 * 1000;
+/* `job` some time after the start, then again and again */
+function every(first, ms, job) { setTimeout(job, first); setInterval(job, ms); }
+
+/* the windows of last time, or a new one. A start with a link loads that link alone: the other tabs sleep until they
+   are opened */
+function openWindows() {
+  const link = WINDOWS.urlFromArgv(process.argv), d = sessionStore.data;
+  // closed tabs from before the restart
+  for (const c of (Array.isArray(d.closed) ? d.closed : [])) if (c && (c.url || Array.isArray(c.group))) closedStack.push(c);
+  // (old single-window format supported too)
+  const saved = (d.windows || (d.tabs ? [{ tabs: d.tabs, active: d.active, bounds: settings.data.bounds, maximized: settings.data.maximized }] : [])).filter(s => s.tabs && s.tabs.length);
+  if (!settings.data.restoreTabs || !saved.length) {
+    // not restored: what was open last time is the first thing Ctrl+Shift+T brings back
+    const last = saved.flatMap(s => s.tabs.map(t => ({ url: t.url, title: t.title }))).filter(t => t.url && !isInternal(t.url));
+    if (last.length) { closedStack.push({ group: last }); if (closedStack.length > 25) closedStack.shift(); }
+    newWindow({ bounds: settings.data.bounds, maximized: settings.data.maximized, url: link || undefined });
+    return link;
+  }
+  // the window the link opens in comes last, on top of the others
+  const at = link ? Math.max(0, saved.findIndex(s => s.tabs.some(t => t.url === link))) : -1;
+  for (const s of [...saved.filter((x, i) => i !== at), ...(link ? [saved[at]] : [])]) {
+    const here = link && s === saved[at];
+    const w = new Win({ bounds: s.bounds, maximized: s.maximized, show: link && !here ? 'behind' : true });
+    const act = Math.min(s.active || 0, s.tabs.length - 1);
+    s.tabs.forEach(t => w.createTab(t.url || NEWTAB_URL, { activate: false, discarded: true, title: t.title, pinned: !!t.pinned }));
+    if (!link) w.activate(w.tabs[act].id);
+    else if (!here) { w.activeId = w.tabs[act].id; w.pushState(); }
+    else { const same = w.tabs.find(t => t.url === link); if (same) w.activate(same.id); else w.createTab(link); }
+  }
+  return link;
+}
+
+/* first run (or first run of this version): bring things over from Chrome */
+function importOnce() {
+  const s = settings.data;
+  if (s.bookmarksImported && s.favImported && s.ntpImported) return;
+  if (!s.bookmarksImported) { try { importChromeBookmarks(); } catch (e) {} s.bookmarksImported = s.favImported = true; }
+  if (!s.favImported) { try { importChromeFavicons(); } catch (e) {} s.favImported = true; }
+  if (!s.ntpImported) { prepareNewtabImport(); s.ntpImported = true; }
+  settings.save();
+}
+
+/* rules downloaded from their projects, soon after the start and then every few hours (only what is due) */
+function keepRulesFresh() {
+  const quiet = what => e => console.warn('[3zT] ' + what, e.message);
+  every(3000, 3 * HOUR, () => YTR.refresh());                                                       // AdGuard's YouTube rules
+  every(4000, 6 * HOUR, () => adblock.refresh(u => net.fetch(u)).then(pushAll, () => {}));          // the block lists
+  every(6000, 12 * HOUR, () => linkCleaner.refresh(u => net.fetch(u)).catch(quiet('link rules:')));  // ClearURLs' rules
+  // the names of TikTok's parts for the TikTok / Instagram layout, from this project on GitHub
+  every(8000, 3 * HOUR, () => socialLayout.refresh((u, headers) => net.fetch(u, { cache: 'no-store', headers })).catch(quiet('TikTok layout names:')));
+}
+
+/* settings of the ambient light, a feature removed in 0.23.0 */
+function forgetAmbient() {
+  if (!('ambient' in settings.data)) return;
+  delete settings.data.ambient; settings.save();
+  fs.promises.unlink(userDir('ambient-light.json')).catch(() => {});
+}
+
+/* what the first website needs to find in place */
+async function prepareForWeb() {
   // big downloads go to aria2, shipped next to the video tools (resources/tools)
   const toolsDir = app.isPackaged ? path.join(process.resourcesPath, 'tools') : path.join(SRC, '..', 'tools-cache');
-  const aria = new Aria2({ exe: path.join(toolsDir, process.platform === 'win32' ? 'aria2c.exe' : 'aria2c'), log: (...a) => console.log('[3zT downloads]', ...a) });
-  dl = new DownloadManager({ app, store: makeStore('downloads.json', []), settings, notify: dlNotify, aria, log: (...a) => console.log('[3zT downloads]', ...a) });
-
-  // first run (or first run of this version): bring things over from Chrome
-  if (!settings.data.bookmarksImported) { try { importChromeBookmarks(); } catch (e) {} settings.data.bookmarksImported = true; settings.data.favImported = true; }
-  if (!settings.data.favImported) { try { importChromeFavicons(); } catch (e) {} settings.data.favImported = true; }
-  if (!settings.data.ntpImported) { prepareNewtabImport(); settings.data.ntpImported = true; }
-  settings.save();
-
-  adblock = new AdBlocker(path.join(app.getPath('userData'), 'adblock'));
-  // get the full lists in the background (refreshed every few days)
-  const refreshLists = () => adblock.refresh(u => net.fetch(u)).then(() => { for (const w of wins) w.pushState(); }).catch(() => {});
-  setTimeout(refreshLists, 4000);
-  setInterval(refreshLists, 6 * 3600 * 1000);
-  // AdGuard's YouTube rules: soon after start, then every few hours (each refresh only downloads when due)
-  setTimeout(() => YTR.refresh(), 3000);
-  // ClearURLs' rules for link cleaning (refreshed every few days)
-  linkCleaner = new LinkCleaner(path.join(app.getPath('userData'), 'clean-links'), (...a) => console.log('[3zT]', ...a));
-  const refreshClean = () => linkCleaner.refresh(u => net.fetch(u)).catch(e => console.warn('[3zT] link rules:', e.message));
-  setTimeout(refreshClean, 6000);
-  setInterval(refreshClean, 12 * 3600 * 1000);
-  setInterval(() => YTR.refresh(), 3 * 3600 * 1000);
-  setTimeout(shrinkStoredIcons, 20000);
-  // settings of the ambient light, a feature removed in 0.23.0
-  if ('ambient' in settings.data) { delete settings.data.ambient; settings.save(); fs.promises.unlink(path.join(app.getPath('userData'), 'ambient-light.json')).catch(() => {}); }
-  // the names of TikTok's parts for the TikTok / Instagram layout, from this project on GitHub (every few hours)
-  socialLayout = new SocialLayout(path.join(app.getPath('userData'), 'social-layout'), (...a) => console.log('[3zT]', ...a));
-  const refreshSocial = () => socialLayout.refresh((u, headers) => net.fetch(u, { cache: 'no-store', headers })).catch(e => console.warn('[3zT] TikTok layout names:', e.message));
-  setTimeout(refreshSocial, 8000);
-  setInterval(refreshSocial, 3 * 3600 * 1000);
-  perms = new PERM.Permissions({ settings, onChange: () => { for (const w of wins) w.pushState(); } });
-  setupSession(session.defaultSession);
-  setupIpc();
-  setupPermissionIpc();
-  setupSongIpc();
-  passwords = new PW.PasswordStore(path.join(app.getPath('userData'), 'passwords.json'), safeStorage);
-  setupPasswordIpc();
-  // re-patch the copies already on disk when the patcher improves (also refreshes the shim)
-  // (level 3: the files the patcher adds were renamed; Chrome Web Store installs are included, they keep their update address)
-  if ((settings.data.extPatchLevel || 0) < 3) {
-    const repatch = (base, opts) => {
-      let names = []; try { names = fs.readdirSync(base); } catch (e) {}
-      for (const n of names) { const d = path.join(base, n); if (fs.existsSync(path.join(d, 'manifest.json'))) { try { EXT.patch(d, SHIM, opts); } catch (e) { logError('extension patch ' + n, e); } } }
-    };
-    try {
-      for (const sub of ['', 'manual']) repatch(path.join(extRoot(), sub));
-      let ids = []; try { ids = fs.readdirSync(storeRoot()); } catch (e) {}
-      for (const id of ids) repatch(path.join(storeRoot(), id), { keepUpdateUrl: true });
-    } catch (e) { logError('extension patch', e); }
-    settings.data.extPatchLevel = 3; settings.save();
-  }
-  if (!settings.data.extImported) {
-    try { const r = importChromeExtensions(); console.log('[3zT] extensions imported:', r.imported.map(x => x.name).join(', ')); } catch (e) { console.warn('extension import failed', e.message); }
-    settings.data.extImported = true; settings.save();
-  }
-  if (!PROFILE.separate) try { mergeBuiltInExtensions(); } catch (e) { console.warn('merge failed', e.message); }
-  if (!PROFILE.separate) try { retireTikTokView(); } catch (e) { console.warn('TikTok View retire failed', e.message); }
-  if (settings.data.hideRules) { delete settings.data.hideRules; settings.save(); }   // obsolete setting (per-site hide rules)
-  // all extensions load at the same time (not one after another): the window opens sooner
+  const dlLog = (...a) => console.log('[3zT downloads]', ...a);
+  const aria = new (require('./aria2').Aria2)({ exe: path.join(toolsDir, process.platform === 'win32' ? 'aria2c.exe' : 'aria2c'), log: dlLog });
+  dl = new (require('./downloads').DownloadManager)({ app, settings, notify: dlNotify, aria, log: dlLog });
+  linkCleaner = new (require('./cleanlinks').LinkCleaner)(userDir('clean-links'), log);
+  socialLayout = new (require('./sociallayout').SocialLayout)(userDir('social-layout'), log);
+  importOnce();
+  const windowOf = wc => { const t = wc && tabOfWc(wc); return t && !t.win.win.isDestroyed() ? t.win.win : undefined; };
   await Promise.all([
-    ...settings.data.extensions.slice().map(p => loadExtensionDir(p).catch(e => console.warn('extension failed', p, e.message))),
-    // extensions from the Chrome Web Store (installs, loads and keeps them updated)
-    setupWebStore().catch(e => console.warn('web store failed', e.message))
+    adblock.load(), dl.store.ready, AC.load().catch(e => logError('autoconsent', e)),
+    EXT.loadAll({ windowOf, logError, changed: () => { pushAll(); settingsChanged(); } })
   ]);
-  startMark('extensions');
-  // a new extension (from the store or anywhere): refresh the bar and the settings page
-  try { extApi().on('extension-loaded', () => { for (const w of wins) w.pushState(); settingsChanged(); }); extApi().on('extension-unloaded', () => { for (const w of wins) w.pushState(); settingsChanged(); }); } catch (e) {}
+}
 
-  // closed tabs from before the restart
-  for (const c of (Array.isArray(sessionStore.data.closed) ? sessionStore.data.closed : [])) if (c && (c.url || Array.isArray(c.group))) closedStack.push(c);
-  // restore windows (old single-window format supported too)
-  let saved = sessionStore.data.windows;
-  if (!saved && sessionStore.data.tabs) saved = [{ tabs: sessionStore.data.tabs, active: sessionStore.data.active, bounds: settings.data.bounds, maximized: settings.data.maximized }];
-  if (settings.data.restoreTabs && saved && saved.length && saved.some(s => s.tabs && s.tabs.length)) {
-    for (const s of saved) {
-      if (!s.tabs || !s.tabs.length) continue;
-      const w = new Win({ bounds: s.bounds, maximized: s.maximized });
-      const act = Math.min(s.active || 0, s.tabs.length - 1);
-      s.tabs.forEach((t, i) => w.createTab(t.url || NEWTAB_URL, i === act ? { activate: false, pinned: !!t.pinned } : { activate: false, discarded: true, title: t.title, pinned: !!t.pinned }));
-      w.activate(w.tabs[act].id);
-    }
-  } else {
-    // not restored: what was open last time is the first thing Ctrl+Shift+T brings back
-    const last = (saved || []).flatMap(s => (s.tabs || []).map(t => ({ url: t.url, title: t.title }))).filter(t => t.url && !isInternal(t.url));
-    if (last.length) { closedStack.push({ group: last }); if (closedStack.length > 25) closedStack.shift(); }
-    newWindow({ bounds: settings.data.bounds, maximized: settings.data.maximized, url: urlFromArgv(process.argv) || undefined });
-  }
-  // opened by Windows with a link while restoring tabs: show the link too
-  const startUrl = urlFromArgv(process.argv);
-  if (startUrl && settings.data.restoreTabs && wins.length && !wins[0].tabs.some(t => t.url === startUrl)) wins[0].createTab(startUrl);
-  // keep the Windows registration pointing at this copy if the folder was moved
-  if (settings.data.registeredExe && settings.data.registeredExe !== process.execPath) registerBrowser();
-  setTimeout(checkDefault, 4000);
+app.whenReady().then(async () => {
+  START.mark('ready');
+  // dark everywhere: sites, error pages, scrollbars, form controls, the PDF viewer, menus
+  nativeTheme.themeSource = DARK_PAGES ? 'dark' : 'system';
+  Menu.setApplicationMenu(null);
+  perms = new PERM.Permissions({ settings, onChange: pushAll });
+  setupSession(session.defaultSession);
+  for (const ipc of [setupIpc, setupPermissionIpc, setupSongIpc, setupPasswordIpc]) ipc();
+  const link = openWindows();
+  // the bar and the page have the computer to themselves until they are drawn, unless a website is already waiting
+  const { ui, activeId } = wins.at(-1), page = wins.at(-1).tab(activeId).view;
+  const drawn = view => new Promise(done => view.webContents.once('ready-to-show', done));
+  await Promise.race([webAsked, Promise.all([ui, page].map(drawn)), new Promise(done => setTimeout(done, 1500))]);
+
+  const late = setTimeout(() => { logError('start', 'websites opened before everything was ready'); openWeb(); }, 15000);
+  try { await prepareForWeb(); } catch (e) { logError('start', e); }
+  clearTimeout(late);
+  START.mark('data'); openWeb();
+
+  await Promise.all([bookmarks.ready, history.ready, favStore.ready]);
+  for (const t of allTabs()) if (!t.favicon && !isInternal(t.url)) t.favicon = cachedFavicon(t.url);
+  pushAll();
+
   // just updated: a short green note in the bar, with the release notes behind "Details"
-  try {
-    const u = UPD.takeUpdated(settings.data.lang === 'en' ? 'en' : 'ar');
-    const w = wins[0];
-    if (u && w) {
-      const send = () => { if (!w.ui.webContents.isDestroyed()) w.ui.webContents.send('updated', u); };
-      if (w.ui.webContents.isLoading()) w.ui.webContents.once('did-finish-load', () => setTimeout(send, 700)); else setTimeout(send, 700);
-    }
-  } catch (e) {}
-  // look for updates in the background (installed copies only)
-  UPD.start({ log: (...a) => console.log('[3zT]', ...a) });
+  const u = UPD.takeUpdated(settings.data.lang === 'en' ? 'en' : 'ar'), w = wins[0];
+  if (u && w) {
+    const send = () => setTimeout(() => { if (!w.ui.webContents.isDestroyed()) w.ui.webContents.send('updated', u); }, 700);
+    if (w.ui.webContents.isLoading()) w.ui.webContents.once('did-finish-load', send); else send();
+  }
+  UPD.start({ log });   // looks for updates in the background (installed copies only)
+  WINDOWS.watch(pushAll);
+  keepRulesFresh();
+  forgetAmbient();
+  setTimeout(shrinkStoredIcons, 20000);
+  if (settings.data.hideRules) { delete settings.data.hideRules; settings.save(); }   // obsolete setting (per-site hide rules)
+  setTimeout(() => START.save({ link: !!link, tabs: allTabs().length }), 3000);
 });
 
 app.on('window-all-closed', () => app.quit());

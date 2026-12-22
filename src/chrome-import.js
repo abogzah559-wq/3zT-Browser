@@ -10,6 +10,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const PROFILE = require('./profile');
+const { normUrl, hostOf } = require('./urls');
 
 function chromeBase(app) {
   if (process.platform === 'win32') return path.join(process.env.LOCALAPPDATA || '', 'Google', 'Chrome', 'User Data');
@@ -46,8 +47,6 @@ function readBookmarksBar(app) {
 }
 
 /* ---------------- favicons ---------------- */
-const normUrl = u => { try { const x = new URL(u); return x.origin + x.pathname.replace(/\/$/, '') + x.search; } catch (e) { return u; } };
-const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } };
 /* returns {"u:<normalized url>": dataURL, "h:<host>": dataURL} for the given page urls */
 function readFavicons(app, urls) {
   let DatabaseSync;
@@ -240,4 +239,4 @@ function readExtStorage(dir) {
   return out;
 }
 
-module.exports = { readExtStorage, readBookmarksBar, readFavicons, readNewtabSettings, readNewtabBlobs, normUrl, hostOf, profiles };
+module.exports = { readExtStorage, readBookmarksBar, readFavicons, readNewtabSettings, readNewtabBlobs, profiles };

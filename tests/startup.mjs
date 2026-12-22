@@ -1,0 +1,80 @@
+// Opening 3zT with a link while it is closed, many times over: what loads, what is in place for the first page, and
+// what is left running afterwards.
+//   node tests/startup.mjs <3zT.exe | electron> [app folder]      ROUNDS (default 20)
+//
+// Each round, with a session of 8 tabs:
+//   - the link is the only website that loads in the first 5 seconds
+//   - an extension's script runs in that first page, and nothing is requested from a host that is only in the full
+//     block lists
+//   - a tab opened behind it lays its page out for a real width
+//   - 5 seconds after closing, no process is left; at the end nothing new starts with Windows
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import http from 'node:http';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { sleep, poll, profileDir, freshProfile, launch, connect } from './lib/browser.mjs';
+import { ok, report } from './lib/report.mjs';
+
+const WIN = process.platform === 'win32', [exe, ...app] = process.argv.slice(2), ROUNDS = +process.env.ROUNDS || 20;
+const { AdBlocker } = createRequire(import.meta.url)(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src', 'adblock.js'));
+
+/* the websites: every name under .test is this server */
+let seen = { pages: [], ads: 0, told: {} };
+const PAGE = `<!doctype html><title>page</title><script src="http://only-in-the-list.test/ad.js"></script><a id="a" href="/behind" style="font-size:60px">behind</a>
+<script>const tell = v => fetch('/tell?' + new URLSearchParams(v));
+addEventListener('DOMContentLoaded', () => tell({ page: location.pathname, width: innerWidth, script: document.documentElement.dataset.marker || '' }));</script>`;
+const srv = http.createServer((q, r) => {
+  const u = new URL(q.url, 'http://' + q.headers.host);
+  if (u.hostname === 'only-in-the-list.test') { seen.ads++; r.setHeader('Content-Type', 'text/javascript'); return r.end(''); }
+  if (u.pathname === '/tell') { const v = Object.fromEntries(u.searchParams); seen.told[v.page] = v; return r.end(); }
+  if (!/text\/html/.test(q.headers.accept)) { r.statusCode = 404; return r.end(); }
+  seen.pages.push(u.pathname); r.setHeader('Content-Type', 'text/html'); r.end(PAGE);
+});
+await new Promise(done => srv.listen(0, '127.0.0.1', done));
+
+/* somebody with 8 open tabs, an extension and the full block lists */
+const dir = profileDir(), ext = path.join(dir, 'extensions', 'marker');
+const settings = { extensions: [ext], extPatchLevel: 3, extImported: true, bookmarksImported: true, favImported: true, ntpImported: true, mergedExt: true, restoreTabs: true };
+const session = { windows: [{ bounds: { x: 60, y: 40, width: 1200, height: 700 }, active: 7, tabs: Array.from({ length: 8 }, (_, i) => ({ url: `http://site.test/tab${i}`, title: 'Tab ' + i })) }] };
+await freshProfile({ 'settings.json': settings, 'session.json': session });
+fs.mkdirSync(ext, { recursive: true });
+fs.writeFileSync(path.join(ext, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: 'Marker', version: '1.0', content_scripts: [{ matches: ['http://*/*'], js: ['mark.js'], run_at: 'document_start' }] }));
+fs.writeFileSync(path.join(ext, 'mark.js'), 'document.documentElement.dataset.marker = "here";');
+const lists = new AdBlocker(path.join(dir, 'adblock')); await lists.load();
+await lists.refresh(async () => new Response(Array.from({ length: 12000 }, (_, i) => `||host${i}.example^`).join('\n') + '\n||only-in-the-list.test^\n'), true);
+
+const RUN = ['HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce'];
+const autoStart = () => (WIN ? RUN.map(k => { try { return execFileSync('reg', ['query', k], { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); } catch (e) { return ''; } }).join('\n')
+  + execFileSync('powershell', ['-NoProfile', '-Command', "Get-ScheduledTask | Where-Object { $_.TaskName -match '3zT' } | ForEach-Object TaskName; Get-ChildItem ([Environment]::GetFolderPath('Startup')) -Name"]).toString() : '');
+const before = autoStart(), fine = { alone: 0, script: 0, list: 0, width: 0, gone: 0 }, bad = [];
+const count = (what, good, detail) => { if (good) fine[what]++; else bad.push(`round ${round} ${what}: ${detail}`); };
+let round = 1;
+for (; round <= ROUNDS; round++) {
+  fs.writeFileSync(path.join(dir, 'session.json'), JSON.stringify(session));
+  seen = { pages: [], ads: 0, told: {} };
+  const b = launch({ exe, app: app[0], port: 9448, args: [...JSON.parse(process.env.E2E_ARGS || '[]'), '--no-proxy-server', `--host-resolver-rules=MAP *.test 127.0.0.1:${srv.address().port}`, 'http://site.test/first'] });
+  await sleep(5000);
+  const t = seen.told['/first'] || {};
+  count('alone', seen.pages.join() === '/first', seen.pages.join(' ') || 'nothing loaded');
+  count('script', t.script === 'here', JSON.stringify(t)); count('list', !seen.ads && t.page, `${seen.ads} request(s)`);
+  // a click with Ctrl opens the link behind the page
+  const c = await connect(await b.find('/first')), at = JSON.parse(await c.ev('(r => JSON.stringify({ x: r.x + 20, y: r.y + 20 }))(document.getElementById("a").getBoundingClientRect())'));
+  for (const type of ['mousePressed', 'mouseReleased']) await c.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1, modifiers: 2 });
+  const back = await poll(() => seen.told['/behind'], 5000, 100); c.close();
+  count('width', back && +back.width > 1000, JSON.stringify(back));
+  const all = b.tree().map(p => p.pid);
+  await b.quit(); await sleep(5000);
+  const left = all.filter(pid => { try { process.kill(pid, 0); return true; } catch (e) { return false; } });
+  count('gone', !left.length, left.length + ' left');
+}
+srv.close();
+const all = (what, name) => ok(name, fine[what] === ROUNDS, `${fine[what]} of ${ROUNDS}`);
+all('alone', 'start with a link: only the link loads, the 8 tabs of last time sleep');
+all('script', 'start with a link: an extension\'s script runs in the first page');
+all('list', 'start with a link: the first page requests nothing from a host of the full block lists');
+all('width', 'a tab opened behind the page has a real width when its page is ready');
+all('gone', '5 seconds after closing no process is left');
+ok('nothing starts with Windows', autoStart() === before);
+process.exit(report('startup', bad.slice(0, 20).join('\n')));

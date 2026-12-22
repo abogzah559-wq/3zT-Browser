@@ -6,9 +6,9 @@ const TEN={space:'Space & stars',black:'True black',galaxy:'Galaxy',matrix:'Matr
 const FONTS = {
   def:   {ar:'الافتراضي (طويل)', en:'Default (condensed)', css:'Bahnschrift,"Arial Narrow","Roboto Condensed",Oswald,Impact,sans-serif'},
   thmanyah:{ar:'ثمانية', en:'Thmanyah', css:'"Thmanyah",Tajawal,sans-serif'},
-  tajawal:{ar:'تجوال', en:'Tajawal', css:'Tajawal,Tahoma,sans-serif'},
-  kufi:  {ar:'ريم كوفي', en:'Reem Kufi', css:'"Reem Kufi",Tajawal,sans-serif'},
-  orbit: {ar:'أوربترون (رقمي)', en:'Orbitron (digital)', css:'Orbitron,Tajawal,sans-serif'},
+  tajawal:{ar:'تجوال', en:'Tajawal', css:'Tajawal,Tahoma,sans-serif',g:'Tajawal:wght@400;500;700'},
+  kufi:  {ar:'ريم كوفي', en:'Reem Kufi', css:'"Reem Kufi",Tajawal,sans-serif',g:'Reem+Kufi:wght@400;600'},
+  orbit: {ar:'أوربترون (رقمي)', en:'Orbitron (digital)', css:'Orbitron,Tajawal,sans-serif',g:'Orbitron:wght@500;700'},
   mine:  {ar:'خطي المرفوع', en:'My uploaded font', css:'TztUserFont,system-ui,sans-serif'},
   sys:   {ar:'خط من جهازي (بالاسم)', en:'Font from my PC (by name)', css:null}
 };
@@ -113,7 +113,7 @@ function apply(){
   $('clock').style.display = S.clockOn ? '' : 'none';
   $('search').style.display = S.searchOn ? '' : 'none';
   if (canvasThemes.includes(S.theme)){ init(); frame(); }
-  buildThemes(); save();
+  fillPanel(); save();
 }
 
 function buildThemes(){
@@ -134,7 +134,7 @@ $('accent').oninput = e => { S.accent = e.target.value; apply(); };
 $('color').oninput = e => { S.color = e.target.value; apply(); };
 $('clockOn').onchange = e => { S.clockOn = e.target.checked; apply(); };
 $('searchOn').onchange = e => { S.searchOn = e.target.checked; apply(); };
-$('gear').onclick = () => { $('panel').hidden = !$('panel').hidden; };
+$('gear').onclick = () => { $('panel').hidden = !$('panel').hidden; fillPanel(); };
 $('reset').onclick = () => {
   const keepLang=S.lang; S = Object.assign({}, DEF, {hidden:[],mine:[],order:[],lang:keepLang,v:2,sc3:1}); lastSrc=null; apply();
   $('density').value = S.density; $('speed').value = S.speed; $('accent').value = S.accent;
@@ -260,7 +260,9 @@ const bgi=$('bgi'),bgv=$('bgv'),box=$('tiles');
 box.addEventListener('wheel',e=>{box.scrollLeft-=e.deltaY;},{passive:true});
 let shownMedia=null,mediaURL,lastSrc=null;
 function playVideo(src){ bgi.style.display='none'; bgv.src=src; bgv.style.display='block'; bgv.play().catch(()=>{}); }
+const painted=new Promise(r=>requestAnimationFrame(()=>setTimeout(r)));   // the clock and search box are on screen first
 async function showMedia(kind){
+  await painted; if(shownMedia!==kind) return;
   if(kind==='anime'){ playVideo('media/anime.mp4'); return; }
   const b=await get('bg'); if(!b) return;
   if(mediaURL) URL.revokeObjectURL(mediaURL); mediaURL=URL.createObjectURL(b);
@@ -275,9 +277,10 @@ async function loadUserFont(){
   try{ const ff=new FontFace('TztUserFont',await b.arrayBuffer()); await ff.load(); document.fonts.add(ff); userFontLoaded=true; }catch(e){ console.warn('font',e); }
 }
 const fontCss=k=>{ if(k==='sys') return S.fontName?`"${S.fontName.replace(/"/g,'')}",system-ui,sans-serif`:FONTS.def.css; return (FONTS[k]||FONTS.def).css; };
-/* Google fonts: one <link> per font, injected only when used (or when a font menu is opened, to preview them) */
+/* Google fonts: one <link> per font, injected only when used (or when a font menu is opened, to preview them), so the
+   page never waits for them. Tajawal comes along: it writes the Arabic of the fonts that have none */
 const gLoaded=new Set();
-function loadG(k){ const f=FONTS[k]; if(!f||!f.g||gLoaded.has(k)) return; gLoaded.add(k);
+function loadG(k){ const f=FONTS[k]; if(!f||gLoaded.has(k)||!f.css||!f.css.includes('Tajawal')) return; gLoaded.add(k); loadG('tajawal'); if(!f.g) return;
   const l=document.createElement('link'); l.rel='stylesheet'; l.href='https://fonts.googleapis.com/css2?family='+f.g+'&display=swap'; document.head.appendChild(l); }
 document.querySelectorAll('.fontSel').forEach(sel=>{ const all=()=>Object.keys(FONTS).forEach(loadG); sel.addEventListener('mousedown',all); sel.addEventListener('focus',all); });
 function buildFontSelects(){
@@ -404,7 +407,7 @@ function extraApply(){
   $('date').style.display=S.dateOn?'':'none'; $('h24').checked=S.h24; $('dimR').value=S.dim; $('src').value=S.src;
   $('maxTiles').value=S.maxTiles; $('tileSize').value=S.tileSize; $('names').checked=S.names; $('fontName').value=S.fontName; $('aiDest').value=S.aiDest;
   box.classList.toggle('names',S.names);
-  setLang(); buildFontSelects(); applyFonts();
+  setLang(); applyFonts();
   const kind=S.theme==='media'?'media':S.theme==='anime'?'anime':null;
   $('bgm').style.display=kind?'block':'none'; $('dim').style.opacity=(kind==='anime'?Math.min(S.dim,60):S.dim)/100;
   if(kind&&shownMedia!==kind){ shownMedia=kind; showMedia(kind); }
@@ -448,9 +451,14 @@ const EN={'الثيم':'Theme','⬆ ارفع صورة أو فيديو متحرك
  'المصدر':'Source','اختصاراتي فقط':'My shortcuts only','عدد الاختصارات':'Number of shortcuts','حجم الأيقونات':'Icon size','إظهار الأسماء':'Show names',
  'وجهة زر AI':'AI button goes to','جمناي (Gemini)':'Gemini','وضع AI من Google':'Google AI Mode',
  'فعّل أو ألغِ أي اختصار من القائمة، أو مرّر الماوس على الأيقونة واضغط ✕ لحذفها. اسحب الأيقونات في الشريط العلوي لترتيبها.':'Tick or untick any shortcut in the list, or hover an icon and press ✕ to remove it. Drag the icons in the top bar to reorder them.'};
-function setLang(){
+/* what is in the settings panel: filled in when it is open (an entry per font, twice) */
+function fillPanel(){
+  if($('panel').hidden) return;
+  buildThemes(); buildFontSelects();
   const w=document.createTreeWalker($('panel'),NodeFilter.SHOW_TEXT);
   for(let n;n=w.nextNode();){ if(n.parentNode.closest('#themes,.fontSel,#scRestore'))continue; if(!n.nodeValue.trim())continue; if(n._ar===undefined)n._ar=n.nodeValue; const a=n._ar.trim(); n.nodeValue=en()?n._ar.replace(a,EN[a]||a):n._ar; }
+}
+function setLang(){
   $('panel').dir=en()?'ltr':'rtl'; updPh();
   const gem=S.aiDest==='gemini';
   $('ai').textContent=gem?'✦ Gemini':(en()?'✦ AI Mode':'✦ وضع AI');

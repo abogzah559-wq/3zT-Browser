@@ -39,6 +39,20 @@ jobs:
       - run: node tests/ytrules.mjs
       - run: node tests/social.mjs
       - run: node tests/songid.mjs
+      - run: node tests/adblock.mjs
+
+  startup:
+    name: Opening with a link, 20 times
+    needs: static
+    if: needs.static.outputs.groups != '[]'
+    runs-on: windows-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/electron
+      - env:
+          TZT_PROFILE: ${{ runner.temp }}\profile
+        run: node tests/startup.mjs electron-bin/electron.exe .
 
   browser:
     name: Browser (${{ matrix.group }})

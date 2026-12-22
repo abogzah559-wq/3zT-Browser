@@ -300,9 +300,15 @@ build time with integrity checks.
 
 ```
 src/
-  boot.js              the entry: loads main.js, and goes back to the version before when an update cannot start
+  boot.js              the entry: hands a link to the copy already open, waits for an update being installed (installing.js),
+                       goes back to the version before when an update cannot start, and loads main.js
   main.js              main process: windows, tabs, toolbar state, settings, permissions, IPC,
-                       reader view, tab previews and search, cookie-popup wiring
+                       reader view, tab previews and search
+  settings.js          the settings file; store.js reads and saves this and the other JSON files
+  startlog.js          how long each start took (logs/startup.jsonl)
+  extensions.js        extensions from Chrome, the Web Store and folders (ext-import.js adapts them to Electron)
+  autoconsent.js       cookie popups: DuckDuckGo's Autoconsent and the rules a page needs
+  default-browser.js   3zT as a browser of Windows
   pip.js               picture in picture: the tab's page moves into a small framed window showing only
                        the video (ui/pip.html draws the frame and controls, preload-pip.js its bridge)
   preload-newtab.js    preload for every tab: the internal pages' API, and in websites the isolated-world
@@ -331,8 +337,8 @@ src/
   inject/              scripts injected into Twitch (third-party) and TikTok / Instagram
   vendor/              Readability, tldts, Chrome Web Store support; Autoconsent (added at build time)
 scripts/               build_win.py, fetch_tools.mjs, fetch_autoconsent.mjs, make_app_bundle.py, sign-update.mjs, check-commits.mjs
-tests/                 e2e.mjs, songid.mjs, social.mjs, update-test.mjs, upgrade.mjs, contract.mjs, media-real.mjs, bench.mjs, speed.mjs,
-                       resources.mjs, site-check.mjs, site-report.mjs, fp-check.mjs; lib/ starts and stops browsers for them
+tests/                 e2e.mjs, songid.mjs, social.mjs, update-test.mjs, upgrade.mjs, contract.mjs, startup.mjs, adblock.mjs,
+                       media-real.mjs, bench.mjs, speed.mjs, resources.mjs, site-check.mjs, site-report.mjs, fp-check.mjs; lib/ starts and stops browsers for them
 installer/             Inno Setup script, wizard images, in-app release notes (Arabic)
 ```
 
@@ -463,7 +469,8 @@ Everything is stored locally in `%APPDATA%\3zT Browser`:
 | `songid\` | The song recognition library (downloaded on first use, checksums pinned) |
 | `social-layout\` | The latest names of TikTok's page parts for the TikTok layout |
 | `media\tools\` | The downloader's self-updating copies of yt-dlp and gallery-dl |
-| `logs\3zt.log` | Error log (capped at 1 MB), slow starts and YouTube error 151 recoveries, useful for bug reports |
+| `logs\3zt.log` | Error log (capped at 1 MB) and YouTube error 151 recoveries, useful for bug reports |
+| `logs\startup.jsonl` | How long the last 30 starts took, step by step (times and the version only) |
 | other files | Chromium's cookies, cache and site storage |
 
 Tab preview images are kept in memory only and are never written to disk.
@@ -509,6 +516,9 @@ set TZT_PROFILE=%TEMP%\3zt-test
 node tests/e2e.mjs node_modules\electron\dist\electron.exe .
 ```
 
+[`tests/adblock.mjs`](tests/adblock.mjs) checks the ad blocker's decisions on 200,000 addresses against a plain reading
+of the same lists.
+
 Every push to a release branch runs the browser from source on Windows
 ([`checks.yml`](.github/workflows/checks.yml)); `E2E_ONLY` picks parts of the test.
 
@@ -544,8 +554,10 @@ folder with an Arabic name. It
     ([`tests/upgrade.mjs`](tests/upgrade.mjs)): history, bookmarks, tabs, settings, an extension and a running download
     are compared before and after. The update check of every release so far is also run against this version's files
     ([`tests/contract.mjs`](tests/contract.mjs));
-13. uninstalls and verifies removal, then runs the memory, speed and resource benchmarks;
-14. after publishing, installs older releases from GitHub and checks that they get the new one
+13. opens the browser with a link 20 times ([`tests/startup.mjs`](tests/startup.mjs)): only that link loads, the block
+    lists and extensions are in place for it, and nothing is left running after closing;
+14. uninstalls and verifies removal, then runs the memory, speed and resource benchmarks;
+15. after publishing, installs older releases from GitHub and checks that they get the new one
     ([`tests/after-release.mjs`](tests/after-release.mjs)).
 
 [`tests/media-real.mjs`](tests/media-real.mjs) runs the downloader engine against real YouTube and

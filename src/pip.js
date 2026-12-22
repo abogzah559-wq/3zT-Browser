@@ -17,7 +17,6 @@ const { BaseWindow, WebContentsView, ipcMain, screen } = require('electron');
 const M = 8;          // the see-through edge around the picture: its shadow, and where it can be resized from
 const R = 12;         // corner radius
 const MIN_W = 240, MIN_H = 136;
-const GRIP = 14;      // from the window's edge: resizes instead of moving
 
 /* ---------- what runs in the page (its main world: the site's own player is there) ---------- */
 // kept in one string: used for the first pick and again by the small check that follows a video the site replaces
