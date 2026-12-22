@@ -16,8 +16,8 @@ body.ocean{background:linear-gradient(180deg,#001a33,#003d66,#006994,#001a33);ba
    What counts is the ink of the letters, not their boxes. text-box cuts a line's box to the height of a capital letter
    (1cap) above its baseline; place() in newtab.js then says how far the ink itself goes: --up above the baseline, --down
    below it, --side to the left or right of the middle. The gaps are parts of the clock's size, the same for every font.
-   --shiftX and --shiftY are the offsets chosen in the panel. */
-#ui{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;translate:var(--shiftX,0px) var(--shiftY,0px)}
+   --shiftX and --shiftY are the offsets chosen in the panel; --snap (half a point of the screen at most) puts the letters on whole ones. */
+#ui{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;translate:var(--shiftX,0px) calc(var(--shiftY,0px) + var(--snap,0px))}
 #ui>*{flex:none;pointer-events:auto}
 #clock,#date{white-space:nowrap;text-box:trim-both cap alphabetic;translate:var(--side,0px) 0;margin:calc(var(--up,1cap) - 1cap) 0 calc(var(--down,0px) + var(--gap))}
 #clock{--gap:calc(var(--clock) * .25);font:600 var(--clock)/1 var(--clockFont);font-stretch:75%;font-variation-settings:"wdth" 75,"wght" 600;letter-spacing:2px;direction:ltr;
