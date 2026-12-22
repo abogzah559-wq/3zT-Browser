@@ -85,7 +85,9 @@ async function run() {
   const lost = has(before.history, after.history, h => [h.url, h.t]);
   // (it holds 8,000 entries: the pages opened since push the oldest ones out)
   while (lost.length && lost[0].t < after.history[0].t) lost.shift();
-  ok(`${name}: history is complete`, before.history.length >= 7900 && after.history.length === before.history.length && !lost.length, `${before.history.length} before, ${after.history.length} after, ${lost.length} lost`);
+  // (the page open last is opened again: its entry stays and gets the new time)
+  const newest = before.history.at(-1); if (lost.at(-1) === newest && after.history.some(h => h.url === newest.url && h.t > newest.t)) lost.pop();
+  ok(`${name}: history is complete`, before.history.length >= 7900 && after.history.length === before.history.length && !lost.length, `${before.history.length} before, ${after.history.length} after, ${lost.length} lost${lost.length ? ': ' + JSON.stringify(lost.slice(0, 3)) : ''}`);
   ok(`${name}: bookmarks are the same`, JSON.stringify(before.bookmarks) === JSON.stringify(after.bookmarks) && JSON.stringify(after.bookmarks).length > 20000);
   ok(`${name}: site icons are still there`, Object.keys(before.favicons).filter(k => !(k in after.favicons)).length === 0, `${Object.keys(after.favicons).length}`);
   const gone = has(before.downloads, after.downloads, d => [d.url, d.name]);
