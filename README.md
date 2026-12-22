@@ -328,8 +328,8 @@ src/
   inject/              third-party scripts injected into YouTube / Twitch
   vendor/              Readability, tldts, Chrome Web Store support; Autoconsent (added at build time)
 scripts/               build_win.py, fetch_tools.mjs, fetch_autoconsent.mjs, sign-update.mjs
-tests/                 e2e.mjs, songid.mjs, social.mjs, update-test.mjs, media-real.mjs, bench.ps1, speed.mjs, resources.mjs,
-                       site-check.mjs, site-report.mjs, fp-check.mjs
+tests/                 e2e.mjs, songid.mjs, social.mjs, update-test.mjs, media-real.mjs, bench.mjs, speed.mjs, resources.mjs,
+                       site-check.mjs, site-report.mjs, fp-check.mjs; lib/ starts and stops browsers for them
 installer/             Inno Setup script, wizard images, in-app release notes (Arabic)
 ```
 
@@ -368,7 +368,7 @@ new Electron patch releases (Chromium security fixes) and runs the full test sui
 Measured automatically for every release on GitHub-hosted Windows runners (no GPU), each browser with a
 fresh profile. See each release's notes for its own figures.
 
-**Memory** ([`tests/bench.ps1`](tests/bench.ps1)) — three sites in three tabs (Wikipedia, GitHub,
+**Memory** ([`tests/bench.mjs`](tests/bench.mjs)) — three sites in three tabs (Wikipedia, GitHub,
 Stack Overflow), total private memory of all processes averaged 30 and 60 s after the last tab opened,
 two rounds in opposite order:
 
@@ -495,8 +495,21 @@ publishes a release when the version in `package.json` changes.
 
 ## Testing
 
-[`tests/e2e.mjs`](tests/e2e.mjs) drives the installed browser through the Chrome DevTools Protocol. On
-every push the Windows workflow:
+The tests never use your own browser. Each one that starts a browser needs `TZT_PROFILE`, the full path of a folder
+inside a temporary folder, and stops if it is missing. 3zT then runs on that profile alone: it does not register itself
+with Windows, does not update an installed copy and does not read Chrome's data. Only that folder is deleted, and only
+the processes a test started are closed ([`isolation.yml`](.github/workflows/isolation.yml) checks this). The update
+test replaces the installed copy, so it only runs on GitHub Actions.
+
+```
+set TZT_PROFILE=%TEMP%\3zt-test
+node tests/e2e.mjs node_modules\electron\dist\electron.exe .
+```
+
+Every push to a release branch runs the browser from source on Windows
+([`checks.yml`](.github/workflows/checks.yml)); `E2E_ONLY` picks parts of the test.
+
+[`tests/e2e.mjs`](tests/e2e.mjs) drives the browser through the Chrome DevTools Protocol. The full Windows workflow:
 
 1. builds the app and installer, installs silently and checks shortcuts and browser registration;
 2. opens the toolbar and every internal page and checks for script errors;

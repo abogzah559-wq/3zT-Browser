@@ -3,7 +3,7 @@
 // tests/site-report.mjs: a problem only 3zT has is one 3zT has to fix.
 //
 //   node tests/site-check.mjs <label> <browser.exe> [part] [parts]
-//     label   3zT or Chrome (3zT starts with a new profile in %APPDATA%\3zT Browser)
+//     label   3zT or Chrome (3zT starts with a new profile in TZT_PROFILE)
 //     part    1-based slice of the site list to check, out of `parts` slices (default: all)
 //
 // For every page: the main document's HTTP status, load time, uncaught script errors, failed requests (and
@@ -12,42 +12,19 @@
 // screenshot. Writes tests/out/sites-<label>-<part>.json and screenshots in tests/out/sites/, and one line per
 // site to the log (SITEJSON), so the report can also be made from the log alone.
 // SITE_URLS (comma-separated) checks only those addresses.
-import { spawn, execSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { OUT, sleep, launch, connect, freshProfile } from './lib/browser.mjs';
 import { GLOBAL, ARABIC } from './site-list.mjs';
 
 const [label, exe, partArg, partsArg] = process.argv.slice(2);
 const part = +partArg || 1, parts = +partsArg || 1;
-const OUT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'out');
 const SHOTS = path.join(OUT, 'sites');
 fs.mkdirSync(SHOTS, { recursive: true });
-const PORT = 9410;
 const is3zt = /^3zt/i.test(label);
-const sleep = ms => new Promise(r => setTimeout(r, ms));
 const LIST = process.env.SITE_URLS ? process.env.SITE_URLS.split(',').map(url => ({ url, group: 'chosen' })) : [...GLOBAL.map(url => ({ url, group: 'global' })), ...ARABIC.map(url => ({ url, group: 'arabic' }))];
 const per = Math.ceil(LIST.length / parts);
 const SITES = LIST.slice((part - 1) * per, part * per);
-
-async function targets() { return (await fetch(`http://127.0.0.1:${PORT}/json`)).json(); }
-async function connect(t) {
-  const ws = new WebSocket(t.webSocketDebuggerUrl);
-  await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; setTimeout(() => j(new Error('connect timeout')), 10000); });
-  let id = 0; const wait = new Map(); const ev = [];
-  ws.onmessage = m => { const d = JSON.parse(m.data); if (d.id && wait.has(d.id)) { wait.get(d.id)(d); wait.delete(d.id); } else ev.forEach(f => f(d)); };
-  const send = (method, params = {}, ms = 30000) => new Promise(r => { const i = ++id; wait.set(i, r); try { ws.send(JSON.stringify({ id: i, method, params })); } catch (e) { r({}); } setTimeout(() => { if (wait.has(i)) { wait.delete(i); r({}); } }, ms); });
-  const val = async (expr, ms = 30000) => {
-    const r = await send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true }, ms);
-    if (r.result && r.result.exceptionDetails) { const x = r.result.exceptionDetails; return { evalError: ((x.exception && x.exception.description) || x.text || '').slice(0, 300) }; }
-    if (!r.result) return { evalError: r.error ? r.error.message : 'no answer' };
-    return r.result.result ? r.result.result.value : undefined;
-  };
-  return { send, val, on: f => ev.push(f), off: f => { const i = ev.indexOf(f); if (i >= 0) ev.splice(i, 1); }, close: () => ws.close() };
-}
-const procName = p => path.basename(p, '.exe');
-function kill() { try { execSync(`taskkill /IM ${procName(exe)}.exe /T /F`, { stdio: 'ignore' }); } catch (e) {} }
 
 // what a visitor would notice on the page (run in the page)
 const LOOK = `(() => {
@@ -106,22 +83,14 @@ async function visit(c, url, idx) {
   return rec;
 }
 
+let br;
 async function main() {
   if (!exe || !fs.existsSync(exe)) { console.log(`::error title=site check::no browser at ${exe}`); process.exit(1); }
-  kill(); await sleep(1500);
-  let args = [`--remote-debugging-port=${PORT}`];
-  if (is3zt) { try { fs.rmSync(path.join(process.env.APPDATA, '3zT Browser'), { recursive: true, force: true }); } catch (e) {} }
-  else args.push('--no-first-run', '--no-default-browser-check', '--disable-sync', '--window-size=1366,860', `--user-data-dir=${fs.mkdtempSync(path.join(os.tmpdir(), 'sites-'))}`, 'about:blank');
-  const started = Date.now();
-  const child = spawn(exe, args, { detached: true, stdio: ['ignore', is3zt ? fs.openSync(path.join(OUT, `sites-${label}-${part}.log`), 'w') : 'ignore', is3zt ? fs.openSync(path.join(OUT, `sites-${label}-${part}.err.log`), 'w') : 'ignore'] });
-  child.unref();
-  let page = null;
-  for (let i = 0; i < 80 && !page; i++) {
-    await sleep(500);
-    try { const t = await targets(); page = t.find(x => x.type === 'page' && (is3zt ? x.url.includes('newtab.html') : !x.url.startsWith('chrome') && !x.url.startsWith('devtools'))); } catch (e) {}
-  }
-  if (!page) { console.log(`::error title=site check::${label} did not open`); kill(); process.exit(1); }
-  const startMs = Date.now() - started;
+  if (is3zt) freshProfile();
+  br = launch({ exe, port: 9410, other: !is3zt, args: is3zt ? [] : ['--window-size=1366,860', 'about:blank'], log: is3zt ? `sites-${label}-${part}.log` : undefined });
+  const page = await br.firstPage();
+  if (!page) throw new Error(label + ' did not open');
+  const startMs = Date.now() - br.started;
   // the ad blocker's full lists and the YouTube rules are downloaded a few seconds after start
   await sleep(25000);
   const c = await connect(page);
@@ -139,6 +108,6 @@ async function main() {
   }
   fs.writeFileSync(path.join(OUT, `sites-${label}-${part}.json`), JSON.stringify(result, null, 1));
   console.log('SITEMETA ' + JSON.stringify({ label, part, startMs }));
-  c.close(); kill();
+  c.close(); await br.stop();
 }
-main().catch(e => { console.log('::error title=site check::' + (e && e.stack || e)); kill(); process.exit(1); });
+main().catch(async e => { console.log('::error title=site check::' + (e && e.stack || e)); if (br) await br.stop(); process.exit(1); });

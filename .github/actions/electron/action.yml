@@ -1,0 +1,44 @@
+name: Electron and the download tools
+description: Puts Electron (electron-bin/), the download tools (tools-cache/) and the cookie-popup rules in place, to run 3zT from source on Windows
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with: { node-version: '22' }
+    - name: Versions
+      id: v
+      shell: bash
+      run: |
+        echo "electron=$(node -p "require('./package.json').devDependencies.electron")" >> "$GITHUB_OUTPUT"
+        echo "week=$(date +%G-%V)" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache@v4
+      id: electron
+      with:
+        path: electron-bin
+        key: electron-${{ steps.v.outputs.electron }}-win32-x64
+    - name: Electron (checksum verified)
+      if: steps.electron.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        base=https://github.com/electron/electron/releases/download/v${{ steps.v.outputs.electron }}
+        f=electron-v${{ steps.v.outputs.electron }}-win32-x64.zip
+        curl -sSfL --retry 3 -o $f $base/$f
+        curl -sSfL --retry 3 -o SHASUMS256.txt $base/SHASUMS256.txt
+        grep " \*$f\$" SHASUMS256.txt | sed 's/ \*/  /' | sha256sum -c -
+        mkdir -p electron-bin && unzip -q $f -d electron-bin && rm $f SHASUMS256.txt
+    # yt-dlp and the others release often: new copies every week
+    - uses: actions/cache@v4
+      id: tools
+      with:
+        path: tools-cache
+        key: tools-${{ hashFiles('scripts/fetch_tools.mjs') }}-${{ steps.v.outputs.week }}
+    - name: Download tools (checksums verified)
+      if: steps.tools.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: node scripts/fetch_tools.mjs tools-cache
+    - name: Cookie-popup rules
+      shell: bash
+      run: node scripts/fetch_autoconsent.mjs

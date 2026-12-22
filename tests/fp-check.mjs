@@ -1,21 +1,10 @@
 // What a website can read about the browser (the things bot checks compare with a real Chrome), for 3zT and for
 // Google Chrome on the same machine, so a difference that gives 3zT away can be found.
 //   node tests/fp-check.mjs <label> <browser.exe>
-import { spawn, execSync } from 'node:child_process';
-import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+import { sleep, launch, connect, freshProfile } from './lib/browser.mjs';
+
 const [label, exe] = process.argv.slice(2);
-const PORT = 9420, is3zt = /^3zt$/i.test(label);
-const sleep = ms => new Promise(r => setTimeout(r, ms));
-const kill = () => { try { execSync(`taskkill /IM ${path.basename(exe)} /T /F`, { stdio: 'ignore' }); } catch (e) {} };
-const targets = async () => (await fetch(`http://127.0.0.1:${PORT}/json`)).json();
-async function connect(t) {
-  const ws = new WebSocket(t.webSocketDebuggerUrl);
-  await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
-  let id = 0; const wait = new Map(), ev = [];
-  ws.onmessage = m => { const d = JSON.parse(m.data); if (d.id && wait.has(d.id)) { wait.get(d.id)(d); wait.delete(d.id); } else ev.forEach(f => f(d)); };
-  const send = (method, params = {}) => new Promise(r => { const i = ++id; wait.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); setTimeout(() => { if (wait.has(i)) { wait.delete(i); r({}); } }, 30000); });
-  return { send, on: f => ev.push(f) };
-}
+const is3zt = /^3zt$/i.test(label);
 const FP = `(async () => {
   const o = {};
   const t = (k, f) => { try { o[k] = f(); } catch (e) { o[k] = 'ERR ' + e.message; } };
@@ -58,24 +47,20 @@ const FP = `(async () => {
   return o;
 })()`;
 async function main() {
-  kill(); await sleep(1000);
-  const args = [`--remote-debugging-port=${PORT}`];
-  if (is3zt) { try { fs.rmSync(path.join(process.env.APPDATA, '3zT Browser'), { recursive: true, force: true }); } catch (e) {} }
-  else args.push('--no-first-run', '--no-default-browser-check', '--window-size=1366,860', `--user-data-dir=${fs.mkdtempSync(path.join(os.tmpdir(), 'fp-'))}`, 'about:blank');
-  spawn(exe, args, { detached: true, stdio: 'ignore' }).unref();
-  let page = null;
-  for (let i = 0; i < 80 && !page; i++) { await sleep(500); try { page = (await targets()).find(x => x.type === 'page' && (is3zt ? x.url.includes('newtab.html') : !x.url.startsWith('chrome') && !x.url.startsWith('devtools'))); } catch (e) {} }
-  await sleep(8000);
-  const c = await connect(page);
-  await c.send('Page.enable');
-  const heads = [];
-  await c.send('Network.enable');
-  c.on(d => { if (d.method === 'Network.requestWillBeSentExtraInfo' && heads.length < 1) heads.push(d.params.headers); });
-  await c.send('Page.navigate', { url: 'https://www.example.com/' });
-  await sleep(5000);
-  const r = await c.send('Runtime.evaluate', { expression: FP, awaitPromise: true, returnByValue: true });
-  const v = r.result && r.result.result && r.result.result.value;
-  console.log('FPJSON ' + JSON.stringify({ label, fp: v, headers: heads[0] || null }));
-  kill();
+  if (is3zt) freshProfile();
+  const br = launch({ exe, port: 9420, other: !is3zt, args: is3zt ? [] : ['--window-size=1366,860', 'about:blank'] });
+  try {
+    const page = await br.firstPage();
+    await sleep(8000);
+    const c = await connect(page);
+    await c.send('Page.enable');
+    const heads = [];
+    await c.send('Network.enable');
+    c.on(d => { if (d.method === 'Network.requestWillBeSentExtraInfo' && heads.length < 1) heads.push(d.params.headers); });
+    await c.send('Page.navigate', { url: 'https://www.example.com/' });
+    await sleep(5000);
+    console.log('FPJSON ' + JSON.stringify({ label, fp: await c.ev(FP), headers: heads[0] || null }));
+    c.close();
+  } finally { await br.stop(); }
 }
-main().catch(e => { console.log('::error::' + e.stack); kill(); process.exit(1); });
+main().catch(e => { console.log('::error::' + e.stack); process.exit(1); });

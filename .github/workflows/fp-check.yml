@@ -28,8 +28,10 @@ jobs:
           node scripts/fetch_autoconsent.mjs
           python scripts/build_win.py $f
       - name: 3zT
-        run: node tests/fp-check.mjs 3zT "$PWD\dist\3zT\3zT.exe"
         shell: pwsh
+        env:
+          TZT_PROFILE: ${{ runner.temp }}\profile
+        run: node tests/fp-check.mjs 3zT "$PWD\dist\3zT\3zT.exe"
       - name: Chrome
         shell: pwsh
         run: node tests/fp-check.mjs Chrome "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"

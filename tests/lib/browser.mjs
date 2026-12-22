@@ -1,0 +1,172 @@
+// Starting and closing browsers for the tests, and a small DevTools protocol client.
+//
+// The tests can run on a computer somebody uses, so everything here stays away from that person's browsers:
+//   - 3zT only starts on a separate profile: TZT_PROFILE must name a folder inside a temporary folder
+//   - that folder is the only one that is ever deleted
+//   - Chrome and Brave start with a temporary --user-data-dir
+//   - only what was started here is closed, by process id (with its children), never by name
+import { spawn, execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const WIN = process.platform === 'win32';
+export const OUT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'out');
+fs.mkdirSync(OUT, { recursive: true });
+
+export const sleep = ms => new Promise(r => setTimeout(r, ms));
+export async function poll(fn, ms = 30000, every = 500) {
+  const end = Date.now() + ms; let v;
+  while (Date.now() < end) { try { v = await fn(); if (v) return v; } catch (e) {} await sleep(every); }
+  return v;
+}
+export const median = a => { const s = a.filter(x => x > 0).sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : 0; };
+
+/* ---------- the profile ---------- */
+// the real path, also of a folder that does not exist yet (links in the part that does are followed)
+function real(p) {
+  const rest = [];
+  for (p = path.resolve(p); !fs.existsSync(p) && path.dirname(p) !== p; p = path.dirname(p)) rest.unshift(path.basename(p));
+  return path.join(fs.realpathSync.native(p), ...rest);
+}
+const inside = (root, p) => { const rel = path.relative(real(root), real(p)); return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel); };
+
+/* TZT_PROFILE (or `dir`) if it is safe to use, otherwise the test stops here */
+export function profileDir(dir = process.env.TZT_PROFILE) {
+  if (dir && path.isAbsolute(dir) && [os.tmpdir(), process.env.RUNNER_TEMP].some(t => t && inside(t, dir))) return path.normalize(dir);
+  console.error(`TZT_PROFILE must be the full path of a folder inside a temporary folder (${os.tmpdir()}); got "${dir || ''}". Nothing was started.`);
+  process.exit(2);
+}
+/* an empty profile, with these JSON files in it: { 'settings.json': {…} } */
+export function freshProfile(files = {}, dir) {
+  const p = profileDir(dir);
+  fs.rmSync(p, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  fs.mkdirSync(p, { recursive: true });
+  for (const [name, data] of Object.entries(files)) fs.writeFileSync(path.join(p, name), JSON.stringify(data));
+  return p;
+}
+
+/* ---------- processes ---------- */
+const powershell = cmd => execFileSync('powershell', ['-NoProfile', '-Command', cmd], { maxBuffer: 1 << 26 }).toString();
+/* every process: { pid, ppid, name, path, cmd } */
+export function processes() {
+  if (WIN) {
+    const out = powershell(`Get-CimInstance Win32_Process | ForEach-Object { '{0}|{1}|{2}|{3}|{4}' -f $_.ProcessId, $_.ParentProcessId, $_.Name, $_.ExecutablePath, $_.CommandLine }`);
+    return out.split(/\r?\n/).map(l => /^(\d+)\|(\d+)\|([^|]*)\|([^|]*)\|(.*)$/.exec(l)).filter(Boolean).map(m => ({ pid: +m[1], ppid: +m[2], name: m[3], path: m[4], cmd: m[5] }));
+  }
+  const list = [];
+  for (const d of fs.readdirSync('/proc').filter(n => /^\d+$/.test(n))) {
+    try {
+      const st = /^\d+ \((.*)\) \S (\d+)/s.exec(fs.readFileSync(`/proc/${d}/stat`, 'utf8'));
+      let exe = ''; try { exe = fs.readlinkSync(`/proc/${d}/exe`); } catch (e) {}
+      list.push({ pid: +d, ppid: +st[2], name: st[1], path: exe, cmd: fs.readFileSync(`/proc/${d}/cmdline`, 'utf8').replace(/\0/g, ' ') });
+    } catch (e) {}
+  }
+  return list;
+}
+/* a process started here and everything it started; `mark` also finds what names our temporary folder
+   (Chrome may start itself again without the test as its parent) */
+export function tree(pid, mark) {
+  const all = processes(), keep = new Set([pid]);
+  if (mark) for (const p of all) if (p.cmd.includes(mark) && p.pid !== process.pid) keep.add(p.pid);
+  for (let n = -1; n !== keep.size;) { n = keep.size; for (const p of all) if (keep.has(p.ppid)) keep.add(p.pid); }
+  return all.filter(p => keep.has(p.pid));
+}
+/* what these processes use now: how many, memory in MB, and CPU time so far in ms by process id */
+export function usage(pids) {
+  let rows;
+  if (WIN) {
+    rows = powershell(`Get-Process -Id ${pids.join(',')} -ErrorAction SilentlyContinue | ForEach-Object { '{0} {1} {2} {3}' -f $_.Id, $_.WorkingSet64, $_.PrivateMemorySize64, [math]::Round($_.TotalProcessorTime.TotalMilliseconds) }`)
+      .trim().split(/\r?\n/).filter(Boolean).map(l => l.split(' ').map(Number));
+  } else {
+    rows = pids.map(p => { try {
+      const kb = k => +(new RegExp(`^${k}:\\s+(\\d+)`, 'm').exec(fs.readFileSync(`/proc/${p}/smaps_rollup`, 'utf8')) || [])[1] * 1024;
+      const t = fs.readFileSync(`/proc/${p}/stat`, 'utf8').replace(/^.*\) /s, '').split(' ');
+      return [p, kb('Rss'), kb('Private_Clean') + kb('Private_Dirty'), (+t[11] + +t[12]) * 10];
+    } catch (e) { return null; } }).filter(Boolean);
+  }
+  const mb = k => Math.round(rows.reduce((a, r) => a + r[k], 0) / 1048576);
+  return { n: rows.length, ws: mb(1), priv: mb(2), cpuMs: new Map(rows.map(r => [r[0], r[3]])) };
+}
+/* CPU time used between two usage() readings, by processes alive at both */
+export const cpuBetween = (a, b) => [...b.cpuMs].reduce((sum, [pid, ms]) => sum + (a.cpuMs.has(pid) ? Math.max(0, ms - a.cpuMs.get(pid)) : 0), 0);
+function end(pid) {
+  try { if (WIN) execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' }); else process.kill(pid, 'SIGKILL'); } catch (e) {}
+}
+export { end as endProcess };
+
+/* ---------- DevTools protocol ---------- */
+export async function connect(t) {
+  const ws = new WebSocket(t.webSocketDebuggerUrl);
+  await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; setTimeout(() => rej(new Error('connect timeout')), 10000); });
+  let id = 0; const wait = new Map(), listeners = new Set();
+  ws.onmessage = m => { const d = JSON.parse(m.data); if (d.id && wait.has(d.id)) { wait.get(d.id)(d); wait.delete(d.id); } else listeners.forEach(f => f(d)); };
+  // every call gives up after a while, so a stuck page can never hang the whole test
+  const send = (method, params = {}, ms = 30000) => new Promise(r => {
+    const i = ++id; wait.set(i, r);
+    const fail = why => { if (wait.delete(i)) r({ error: { message: why + ' ' + method } }); };
+    try { ws.send(JSON.stringify({ id: i, method, params })); } catch (e) { fail('closed'); }
+    setTimeout(() => fail('timeout'), ms);
+  });
+  const run = (expression, userGesture, ms) => send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture }, ms);
+  return {
+    send, close: () => ws.close(), on: f => listeners.add(f), off: f => listeners.delete(f),
+    // the value, or undefined when the script failed
+    ev: async (expr, userGesture = false) => { const r = await run(expr, userGesture); return r.result && r.result.result ? r.result.result.value : undefined; },
+    // the value, or { evalError } saying why there is none
+    val: async (expr, ms) => {
+      const r = await run(expr, false, ms), x = r.result && r.result.exceptionDetails;
+      if (x) return { evalError: ((x.exception && x.exception.description) || x.text || '').slice(0, 300) };
+      return r.result ? r.result.result && r.result.result.value : { evalError: r.error ? r.error.message : 'no answer' };
+    }
+  };
+}
+export async function shot(c, name) {
+  try { const r = await c.send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(path.join(OUT, name + '.png'), Buffer.from(r.result.data, 'base64')); } catch (e) {}
+}
+
+/* ---------- a running browser ---------- */
+class Browser {
+  constructor(child, o) { Object.assign(this, { child, pid: child.pid, started: Date.now() }, o); }
+  async targets() { return (await fetch(`http://127.0.0.1:${this.port}/json`)).json(); }
+  async find(match, tries = 60) {
+    const hit = typeof match === 'function' ? match : u => u.includes(match);
+    for (let i = 0; i < tries; i++) { try { const t = (await this.targets()).find(x => x.type === 'page' && hit(x.url)); if (t) return t; } catch (e) {} await sleep(500); }
+    return null;
+  }
+  // the tab it opens with
+  firstPage(tries = 160) { return this.find(u => (this.is3zt ? u.includes('newtab.html') : !/^(chrome|devtools|brave)/.test(u)), tries); }
+  async toolbar() { return connect(await this.find('ui/toolbar.html')); }
+  async go(text, newTab = true) { const tb = await this.toolbar(); await tb.ev(`ui.send('tab','go',${JSON.stringify({ text, newTab })}),1`); tb.close(); }
+  // the way Windows opens a link: the program again, with the address
+  open(url) { return spawn(this.exe, [...(this.app ? [this.app] : []), ...this.args.filter(a => a.startsWith('--') && !a.startsWith('--remote')), url], { env: this.env, stdio: 'ignore' }); }
+  tree() { return tree(this.pid, this.mark); }
+  usage() { return usage(this.tree().map(p => p.pid)); }
+  async stop() {
+    if (this.stopped) return; this.stopped = true;
+    if (WIN) end(this.pid); else { try { process.kill(this.pid, 'SIGTERM'); } catch (e) {} await sleep(1500); }
+    if (!WIN || this.mark) for (const p of this.tree()) end(p.pid);   // (on Windows its children were closed with it)
+    await sleep(WIN ? 3000 : 500);
+  }
+}
+
+/* start a browser.
+     exe      3zT.exe, or Electron with `app` (the source folder)
+     other    true for Chrome / Brave: a new temporary profile each time
+     profile  3zT's profile folder (default: TZT_PROFILE)
+     log      file in tests/out for what it prints */
+export function launch({ exe, app, port, args = [], env = {}, other = false, profile, log }) {
+  let mark;
+  const e = { ...process.env, ...env };
+  if (other) {
+    mark = fs.mkdtempSync(path.join(os.tmpdir(), '3zt-other-'));
+    // (Chrome would start itself again without administrator rights on test machines, and the first copy would end)
+    args = ['--no-first-run', '--no-default-browser-check', '--disable-sync', '--do-not-de-elevate', `--user-data-dir=${mark}`, ...args];
+  } else e.TZT_PROFILE = profileDir(profile);
+  args = [...(app && !other ? [app] : []), ...(port ? [`--remote-debugging-port=${port}`] : []), ...args];
+  const child = spawn(exe, args, { env: e, stdio: ['ignore', log ? 'pipe' : 'ignore', log ? 'pipe' : 'ignore'] });
+  if (log) { const f = fs.createWriteStream(path.join(OUT, log), { flags: 'a' }); child.stdout.pipe(f); child.stderr.pipe(f); }
+  child.on('error', err => console.error('could not start', exe, err.message));
+  return new Browser(child, { exe, app, port, args, env: e, mark, is3zt: !other });
+}

@@ -1,0 +1,67 @@
+name: Tests leave the computer alone
+
+# Runs every test that starts a browser next to a stand-in for somebody's own browsers (profile, registration, running
+# programs), then checks that none of it was touched. The results of the tests themselves do not matter here.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['check/isolation*']
+
+permissions:
+  contents: read
+
+jobs:
+  all-tests:
+    runs-on: windows-latest
+    timeout-minutes: 75
+    env:
+      SITE_URLS: https://example.com/,https://en.wikipedia.org/wiki/Web_browser
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/electron
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Build 3zT (dist/3zT)
+        shell: bash
+        run: |
+          python -m pip install -q pillow
+          (cd electron-bin && 7z a -tzip -mx1 ../electron.zip . > /dev/null)
+          python scripts/build_win.py electron.zip
+      - run: node tests/lib/untouched.mjs plant
+      - name: Without TZT_PROFILE nothing starts
+        shell: pwsh
+        run: |
+          $chrome = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"; $zt = "$PWD\dist\3zT\3zT.exe"; $bad = @()
+          foreach ($t in @('e2e'), @('resources'), @('speed'), @('bench'), @('fp-check', '3zT'), @('site-check', '3zT'), @('sites-real')) {
+            node "tests/$($t[0]).mjs" @($t | Select-Object -Skip 1) $zt 2>&1 | Out-Host
+            if ($LASTEXITCODE -ne 2) { $bad += $t[0] }
+          }
+          if ($bad) { echo "::error title=isolation::started without TZT_PROFILE: $bad"; exit 1 }
+          exit 0
+      - name: Every test
+        shell: pwsh
+        env:
+          TZT_PROFILE: ${{ runner.temp }}\profile
+        run: |
+          $chrome = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"; $zt = "$PWD\dist\3zT\3zT.exe"
+          node tests/e2e.mjs $zt --store
+          node tests/resources.mjs $zt
+          node tests/speed.mjs $zt $chrome
+          node tests/bench.mjs $zt $chrome
+          node tests/fp-check.mjs 3zT $zt
+          node tests/fp-check.mjs Chrome $chrome
+          node tests/site-check.mjs 3zT $zt
+          node tests/site-check.mjs Chrome $chrome
+          node tests/sites-real.mjs $zt
+          node tests/songid.mjs
+          node tests/social.mjs
+          node tests/ytrules.mjs
+          exit 0
+      - name: Nothing was touched
+        run: node tests/lib/untouched.mjs verify
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: isolation
+          path: tests/out/

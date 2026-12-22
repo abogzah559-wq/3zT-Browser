@@ -1,0 +1,76 @@
+name: Quick checks
+
+# Every push to a release or check branch: static checks and module tests, and the end-to-end tests of the browser
+# run from source on Windows (no setup is built, nothing is published, no secrets are read).
+# The full build, setup and update tests are in build.yml.
+
+on:
+  push:
+    branches: ['rel/**', 'check/**', '!check/isolation*', '!check/measure*', '!check/soak*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  static:
+    name: Static checks and module tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      groups: ${{ steps.parts.outputs.groups }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 50 }
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - name: End-to-end parts for the changed files
+        id: parts
+        run: |
+          if git cat-file -e '${{ github.event.before }}^{commit}' 2>/dev/null; then git diff --name-only '${{ github.event.before }}' HEAD; fi | node tests/lib/parts.mjs | tee -a "$GITHUB_OUTPUT"
+      - name: Syntax
+        run: |
+          git ls-files 'src/*.js' 'tests/*.mjs' 'scripts/*.mjs' | grep -v '^src/inject/ambient/' | while read -r f; do node --check "$f" || exit 1; done
+          python3 -m py_compile scripts/*.py
+          git ls-files '*.json' | while read -r f; do node -e "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'))" "$f" || exit 1; done
+      - run: node tests/ytrules.mjs
+      - run: node tests/social.mjs
+      - run: node tests/songid.mjs
+
+  browser:
+    name: Browser (${{ matrix.group }})
+    needs: static
+    if: needs.static.outputs.groups != '[]'
+    runs-on: windows-latest
+    timeout-minutes: 14
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.static.outputs.groups) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/electron
+      - name: A stand-in for somebody's own browsers
+        run: node tests/lib/untouched.mjs plant
+      - name: End-to-end tests
+        env:
+          E2E_ONLY: ${{ matrix.group }}
+          TZT_PROFILE: ${{ runner.temp }}\profile
+        run: node tests/e2e.mjs electron-bin/electron.exe . --store
+      - name: Nothing outside the test profile was touched
+        if: always()
+        run: node tests/lib/untouched.mjs verify
+      - name: Name for the files
+        if: always()
+        shell: bash
+        run: echo "NAME=$(echo '${{ matrix.group }}' | tr ',' '-')" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-${{ env.NAME }}
+          path: |
+            tests/out/
+            !tests/out/*.mp4

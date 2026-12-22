@@ -5,38 +5,17 @@
 //
 // Every result is printed as a GitHub annotation. Sites can refuse a test machine (sign-in walls, bot checks):
 // that is reported as such, never as a pass.
-import { spawn, execSync } from 'node:child_process';
-import fs from 'node:fs'; import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { sleep, poll, launch, connect, shot, freshProfile } from './lib/browser.mjs';
+import { annotate } from './lib/report.mjs';
 
-const argv = process.argv.slice(2);
-const exe = argv[0], appDir = argv[1];
-const PORT = 9335;
-const OUT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'out'); fs.mkdirSync(OUT, { recursive: true });
+const [exe, appDir] = process.argv.slice(2);
 const TT = process.env.TT_URL || 'https://www.tiktok.com/@scout2015/video/6718335390845095173';
 const YT = process.env.YT_URL || 'https://www.youtube.com/watch?v=aqz-KE-bpKQ';
-const sleep = ms => new Promise(r => setTimeout(r, ms));
-const note = (kind, title, msg) => console.log(`::${kind} title=${title}::${String(msg).replace(/%/g, '%25').replace(/\r?\n/g, ' | ').slice(0, 1500)}`);
+const note = (kind, title, msg) => annotate(kind, title, String(msg).replace(/\r?\n/g, ' | ').slice(0, 1500));
 
-let child = null;
-async function targets() { return (await fetch(`http://127.0.0.1:${PORT}/json`)).json(); }
-async function connect(t) {
-  const ws = new WebSocket(t.webSocketDebuggerUrl);
-  await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; setTimeout(() => rej(new Error('connect timeout')), 10000); });
-  let id = 0; const wait = new Map();
-  ws.onmessage = m => { const d = JSON.parse(m.data); if (d.id && wait.has(d.id)) { wait.get(d.id)(d); wait.delete(d.id); } };
-  const send = (method, params = {}) => new Promise(r => { const i = ++id; wait.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); setTimeout(() => { if (wait.has(i)) { wait.delete(i); r({}); } }, 30000); });
-  const ev = async expr => { const r = await send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true }); return r.result && r.result.result ? r.result.result.value : undefined; };
-  return { send, ev, close: () => ws.close() };
-}
-async function find(match, tries = 60) {
-  for (let i = 0; i < tries; i++) { try { const t = (await targets()).find(x => x.type === 'page' && match(x.url)); if (t) return t; } catch (e) {} await sleep(500); }
-  return null;
-}
-const toolbar = async () => connect(await find(u => u.includes('ui/toolbar.html')));
-async function go(text) { const tb = await toolbar(); await tb.ev(`ui.send('tab','go',${JSON.stringify({ text, newTab: true })}),1`); tb.close(); }
-async function poll(fn, ms = 30000, every = 700) { const end = Date.now() + ms; let v; while (Date.now() < end) { try { v = await fn(); if (v) return v; } catch (e) {} await sleep(every); } return v; }
-async function shot(c, name) { try { const r = await c.send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(path.join(OUT, name + '.png'), Buffer.from(r.result.data, 'base64')); } catch (e) {} }
+freshProfile();
+const br = launch({ exe, app: appDir, port: 9335, env: { TZT_E2E: '1' }, log: 'sites-real-app.log' });
+const find = (match, tries) => br.find(match, tries), toolbar = () => br.toolbar(), go = text => br.go(text);
 const VIDS = `JSON.stringify([...document.querySelectorAll('video')].filter(v => v.readyState > 0 && v.videoHeight > 0).map(v => ({ w: v.videoWidth, h: v.videoHeight, src: (v.currentSrc || '').replace(/\\?.*/, '').slice(-90) })))`;
 
 async function tiktok(label) {
@@ -98,8 +77,6 @@ async function youtubePip() {
 }
 
 async function main() {
-  child = spawn(exe, [...(appDir ? [appDir] : []), `--remote-debugging-port=${PORT}`], { env: { ...process.env, TZT_E2E: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
-  const log = fs.createWriteStream(path.join(OUT, 'sites-real-app.log')); child.stdout.pipe(log); child.stderr.pipe(log);
   if (!(await find(u => u.includes('ui/toolbar.html'), 120))) { note('error', 'sites', 'the app did not start'); return; }
   await sleep(4000);
   try {
@@ -111,8 +88,5 @@ async function main() {
   } catch (e) { note('warning', 'TikTok', String(e && e.stack || e)); }
   try { await youtubePip(); } catch (e) { note('warning', 'YouTube picture in picture', String(e && e.stack || e)); }
 }
-setTimeout(() => { note('warning', 'sites', 'stopped after 8 minutes'); process.exit(0); }, 8 * 60 * 1000).unref();
-main().catch(e => note('warning', 'sites', String(e && e.stack || e))).finally(async () => {
-  try { if (process.platform === 'win32') execSync(`taskkill /PID ${child.pid} /T /F`, { stdio: 'ignore' }); else child.kill(); } catch (e) {}
-  process.exit(0);
-});
+setTimeout(async () => { note('warning', 'sites', 'stopped after 8 minutes'); await br.stop(); process.exit(0); }, 8 * 60 * 1000).unref();
+main().catch(e => note('warning', 'sites', String(e && e.stack || e))).finally(async () => { await br.stop(); process.exit(0); });

@@ -12,6 +12,10 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { processes, endProcess } from './lib/browser.mjs';
+
+// it installs over the installed copy and works on the real profile folder, so only on a machine made for one test run
+if (!process.env.GITHUB_ACTIONS) { console.error('This test replaces the installed 3zT: it only runs on GitHub Actions.'); process.exit(2); }
 
 const [exe, nextSetup, nextVer] = process.argv.slice(2);
 const UD = path.join(process.env.APPDATA, '3zT Browser');
@@ -57,7 +61,8 @@ async function cdpRaw(port, match, expr) {
 }
 const fileVersion = f => { try { return execSync(`powershell -NoProfile -Command "(Get-Item '${f}').VersionInfo.ProductVersion"`).toString().trim(); } catch (e) { return ''; } };
 const appVersion = () => { try { return JSON.parse(fs.readFileSync(path.join(path.dirname(exe), 'resources', 'app', 'package.json'), 'utf8')).version; } catch (e) { return ''; } };
-const running = () => { try { return execSync('tasklist /FI "IMAGENAME eq 3zT.exe" /NH').toString().includes('3zT.exe'); } catch (e) { return false; } };
+// the installed copy's processes (the setup starts it again by itself, so it is not always started from here)
+const running = () => processes().filter(p => p.path.toLowerCase() === path.resolve(exe).toLowerCase());
 
 async function main() {
   const before = appVersion();
@@ -81,7 +86,7 @@ async function main() {
   // 3. close normally
   // every window (the profile may have more than one from earlier tests)
   for (let i = 0; i < 6; i++) { const r = await cdp(9334, 'ui/toolbar.html', `ui.send('win','close'), 1`); if (r == null) break; await sleep(800); }
-  const exited = await until(() => !running(), 30000);
+  const exited = await until(() => !running().length, 30000);
   ok('browser closes normally', !!exited);
 
   // 4. open again right away, while the setup is still running
@@ -110,7 +115,7 @@ async function main() {
   finish();
 }
 function finish(extra = '') {
-  try { execSync('taskkill /IM 3zT.exe /T /F', { stdio: 'ignore' }); } catch (e) {}
+  for (const p of running()) endProcess(p.pid);
   try { srv.close(); } catch (e) {}
   const failed = results.filter(r => !r.pass);
   let ilog = ''; try { ilog = fs.readFileSync(path.join(UPD, 'install.log'), 'utf8'); } catch (e) { ilog = '(no install.log)'; }

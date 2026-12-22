@@ -37,6 +37,8 @@ jobs:
           python scripts/build_win.py $f
       - name: Check the sites
         shell: pwsh
+        env:
+          TZT_PROFILE: ${{ runner.temp }}\profile
         run: |
           if ('${{ matrix.browser }}' -eq '3zT') { $exe = "$PWD\dist\3zT\3zT.exe" }
           else { $exe = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1 }
