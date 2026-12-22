@@ -13,6 +13,7 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
 - *Vertical offset* for the clock, beside the horizontal one.
 
 ### Changed
+- Electron 45.8.2 (from 45.1.0): the security fixes of Chromium since then.
 - The window opens first, and the rest is read behind it: history, icons, downloads, extensions, the block lists and the
   cookie popup rules. Websites still wait for the last three, so nothing gets past them on the first page.
 - Opening 3zT with a link loads that link alone; the tabs of last time sleep until they are opened.

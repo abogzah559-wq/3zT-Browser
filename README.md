@@ -510,18 +510,18 @@ Requirements: Node.js 20+ (development), Python 3 with Pillow (Windows app folde
 Run from source:
 
 ```
-npm install electron@45.1.0 --no-save
+npm install electron@45.8.2 --no-save
 npx electron .
 ```
 
 Build the Windows app and installer:
 
 ```
-curl -LO https://github.com/electron/electron/releases/download/v45.1.0/electron-v45.1.0-win32-x64.zip
+curl -LO https://github.com/electron/electron/releases/download/v45.8.2/electron-v45.8.2-win32-x64.zip
 node scripts/fetch_tools.mjs tools-cache          # yt-dlp, gallery-dl, FFmpeg, aria2 (checksums verified)
 node scripts/fetch_autoconsent.mjs                # cookie-popup rules (pinned, sha512 verified)
 python -m pip install pillow
-python scripts/build_win.py electron-v45.1.0-win32-x64.zip
+python scripts/build_win.py electron-v45.8.2-win32-x64.zip
 ISCC installer\3zT.iss /DAppVersion=<version in package.json>
 ```
 
