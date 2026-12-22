@@ -26,7 +26,7 @@ runs:
         curl -sSfL --retry 3 -o $f $base/$f
         curl -sSfL --retry 3 -o SHASUMS256.txt $base/SHASUMS256.txt
         grep " \*$f\$" SHASUMS256.txt | sed 's/ \*/  /' | sha256sum -c -
-        mkdir -p electron-bin && unzip -q $f -d electron-bin && rm $f SHASUMS256.txt
+        7z x -y -oelectron-bin $f > /dev/null && rm $f SHASUMS256.txt
     # yt-dlp and the others release often: new copies every week
     - uses: actions/cache@v4
       id: tools

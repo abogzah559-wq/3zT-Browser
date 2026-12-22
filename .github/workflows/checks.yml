@@ -54,6 +54,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/electron
       - name: A stand-in for somebody's own browsers
+        id: plant
         run: node tests/lib/untouched.mjs plant
       - name: End-to-end tests
         env:
@@ -61,7 +62,7 @@ jobs:
           TZT_PROFILE: ${{ runner.temp }}\profile
         run: node tests/e2e.mjs electron-bin/electron.exe . --store
       - name: Nothing outside the test profile was touched
-        if: always()
+        if: always() && steps.plant.outcome == 'success'
         run: node tests/lib/untouched.mjs verify
       - name: Name for the files
         if: always()
