@@ -18,7 +18,7 @@ permissions:
   contents: read
 
 env:
-  BASE: f5d7a32aac0d6bab1c56982a5e234a6d551cb254   # 0.22.1, able to run on a separate profile
+  BASE: 554165b8fffa9a91fd739b3dcf63a12e009c15d9
 
 jobs:
   plan:
