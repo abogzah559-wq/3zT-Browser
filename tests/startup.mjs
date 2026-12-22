@@ -55,8 +55,8 @@ for (; round <= ROUNDS; round++) {
   fs.writeFileSync(path.join(dir, 'session.json'), JSON.stringify(session));
   seen = { pages: [], ads: 0, told: {} };
   const b = launch({ exe, app: app[0], port: 9448, args: [...JSON.parse(process.env.E2E_ARGS || '[]'), '--no-proxy-server', `--host-resolver-rules=MAP *.test 127.0.0.1:${srv.address().port}`, 'http://site.test/first'] });
-  await sleep(5000);
-  const t = seen.told['/first'] || {};
+  // (the very first start of all can take longer than that on a busy machine)
+  await sleep(5000); const t = await poll(() => seen.told['/first'], 20000, 100) || {};
   count('alone', seen.pages.join() === '/first', seen.pages.join(' ') || 'nothing loaded');
   count('script', t.script === 'here', JSON.stringify(t)); count('list', !seen.ads && t.page, `${seen.ads} request(s)`);
   // a click with Ctrl opens the link behind the page

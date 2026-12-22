@@ -1,18 +1,22 @@
 // Dark websites keep their own colours, light ones are darkened, and the bar above never stays white over a dark page.
 //   node tests/dark.mjs <3zT.exe | electron> [app folder]      REPEAT (default 5), E2E_PROFILE clean | heavy
 //
-// Five local pages (dark without saying so, light, turning dark after 2 s, style sheet 3 s late, darkened by Dark
-// Reader), each opened in five ways (in front, behind and shown 10 s later, with a link that starts the browser, in a
-// minimised window, in a window that changes its size), REPEAT times, every time on a site never seen before. Then the
-// second visit: no picture from the first one on may show a white part turned black. All from pictures of the page.
+// Six local pages (dark without saying so, light, turning dark or light after 2 s, style sheet 3 s late, darkened by
+// Dark Reader), each opened in five ways (in front, behind and shown 10 s later, with a link that starts the browser, in
+// a minimised window, in a window that changes its size), REPEAT times, every time on a site never seen before. Then the
+// second visit: no picture from the first one on may show a white part turned black. Then pages that are easily taken
+// for something else (ODD). All from pictures of the page.
+import fs from 'node:fs';
 import http from 'node:http';
+import path from 'node:path';
 import { sleep, poll, profileDir, launch, connect } from './lib/browser.mjs';
 import { makeProfile } from './lib/profiles.mjs';
 import { pixels, lum } from './lib/png.mjs';
 import { ok, report } from './lib/report.mjs';
 
 const [exe, ...app] = process.argv.slice(2), REPEAT = +process.env.REPEAT || 5, KIND = process.env.E2E_PROFILE || 'clean';
-const ONLY = (process.env.DARK_ONLY || 'front,behind,link,minimised,resized').split(',');
+const ONLY = (process.env.DARK_ONLY || 'front,behind,link,minimised,resized,odd').split(',');
+const NAMES = (process.env.DARK_PAGES || 'dark,light,turns,brightens,late,reader').split(',');
 const WHITE = '<div id="bar" style="width:300px;height:40px;margin:120px 40px 20px;background:#fff"></div><button style="margin:0 40px;width:200px;height:50px;background:#fff;border:0">button</button>';
 const TEXT = '<p>' + 'Some words to fill the page. '.repeat(120) + '</p>', page = (head, body = '') => `<!doctype html>${head}<title>t</title>${body}${WHITE}${TEXT}`;
 const PAGES = {
@@ -23,16 +27,35 @@ const PAGES = {
   late: { html: page('') + '<link rel="stylesheet" href="/late.css">', wait: 6000, dark: true },
   reader: { html: page('<style class="darkreader">html{background:#181a1b!important}body{margin:0;color:#e8e6e3}</style>').replace('<!doctype html>', '<!doctype html><html data-darkreader-mode="dynamic" data-darkreader-scheme="dark">'), wait: 2500, dark: true }
 };
+/* a page per site, and what is on its first and on its second visit there: true: dark by itself, false: darkened */
+const DARKLY = 'body{margin:0;background:#101418;color:#ddd}', LIGHTLY = 'body{margin:0;background:#fff;color:#222}', LAYER = '<div id="layer" style="position:fixed;inset:0;background:rgba(0,0,0,.65)"></div>';
+const ODD = {
+  hero: { html: page(`<style>${DARKLY}main{height:100vh;background:linear-gradient(rgba(10,10,10,.7),rgba(10,10,10,.7)),url("https://cdn.site.com/2024/a.1.jpg")}</style>`, '<main></main>').replace(WHITE, '').replace('<main></main>', `<main><br>${WHITE}</main>`), dark: true },
+  meta: { html: page(`<meta name="color-scheme" content="light dark"><style>:root{color-scheme:light}${LIGHTLY}</style>`), dark: false },
+  says: { html: page('<meta name="color-scheme" content="dark">'), dark: true },
+  layer: { html: page(`<style>${LIGHTLY}</style>`, LAYER), dark: false, after: 'document.getElementById("layer").remove()' },
+  none: { html: page('<style>body{margin:0;background:color(srgb none 0.05 0.06)}</style>'), dark: true }
+};
+const PIC = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const srv = http.createServer((q, r) => {
+  if (q.url === '/a.png') { r.setHeader('Content-Type', 'image/png'); return r.end(PIC); }
+  if (q.url === '/never') return;
+  if (q.url === '/stuck') { r.setHeader('Content-Type', 'text/html'); return r.end(page(`<style>${LIGHTLY}</style><img src="/never">`)); }
+  // frames in a light page: one of its site, one of another, one written in place, and one you can see through over all of it
+  const box = (n, src) => `<iframe ${src} style="position:fixed;left:${20 + n * 220}px;top:300px;width:200px;height:100px;border:0"></iframe>`;
+  if (q.url === '/frames') { r.setHeader('Content-Type', 'text/html'); return r.end(`<!doctype html><title>t</title><style>${LIGHTLY}</style>text${box(0, 'src="/in"')}${box(1, 'src="http://other.frame.test/in"')}${box(2, `srcdoc="<body style='background:#fff'>in</body>"`)}<iframe src="/clear" style="position:fixed;inset:0;width:100%;height:100%;border:0;pointer-events:none"></iframe>`); }
+  if (q.url === '/in') { r.setHeader('Content-Type', 'text/html'); return r.end('<!doctype html><body style="background:#fff;color:#222">in</body>'); }
+  if (q.url === '/clear') { r.setHeader('Content-Type', 'text/html'); return r.end('<!doctype html><body>.</body>'); }
+  if (q.url === '/plain') { r.setHeader('Content-Type', 'text/html'); return r.end(page(`<style>${LIGHTLY}</style>`)); }
   if (q.url === '/late.css') { setTimeout(() => { r.setHeader('Content-Type', 'text/css'); r.end('body{margin:0;background:#101418;color:#ddd}'); }, 3000); return; }
-  const p = PAGES[q.headers.host.split('-')[0]]; if (q.url !== '/' || !p) { r.statusCode = 404; return r.end(); }
+  const p = PAGES[q.headers.host.split('-')[0]] || ODD[q.headers.host.split('-')[0]]; if (q.url !== '/' || !p) { r.statusCode = 404; return r.end(); }
   r.setHeader('Content-Type', 'text/html'); r.end(p.html);
 });
 await new Promise(done => srv.listen(0, '127.0.0.1', done));
 
 const dir = profileDir();
 await makeProfile(KIND, { dir, tabs: 1, settings: { restoreTabs: false, memorySaverMin: 0 } });
-const start = (...args) => launch({ exe, app: app[0], profile: dir, port: 9449, args: [...JSON.parse(process.env.E2E_ARGS || '[]'), '--no-proxy-server', `--host-resolver-rules=MAP *.test 127.0.0.1:${srv.address().port}`, ...args] });
+const start = (...args) => launch({ exe, app: app[0], profile: dir, port: 9449, args: [...JSON.parse(process.env.E2E_ARGS || '[]'), '--no-proxy-server', `--host-resolver-rules=MAP *.test 127.0.0.1:${srv.address().port},MAP www.gov.qa 127.0.0.1:${srv.address().port}`, ...args] });
 const far = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
 const fine = {}, bad = [];
 const count = (what, good, detail) => { const f = fine[what] = fine[what] || [0, 0]; f[1]++; if (good) f[0]++; else bad.push(`${what}: ${detail}`); };
@@ -51,7 +74,7 @@ async function judge(b, name, how, host) {
   await sleep(1000);
   const tb = await b.toolbar(), tint = await tb.ev(`document.body.classList.contains('tinted') ? getComputedStyle(document.documentElement).getPropertyValue('--tint') : ''`); tb.close();
   const t = (tint.match(/\d+/g) || []).map(Number);
-  count(`the bar's colour, ${how}`, !t.length || (far(t, edge) <= 12 && lum(t) <= 0.6), `${host} bar ${tint}, page's edge ${edge}`);
+  count(`the bar's colour, ${how}`, t.length === 3 && far(t, edge) <= 12 && lum(t) <= 0.6, `${host} bar ${tint}, page's edge ${edge}`);
   return want;
 }
 /* the second visit: every picture of the first moments */
@@ -67,7 +90,7 @@ async function again(b, host, want) {
   const flipped = seen.filter(([w, g]) => far(w, want) > 25 && far(w, g) > 6);
   count('second visit: right from the first picture', !flipped.length && (KIND === 'heavy' || seen.some(([w]) => far(w, want) <= 25)), `${host} ${seen.length} pictures, ${JSON.stringify(flipped.slice(0, 2))}`);
 }
-const names = Object.keys(PAGES), hostOf = (name, how, i) => `${name}-${how}-${i}.dark${i}${how}.test`, url = h => `http://${h}/`;
+const names = NAMES, hostOf = (name, how, i) => `${name}-${how}-${i}.dark${i}${how}.test`, url = h => `http://${h}/`;
 const win = async (b, cmd) => { const tb = await b.toolbar(); await tb.ev(`ui.send('win', '${cmd}'), 1`); tb.close(); };
 
 let b = start(); await b.firstPage(); await sleep(6000);
@@ -100,6 +123,43 @@ if (ONLY.includes('front')) {
   const ran = async () => (await c.send('Performance.getMetrics')).result.metrics.find(m => m.name === 'ScriptDuration').value;
   const from = await ran(); await sleep(60000); const ms = 1000 * (await ran() - from); c.close();
   ok('nothing runs in a page that has settled, for a minute', ms < 1, `${ms.toFixed(2)} ms of scripts`);
+}
+if (ONLY.includes('odd')) {
+  /* how light the ground is, and the white bar on it */
+  const see = async (host, ms) => { await sleep(ms); const t = await b.find(host, 6); if (!t) throw new Error(`${host} is not open: ${(await b.targets()).map(t => t.url)}`); const c = await connect(t), p = await picture(c), at = await c.ev(`!!document.getElementById('bar') && ${AT}`), [x, y, d] = at ? JSON.parse(at) : [20, 60, 1]; c.close(); return { ground: lum(p.at(20 * d, (at ? y - 60 : y) * d)), bar: at ? lum(p.at(x * d, y * d)) : 0 }; };
+  const right = (o, s) => s.ground < 0.25 && (KIND === 'heavy' || (o.dark ? s.bar > 0.9 : s.bar < 0.4)), say = s => `ground ${s.ground.toFixed(2)}, white bar ${s.bar.toFixed(2)}`;
+  for (const [name, o] of Object.entries(ODD)) for (const visit of ['first', 'second']) {
+    const host = `${name}-odd.${name}.test`; await b.go(url(host)); let s = await see(host, name === 'layer' && visit === 'first' ? 3500 : 5500);
+    if (o.after) { const c = await connect(await b.find(host)); await c.ev(o.after); await c.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 5, y: 5, button: 'left', clickCount: 1 }); await c.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 5, y: 5, button: 'left', clickCount: 1 }); c.close(); s = await see(host, 5000); }
+    count(`${name}, ${visit} visit`, right(o, s), say(s));
+  }
+  // a picture's own page (Chromium shows it on black) says nothing about its site
+  await b.go('http://pic-odd.pic.test/a.png'); await sleep(2500); await b.go('http://pic-odd.pic.test/plain'); let s = await see('pic-odd.pic.test/plain', 1500); count('a light page after a picture of the same site', right({ dark: false }, s), say(s));
+  // a light page of a site known to be dark that never finishes loading
+  const host = 'dark-stuck.stuck.test'; await b.go(url(host)); await sleep(3000); await b.go(`http://${host}/stuck`); s = await see(host + '/stuck', 9000); count('a light page of a dark site, still loading', right({ dark: false }, s), say(s));
+  // opened by a page: a link with target=_blank, and a window with a size
+  for (const [how, open] of [['a new tab', `(a => { a.href = 'http://dark-tab.stuck.test/'; a.target = '_blank'; document.body.append(a); a.click(); })(document.createElement('a')), 1`], ['a popup window', `window.open('http://dark-pop.stuck.test/', '', 'width=500,height=400'), 1`]]) {
+    const c = await connect(await b.find(host + '/stuck')); await c.ev(open, true, true); c.close(); const at = how === 'a new tab' ? 'dark-tab.stuck.test' : 'dark-pop.stuck.test'; s = await see(at, 3500); { const c = await connect(await b.find(at)); s.is = await c.ev(`[getComputedStyle(document.documentElement).colorScheme, innerWidth, innerHeight, document.visibilityState, performance.getEntriesByType('paint').length].join()`); c.close(); } count(`opened by a page in ${how}`, right({ dark: true }, s), `${say(s)} (${s.is})`);
+  }
+  // "This site" in the menu, on a site whose name is www. and a public suffix (gov.qa): the page, every frame in it, and after a reload
+  if (KIND !== 'heavy') {
+    const at = 'www.gov.qa/frames', press = async tb => { const own = !tb; tb ||= await b.toolbar(); await tb.ev(`ui.send('tab', 'darkSite'), 1`); if (own) tb.close(); };
+    const spots = async t => { const c = await connect(t || await b.find(at)), p = await picture(c), d = await c.ev('devicePixelRatio'); c.close(); return [[600, 100], [120, 370], [340, 370], [560, 370]].map(([x, y]) => +lum(p.at(x * d, y * d)).toFixed(2)); };
+    const all = (l, light) => l.every(v => (light ? v > 0.95 : v < 0.25)), test = (what, l, light) => count(`This site: ${what}`, all(l, light), `page, own frame, other site's frame, written frame: ${l}`);
+    const reload = async t => { const c = await connect(t || await b.find(at)); await c.send('Page.reload'); c.close(); await sleep(3500); };
+    await b.go(`http://${at}`); await sleep(3500); test('darkened by itself', await spots(), false);
+    await press(); await sleep(1200); test('as it was made, frames too', await spots(), true); await reload(); test('…and after a reload', await spots(), true);
+    await press(); await sleep(1200); test('darkened again', await spots(), false); await reload(); test('…and after a reload, darkened', await spots(), false);
+    // a private window: its choice stays in it
+    const old = (await b.targets()).map(t => t.id); { const tb = await b.toolbar(); await tb.ev(`ui.send('tab', 'incognito'), 1`); tb.close(); } await sleep(3000);
+    const priv = await connect((await b.targets()).find(t => !old.includes(t.id) && t.url.includes('ui/toolbar.html'))); await priv.ev(`ui.send('tab', 'go', { text: 'http://${at}', newTab: false }), 1`); await sleep(4000);
+    const pt = async () => (await b.targets()).find(t => !old.includes(t.id) && t.url.includes(at)); await press(priv); await sleep(1200);
+    test('in a private window', await spots(await pt()), true); await reload(await pt()); test('…and after a reload there', await spots(await pt()), true);
+    const normal = await connect((await b.targets()).find(t => old.includes(t.id) && t.url.includes(at))); await normal.send('Page.reload'); normal.close(); await sleep(3500);
+    test('the other window does not know', await spots((await b.targets()).find(t => old.includes(t.id) && t.url.includes(at))), false); await sleep(1500);
+    const kept = (() => { try { return fs.readFileSync(path.join(dir, 'dark-sites.json'), 'utf8'); } catch (e) { return ''; } })(); count('This site: nothing of it on the disk', !/"light"/.test(kept), kept.slice(0, 200));
+    await priv.ev(`ui.send('win', 'close'), 1`); priv.close(); await sleep(1000);
+  }
 }
 await b.quit();
 if (ONLY.includes('link')) for (let i = 0; i < REPEAT; i++) for (const name of names) {

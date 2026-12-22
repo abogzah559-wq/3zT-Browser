@@ -325,7 +325,7 @@ class Win {
         const asked = t && t.permAskedOrigin === o && t.permAsked ? [...t.permAsked] : [];
         return { origin: o, site, asked, denied: t && t.permOrigin === o && t.permDenied ? [...t.permDenied] : [] };
       })(),
-      asMade: DARK_PAGES && /^https?:/i.test(url) ? DARK.chosen(hostOf(url)) : null,
+      asMade: DARK_PAGES && /^https?:/i.test(url) ? DARK.chosen(new URL(url).hostname, this.darkSites) : null,
       ytAds: settings.data.ytAds !== false,
       media: !!(t && (t.media || t.mediaSeen) && /^https?:/i.test(url)),
       reader: !!(t && t.readerable && /^https?:/i.test(url) && settings.data.reader !== false), readerOn: isReader(url),
@@ -455,19 +455,20 @@ async function openExternalAsk(tab, url) {
 function destroyView(view) { try { if (!view.webContents.isDestroyed()) view.webContents.close(); } catch (e) {} }
 
 /* fromOpener: the options Chromium hands over for a window.open / target=_blank page (keeps its opener and request) */
+const pagePrefs = win => ({
+  preload: PRELOAD_TAB,            // gives an API only to our own internal pages (checked inside)
+  nodeIntegrationInSubFrames: true,   // only so the preload also reaches iframes (passkey fix); Node stays off, sandbox on
+  additionalArguments: ['--3zt-pk=' + pkMode()],   // frames read passkeys on/off from here (no message per frame); the page itself asks live
+  partition: win.partition,
+  contextIsolation: true, sandbox: true, nodeIntegration: false,
+  plugins: true,                   // built-in PDF viewer
+  spellcheck: false, backgroundThrottling: !FAST
+});
 function makeView(tab, fromOpener) {
-  // Chromium already made the page's WebContents (same settings as the opener): the tab adopts it
-  const view = fromOpener && fromOpener.webContents ? new WebContentsView({ webContents: fromOpener.webContents }) : new WebContentsView({
-    webPreferences: {
-      preload: PRELOAD_TAB,            // gives an API only to our own internal pages (checked inside)
-      nodeIntegrationInSubFrames: true,   // only so the preload also reaches iframes (passkey fix); Node stays off, sandbox on
-      additionalArguments: ['--3zt-pk=' + pkMode(), ...(DARK_PAGES ? ['--3zt-dark'] : [])],   // frames read passkeys on/off from here (no message per frame); the page itself asks live
-      partition: tab.win.partition,
-      contextIsolation: true, sandbox: true, nodeIntegration: false,
-      plugins: true,                   // built-in PDF viewer
-      spellcheck: false, backgroundThrottling: !FAST
-    }
-  });
+  // Chromium already made the page's WebContents: the tab adopts it. (Its settings have to be named here again: without
+  // them Electron gives it a plain page's, and no preload)
+  const view = fromOpener && fromOpener.webContents ? new WebContentsView({ webContents: fromOpener.webContents, webPreferences: fromOpener.webPreferences }) : new WebContentsView({ webPreferences: pagePrefs(tab.win) });
+  tab.dark = null;                 // (what the page before it had told)
   if (tab.win.private) setupSession(view.webContents.session);
   view.setBackgroundColor(isNewtab(tab.url) ? '#000000' : PAGE_BG);
   view.setBounds(tab.win.pageArea(tab));   // (a tab opened behind the others lays its page out for the real size too)
@@ -485,13 +486,13 @@ function makeView(tab, fromOpener) {
     if (pop.verdict === 'block') { popupBlocked(tab, d.url); return { action: 'deny' }; }
     // real popups (sign-in windows...) keep their opener; normal "_blank" links become tabs
     if (d.disposition === 'new-window' && d.features) {
-      return { action: 'allow', overrideBrowserWindowOptions: Object.assign({ autoHideMenuBar: true, backgroundColor: '#111' }, ICON_OPT) };
+      return { action: 'allow', overrideBrowserWindowOptions: Object.assign({ autoHideMenuBar: true, backgroundColor: '#111', webPreferences: pagePrefs(tab.win) }, ICON_OPT) };
     }
     if (!webOpen) { tab.win.createTab(d.url, { activate: d.disposition !== 'background-tab', after: tab.id }); return { action: 'deny' }; }   // (it waits its turn)
     // a new tab made by Chromium itself, like Chrome: the site's exact request (form POST data, Referer)
     // and window.opener are kept. Download sites depend on this; a plain loadURL of the address loses them.
     return {
-      action: 'allow', outlivesOpener: true,
+      action: 'allow', outlivesOpener: true, overrideBrowserWindowOptions: { webPreferences: pagePrefs(tab.win) },
       createWindow: options => {
         const t = tab.win.createTab(d.url, { activate: d.disposition !== 'background-tab', after: tab.id, fromOpener: options });
         // its first addresses are checked too: an empty tab a script fills in, or a link that hops through an ad server
@@ -1930,7 +1931,8 @@ const isYT = h => /(^|\.)youtube\.com$/i.test(h), isYTAny = h => /(^|\.)youtube(
 // TikTok or Instagram (and, in the tests only, a local stand-in for TikTok)
 const socialSite = host => (/(^|\.)tiktok\.com$/i.test(host || '') || (process.env.TZT_E2E && host === 'tt.localhost') ? 'tiktok'
   : /(^|\.)instagram\.com$/i.test(host || '') ? 'instagram' : null);
-const darkOf = (t, host) => (DARK_PAGES ? DARK.stateOf(host, t.win.darkSites) || 'new' : 'off');
+const darkOf = (win, host) => (DARK_PAGES ? DARK.stateOf(host, win && win.darkSites) || 'new' : 'off');
+const topFrame = e => { try { return e.senderFrame.parent === null; } catch (x) { return false; } };
 function siteCfg(host) {
   const d = settings.data, adsOn = d.adblock !== false;
   return {
@@ -1973,22 +1975,24 @@ function ytCleanAttrs() {
   return out;
 }
 function setupSiteIpc() {
-  ipcMain.on('site:cfg', e => {
-    const t = tabOfWc(e.sender), host = senderHost(e); if (!t) { e.returnValue = {}; return; }
-    t.dark = { state: darkOf(t, host), sure: false };
+  ipcMain.on('site:cfg', (e, named) => {   // (Electron does not know the address yet in a window opened by a page of the same site)
+    const t = tabOfWc(e.sender), host = senderHost(e) || (t ? '' : String(named || ''));
+    if (!topFrame(e) || !host) { e.returnValue = {}; return; }   // (the first answer is the one that is sent)
+    if (!t) { e.returnValue = { dark: darkOf(wins.find(w => w.private && w.partition && session.fromPartition(w.partition) === e.sender.session), host) }; return; }   // a popup window
+    t.dark = { state: darkOf(t.win, host), sure: false };
     e.returnValue = { ...siteCfg(host), dark: t.dark.state };
   });
   // the page has found out whether it is dark (darkmode.js), and is on screen
-  ipcMain.on('dark:is', (e, state) => {
-    const t = tabOfWc(e.sender); if (!t || !['native', 'forced', 'light', 'off'].includes(state)) return;
-    DARK.learn(senderHost(e), state, t.win.darkSites);
+  ipcMain.on('dark:is', (e, state, learn) => {
+    const t = tabOfWc(e.sender), host = senderHost(e); if (!t || !host || !topFrame(e) || !['native', 'forced', 'reader', 'light', 'off'].includes(state)) return;
+    if (learn) DARK.learn(host, state, t.win.darkSites);
     t.dark = { state, sure: true };
     if (t.id === t.win.activeId) t.win.applyTint();
   });
-  // frames inside a page: the protection follows the page you are on (its site decides the changes)
-  ipcMain.on('fp:seed', e => {
-    let top = ''; try { top = new URL(e.senderFrame.top.url).hostname; } catch (x) {}
-    e.returnValue = tabOfWc(e.sender) ? fpSeed(top) : 0;
+  // frames inside a page follow the page you are on: its site decides the protection's changes, and whether it is shown as it was made
+  ipcMain.on('frame:cfg', e => {
+    const t = tabOfWc(e.sender); let top = ''; try { top = new URL(e.senderFrame.top.url).hostname; } catch (x) {}
+    e.returnValue = { fp: t ? fpSeed(top) : 0, dark: !DARK_PAGES ? '' : t && DARK.chosen(top, t.win.darkSites) ? 'light' : 'new' };
   });
   ipcMain.on('site:code', (e, name) => {
     const h = senderHost(e);
@@ -2216,9 +2220,14 @@ function setupIpc() {
         settings.save(); if (wc) wc.reload(); w.pushState(); break;
       }
       case 'darkSite': {   // this site as it was made, or darkened automatically again
-        const host = t && /^https?:/i.test(t.url) ? hostOf(t.url) : ''; if (!host) break;
-        DARK.toggle(host);
-        for (const x of allTabs()) if (x.view && siteOf(hostOf(x.url)) === siteOf(host)) x.view.webContents.send('dark:set', darkOf(x, hostOf(x.url)));
+        if (!t || !/^https?:/i.test(t.url)) break;
+        const at = x => new URL(x.url).hostname, site = h => siteOf(h) || h, host = at(t);
+        DARK.toggle(host, w.darkSites);
+        for (const x of allTabs()) {   // (what is chosen in a private window stays in it)
+          if (!x.view || !/^https?:/i.test(x.url) || site(at(x)) !== site(host) || w.darkSites && x.win !== w) continue;
+          const state = darkOf(x.win, at(x)), wc = x.view.webContents;
+          for (const f of wc.mainFrame.framesInSubtree) f.send('dark:set', f === wc.mainFrame || state === 'light' ? state : 'new');
+        }
         w.pushState(); break;
       }
       case 'store': { const ex = allTabs().find(x => /^https:\/\/chromewebstore\.google\.com\//.test(x.url || '')); if (ex) { ex.win.activate(ex.id); ex.win.win.focus(); } else w.createTab(EXT.STORE_URL); break; }
@@ -2361,7 +2370,9 @@ function setupIpc() {
   });
   ipcMain.handle('history:delete', (e, url) => {
     if (!internalPage(e)) return false;
-    history.data = history.data.filter(x => x.url !== url); return true;
+    history.data = history.data.filter(x => x.url !== url);
+    if (URL.canParse(url)) DARK.forget(new URL(url).hostname);
+    return true;
   });
   ipcMain.handle('history:clear', e => { if (!internalPage(e)) return false; history.data = []; history.flush(); DARK.forget(); return true; });
 

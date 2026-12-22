@@ -473,7 +473,7 @@ Everything is stored locally in `%APPDATA%\3zT Browser`:
 | `bookmarks.json`, `history.json`, `favicons.json` | Bookmarks, history, site icons (kept at 32 px) |
 | `session.json` | Open windows and tabs |
 | `downloads.json` | Downloads list |
-| `dark-sites.json` | Which of the last 2,000 websites are dark by themselves, and those you want as they were made (cleared with the history) |
+| `dark-sites.json` | Which of the last 2,000 websites are dark by themselves (cleared with the history), and those you want as they were made |
 | `passwords.json` | Saved passwords (encrypted) |
 | `extensions\`, `webstore\` | Installed extensions |
 | `adblock\` | Downloaded filter lists and a parsed cache |

@@ -31,7 +31,8 @@ const runYtRules = r => { if (!r || !r.main) return false; if (r.isolated) inUbo
    'off': nothing is darkened, only tells when the page is on screen. */
 function darkMode(state, tell) {
   // ("only dark" and not "dark": Dark Reader takes a page of plain "dark" for one that needs nothing, and leaves)
-  const DARK = ':root{color-scheme:only dark!important}', RULE = { native: DARK, reader: DARK, light: ':root{color-scheme:only light!important}' };
+  // (a frame inherits it: under a plain "light" one it stays see-through where it is, under "only light" it gets a dark ground)
+  const DARK = ':root{color-scheme:only dark!important}', RULE = { native: DARK, reader: DARK, light: ':root{color-scheme:only light!important}iframe{color-scheme:light}' };
   const POINTS = [[0.5, 0.5], [0.5, 0.12], [0.2, 0.7], [0.8, 0.7], [0.5, 0.9]];
   // the rule in use now, in a style sheet the page does not see (not one of `cssOrigin: 'user'`: those cannot be removed again)
   let rule = '', key = null;
@@ -41,38 +42,36 @@ function darkMode(state, tell) {
     key = RULE[r] ? webFrame.insertCSS(RULE[r]) : null; rule = r;
   };
   use(RULE[state] ? state : '');
-  /* how light a CSS colour is, 0 to 1; null: see-through */
+  /* a CSS colour (as computed styles write it): [how light it is, 0 to 1; how solid]. null: nothing to see */
   const light = css => {
-    const m = /^(\w+)\((?:[a-z][\w-]* )?(.*)\)$/.exec(css), n = m && (m[2].match(/-?[\d.]+(?:e-?\d+)?/g) || []).map(Number);
-    if (!n || n.length < 3 || n[3] < 0.5) return null;
-    if (/^ok/.test(m[1])) return n[0];
-    if (/^l/.test(m[1])) return n[0] / 100;
-    return (0.299 * n[0] + 0.587 * n[1] + 0.114 * n[2]) / (m[1] === 'color' ? 1 : 255);
+    const m = /^(rgba?|color|oklab|oklch|lab|lch)\((?:[a-z][\w-]* )?(.*)\)$/.exec(css), n = m && (m[2].replace(/none/g, '0').match(/-?\d*\.?\d+(?:e-?\d+)?/g) || []).map(Number);
+    if (!n || n.length < 3 || n.some(isNaN) || n[3] < 0.5) return null;
+    return [/^ok/.test(m[1]) ? n[0] : /^l/.test(m[1]) ? n[0] / 100 : (0.299 * n[0] + 0.587 * n[1] + 0.114 * n[2]) / (m[1] === 'color' ? 1 : 255), n[3] ?? 1];
   };
   const back = el => {
-    const s = getComputedStyle(el), own = light(s.backgroundColor); if (own !== null) return own;
-    const mix = (/gradient\(/.test(s.backgroundImage) && s.backgroundImage.match(/\w+\([^()]*\)/g) || []).map(light).filter(v => v !== null);
-    return mix.length ? mix.reduce((x, y) => x + y) / mix.length : null;
+    const s = getComputedStyle(el), own = light(s.backgroundColor); if (own) return own;
+    const mix = (/gradient\(/.test(s.backgroundImage) && s.backgroundImage.match(/\b(rgba?|color|oklab|oklch|lab|lch)\([^()]*\)/g) || []).map(light).filter(Boolean);
+    return mix.length ? [0, 1].map(i => mix.reduce((x, y) => x + y[i], 0) / mix.length) : null;
   };
-  // the colour seen at a point: the first element, going outwards, that has one
-  const behind = el => { for (; el && el.nodeType === 1; el = el.parentElement) { const v = back(el); if (v !== null) return v; } return null; };
+  /* the colour seen at a point: the first solid one, going down. A layer you can see through (the shade of a cookie
+     popup) only counts when there is nothing solid under it */
+  const behind = els => { let thin = null; for (const el of els) { const c = back(el); if (c && c[1] > 0.9) return c[0]; if (c) thin ??= c[0]; } return thin; };
   // Dark Reader is at work. Not remembered: it starts late now and then, and Chromium's own dark covers the wait
   const reader = () => { const h = document.documentElement; return !!h && h.hasAttribute('data-darkreader-scheme'); };
-  // the page says it is dark
+  // the page says it is dark (its own style counts before its <meta>, as in Chromium)
   const says = () => {
-    const meta = document.querySelector('meta[name="color-scheme"]'), was = rule; use('');
-    const s = (meta ? meta.content : '') + ' ' + getComputedStyle(document.documentElement).colorScheme; use(was);
-    return /dark/i.test(s);
+    const was = rule; use(''); const own = getComputedStyle(document.documentElement).colorScheme; use(was);
+    return /dark/i.test(own === 'normal' ? (document.querySelector('meta[name="color-scheme"]') || {}).content : own);
   };
   const look = () => {
     if (reader()) return 'reader';
     const body = document.body; if (!body || !innerWidth || !innerHeight || (SUB && (innerWidth < 300 || innerHeight < 150))) return '';
     if (rule !== 'native' && says()) return 'native';
     let dark = 0, lit = 0;
-    for (const v of [...POINTS.map(([x, y]) => behind(document.elementFromPoint(innerWidth * x, innerHeight * y))), back(body) ?? back(document.documentElement)]) if (v !== null) { if (v < 0.35) dark++; else lit++; }
+    for (const v of [...POINTS.map(([x, y]) => behind(document.elementsFromPoint(innerWidth * x, innerHeight * y))), behind([body, document.documentElement])]) if (v !== null) { if (v < 0.35) dark++; else lit++; }
     if (dark > lit) return 'native';
     // no colour anywhere: dark text is made for the white of an empty page
-    if (!lit && rule === 'native' && light(getComputedStyle(body).color) > 0.5) return '';
+    if (!lit && rule === 'native' && (light(getComputedStyle(body).color) || [])[0] > 0.5) return says() ? 'native' : '';
     return rule === 'native' && says() ? 'native' : 'forced';
   };
   const painted = () => document.visibilityState === 'visible' && performance.getEntriesByType('paint').length > 0;
@@ -87,7 +86,8 @@ function darkMode(state, tell) {
     const now = performance.now();
     if (!painted()) return;
     // a site known to be dark is not light because it is still loading, or turns dark by a script a moment later
-    if (v === 'forced' && state === 'native' && (now < 4000 || document.readyState !== 'complete')) { if (now < 4000) timer = setTimeout(check, 4000 - now); return; }
+    const wait = document.readyState === 'complete' ? 4000 : 7000;
+    if (v === 'forced' && state === 'native' && now < wait) { timer = setTimeout(check, now < 4000 ? 4000 - now : wait - now); return; }
     if (v !== seen) { seen = v; times = 1; at = now; } else if (now - at > 280) { times++; at = now; }
     if (times < (v === state ? 1 : state === 'native' ? 3 : 2)) { timer = setTimeout(check, 300); return; }
     // (from dark to darkened: Chromium only paints everything anew when the page is "light" in between)
@@ -97,7 +97,7 @@ function darkMode(state, tell) {
   const soon = ms => { if (!timer) timer = setTimeout(check, ms); };
   ipcRenderer.on('dark:set', (e, s) => { state = s; seen = told = ''; use(RULE[s] ? s : ''); soon(0); });
   // the site may switch its theme later, and Dark Reader comes when it likes: that changes attributes of <html> or <body>
-  const changed = new MutationObserver(() => (reader() && rule !== 'reader' ? check() : soon(250)));
+  const changed = new MutationObserver(() => (reader() && rule !== 'reader' && state !== 'light' ? check() : soon(250)));
   const watch = el => { if (el) changed.observe(el, { attributes: true, attributeFilter: ['class', 'style', 'dark', 'theme', 'data-theme', 'data-mode', 'data-color-mode', 'data-color-scheme', 'data-bs-theme', 'data-darkreader-scheme'] }); };
   changed.observe(document, { childList: true }); watch(document.documentElement);   // (<html> itself may still have to come)
   document.addEventListener('DOMContentLoaded', () => { check(); watch(document.documentElement); watch(document.body); }, { once: true });
@@ -105,7 +105,8 @@ function darkMode(state, tell) {
   document.addEventListener('visibilitychange', () => soon(0));
   addEventListener('pageshow', e => { if (e.persisted) told = ''; soon(0); });   // (back from the memory: tell again)
   let calm = 0; addEventListener('resize', () => { clearTimeout(calm); calm = setTimeout(soon, 250, 0); }, { passive: true });
-  if (window.navigation) navigation.addEventListener('navigatesuccess', () => soon(300));
+  if (window.navigation) navigation.addEventListener('navigatesuccess', () => { soon(300); setTimeout(soon, 2000, 0); });
+  addEventListener('click', () => soon(600), { passive: true, capture: true });   // (a popup that closes)
   // its first and its largest pictures: a page built by scripts is empty until then
   const po = new PerformanceObserver(() => soon(0)); for (const type of ['paint', 'largest-contentful-paint']) po.observe({ type, buffered: true });
 }
@@ -507,14 +508,19 @@ if (SUB) {
     let ua = '';
     if (/^accounts\.(google|youtube)\.com$/i.test(location.hostname)) try { ua = ipcRenderer.sendSync('signin:ua'); } catch (e) {}
     if (mode !== 'nofix' || ua) inMainWorld(pkCode(mode, ua));
-    { let seed = 0; try { seed = ipcRenderer.sendSync('fp:seed'); } catch (e) {} if (seed) inMainWorld(fpCode(seed)); }
+    let top = {}; try { top = ipcRenderer.sendSync('frame:cfg') || {}; } catch (e) {}
+    if (top.fp) inMainWorld(fpCode(top.fp));
     { let k = null; try { k = ipcRenderer.sendSync('site:look'); } catch (e) {} inMainWorld(chromeCode(k)); }
     // a YouTube player embedded in another site: AdGuard's YouTube rules too (see main.js, YTR)
     if (/(^|\.)youtube(-nocookie)?\.com$/i.test(location.hostname)) {
       let st = null; try { st = ipcRenderer.sendSync('yt:adblock'); } catch (e) {}
       if (st && st.on && st.rules) { let r = null; try { r = ipcRenderer.sendSync('yt:rules'); } catch (e) {} runYtRules(r); }
     }
-    if (process.argv.includes('--3zt-dark')) darkMode('new', () => {});
+    if (top.dark) darkMode(top.dark, () => {});
+  } else if (location.protocol === 'about:') {   // written by the page itself: as it was made when the page is
+    let on = false; const made = () => { if (!on) { on = true; darkMode('light', () => {}); } };
+    try { if (getComputedStyle(parent.document.documentElement).colorScheme === 'only light') made(); } catch (e) {}
+    ipcRenderer.on('dark:set', (e, s) => { if (s === 'light') made(); });
   }
 } else if (readerPage) {
   contextBridge.exposeInMainWorld('tzt', { readerGet: k => ipcRenderer.invoke('reader:get', String(k || '').slice(0, 64)) });
@@ -703,9 +709,9 @@ if (SUB) {
 
   /* ================= built-in site features ================= */
   let cfg = {};
-  try { cfg = ipcRenderer.sendSync('site:cfg') || {}; } catch (e) {}
+  try { cfg = ipcRenderer.sendSync('site:cfg', location.hostname) || {}; } catch (e) {}
 
-  darkMode(cfg.dark || 'off', s => ipcRenderer.send('dark:is', s));
+  darkMode(cfg.dark || 'off', s => ipcRenderer.send('dark:is', s, /html/.test(document.contentType)));   // (a picture's own page says nothing about its site)
   /* --- fingerprinting protection (fpCode above) --- */
   if (cfg.fp) inMainWorld(fpCode(cfg.fp));
   /* --- what the page reads about the browser, as in Chrome (chromeCode above) --- */

@@ -46,7 +46,7 @@ async function band(view) {
 function colourOf(tab, shown, changed) {
   const host = /^https?:/i.test(tab.url) ? hostOf(tab.url) : ''; if (!host || !tab.dark) return null;
   const key = host + ' ' + tab.dark.state, got = cache.get(key);
-  if (got === undefined && tab.dark.sure && !tab.tintBusy && tab.view && !tab.pip && shown()) read(tab, key, shown).then(changed);
+  if (got === undefined && tab.dark.sure && !(tab.dark.missed > 2) && !tab.tintBusy && tab.view && !tab.pip && shown()) read(tab, key, shown).then(changed);
   return Array.isArray(got) ? got : null;
 }
 async function read(tab, key, shown) {
@@ -57,11 +57,12 @@ async function read(tab, key, shown) {
     const darkPage = !['light', 'off'].includes(dark.state), look = async () => (still() ? band(view) : undefined);
     let col = await look();
     if (col && darkPage && light(col)) { await new Promise(r => setTimeout(r, AGAIN_MS)); col = await look(); }   // (light over a dark page: maybe read too early)
-    if (col === undefined || !still()) return;       // read again when it is shown again
+    if (!still()) return;                            // read again when it is shown again
+    if (col === undefined) { dark.missed = (dark.missed || 0) + 1; return; }
     if (!col && Array.isArray(theme)) col = theme;   // (Chromium darkens light sites, but not their declared colour)
     if (cache.size > 500) cache.clear();             // (a long session: kept small)
     cache.set(key, col && !(darkPage && light(col)) ? col : 'none');
-  } catch (e) {} finally { tab.tintBusy = false; }
+  } catch (e) { dark.missed = (dark.missed || 0) + 1; } finally { tab.tintBusy = false; }
 }
 
 module.exports = { colourOf };

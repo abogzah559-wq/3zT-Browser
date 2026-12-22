@@ -2,8 +2,8 @@
    Fills small Chrome APIs Electron does not have, so extensions don't crash on them. */
 (function () {
   try {
-    // Chromium has the same APIs under two names, as two objects: extensions use either
-    var names = [globalThis.chrome, globalThis.browser].filter(function (c) { return c; }), ls = [], nativeFired = false;
+    // Chromium has the same APIs under two names, as two objects (what is in them can be the same): extensions use either
+    var names = [globalThis.chrome, globalThis.browser].filter(function (c) { return c; }), ls = [], done = [], nativeFired = false;
     var ret = function (v) {
       return function () {
         var a = Array.prototype.slice.call(arguments);
@@ -45,7 +45,7 @@
     if (globalThis.__tztStore && typeof ServiceWorkerGlobalScope !== 'undefined' && self instanceof ServiceWorkerGlobalScope &&
         names[0] && names[0].runtime && names[0].runtime.onInstalled && self.indexedDB) {
       names.forEach(function (c) {
-        var oi = c.runtime && c.runtime.onInstalled; if (!oi) return;
+        var oi = c.runtime && c.runtime.onInstalled; if (!oi || done.indexOf(oi) >= 0) return; done.push(oi);
         var origAdd = oi.addListener.bind(oi);
         def(oi, 'addListener', function (f) { if (typeof f !== 'function') return; ls.push(f); try { origAdd(function (d) { nativeFired = true; f(d); }); } catch (e) {} });
       });
