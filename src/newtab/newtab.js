@@ -277,10 +277,17 @@ function tick(){const d=new Date(),p=n=>String(n).padStart(2,'0');let h=d.getHou
    the digits and the Arabic letters of today's text go around them, nor how much air is beside the first and the last one.
    Asked again only when something changed: the text, a font (also one that has just arrived), a size, the window. */
 const ink=document.createElement('canvas').getContext('2d'), R=document.documentElement.style;
-function measure(el){   // (always at 250 px: smaller letters are rounded to whole pixels, larger ones are measured loosely)
-  const c=getComputedStyle(el), k=parseFloat(c.fontSize)/250; ink.font=`${c.fontWeight} 250px ${c.fontFamily}`; ink.fontStretch=el.id==='clock'&&S.clockFont==='def'?'condensed':'normal';
-  ink.letterSpacing=(parseFloat(c.letterSpacing)||0)/k+'px'; ink.direction=c.direction; ink.textAlign='center';
-  const m=ink.measureText(el.textContent); return {up:m.actualBoundingBoxAscent*k,down:m.actualBoundingBoxDescent*k,left:m.actualBoundingBoxLeft*k,right:m.actualBoundingBoxRight*k};
+/* How far the letters reach up, down and to both sides. A letter's edges are given on whole pixels, rounded outwards (above
+   256 px: exactly, but some fonts' curves are taken too large), so the smallest of a few sizes is the true one. */
+function measure(el){
+  const c=getComputedStyle(el), size=parseFloat(c.fontSize), far={up:1/0,down:1/0,left:1/0,right:1/0};
+  for(const px of [250,233,217,199,1000]){
+    ink.font=`${c.fontWeight} ${px}px ${c.fontFamily}`; ink.fontStretch=el.id==='clock'&&S.clockFont==='def'?'condensed':'normal';
+    ink.letterSpacing=(parseFloat(c.letterSpacing)||0)*px/size+'px'; ink.direction=c.direction; ink.textAlign='center';
+    const m=ink.measureText(el.textContent);
+    for(const [k,v] of [['up',m.actualBoundingBoxAscent],['down',m.actualBoundingBoxDescent],['left',m.actualBoundingBoxLeft],['right',m.actualBoundingBoxRight]]) far[k]=Math.min(far[k],v*size/px);
+  }
+  return far;
 }
 function place(){
   for(const [id,name,size] of [['clock','--clock',S.clock],['date','--date',S.dateSize]]){
