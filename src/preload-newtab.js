@@ -2,9 +2,10 @@
 /*
  * Runs in every tab (main frame).
  *  - our own pages (file://.../newtab/*.html) get the `tzt` API
- *  - websites get two built-in features, from this isolated world (the page can't touch them):
+ *  - websites get the features that work inside a page, from this isolated world (the page can't touch them):
+ *      * dark websites, fingerprinting protection, passkeys, cookie popups, empty ad boxes
  *      * password autofill (click a login field -> pick an account) + offer to save
- *      * YouTube ad blocking (cleans the player data before YouTube's own scripts read it)
+ *      * on YouTube, TikTok and Instagram: ad blocking and the site features
  */
 const { contextBridge, ipcRenderer, webFrame } = require('electron');
 
@@ -50,8 +51,9 @@ function darkMode(state, tell) {
   };
   const back = el => {
     const s = getComputedStyle(el), own = light(s.backgroundColor); if (own) return own;
-    const mix = (/gradient\(/.test(s.backgroundImage) && s.backgroundImage.match(/\b(rgba?|color|oklab|oklch|lab|lch)\([^()]*\)/g) || []).map(light).filter(Boolean);
-    return mix.length ? [0, 1].map(i => mix.reduce((x, y) => x + y[i], 0) / mix.length) : null;
+    // (a gradient that fades to nothing is the shade under a caption, not a background)
+    const mix = (/gradient\(/.test(s.backgroundImage) && s.backgroundImage.match(/\b(rgba?|color|oklab|oklch|lab|lch)\([^()]*\)/g) || []).map(light);
+    return mix.length && mix.every(Boolean) ? [0, 1].map(i => mix.reduce((x, y) => x + y[i], 0) / mix.length) : null;
   };
   /* the colour seen at a point: the first solid one, going down. A layer you can see through (the shade of a cookie
      popup) only counts when there is nothing solid under it */

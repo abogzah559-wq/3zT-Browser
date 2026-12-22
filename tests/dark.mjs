@@ -34,6 +34,7 @@ const ODD = {
   meta: { html: page(`<meta name="color-scheme" content="light dark"><style>:root{color-scheme:light}${LIGHTLY}</style>`), dark: false },
   says: { html: page('<meta name="color-scheme" content="dark">'), dark: true },
   layer: { html: page(`<style>${LIGHTLY}</style>`, LAYER), dark: false, after: 'document.getElementById("layer").remove()' },
+  captions: { html: page(`<style>${LIGHTLY}.shade{position:fixed;inset:0;background:linear-gradient(rgba(0,0,0,0),rgb(0,0,0) 90%);opacity:.02}</style>`, '<div class="shade"></div>'), dark: false },   // (a caption's shade over pictures; here all over the page, too thin to see)
   none: { html: page('<style>body{margin:0;background:color(srgb none 0.05 0.06)}</style>'), dark: true },
   // Dark Reader's first style, taken away again a moment later: it is switched off for this site
   leaves: { html: page(`<script>(s => { s.className = 'darkreader darkreader--fallback'; s.textContent = 'html,body,body :not(iframe){background-color:#181a1b!important;color:#e8e6e3!important}'; document.head.append(s); setTimeout(() => s.remove(), 900); })(document.createElement('style'))</script><style>${LIGHTLY}</style>`), dark: false }
@@ -159,13 +160,16 @@ if (ONLY.includes('odd')) {
     await press(); await sleep(1200); test('darkened again', await spots(), false); await reload(); test('…and after a reload, darkened', await spots(), false);
     // a private window: its choice stays in it
     const old = (await b.targets()).map(t => t.id); { const tb = await b.toolbar(); await tb.ev(`ui.send('tab', 'incognito'), 1`); tb.close(); } await sleep(3000);
-    const priv = await connect((await b.targets()).find(t => !old.includes(t.id) && t.url.includes('ui/toolbar.html'))); await priv.ev(`ui.send('tab', 'go', { text: 'http://${at}', newTab: false }), 1`); await sleep(4000);
+    const privBar = (await b.targets()).find(t => !old.includes(t.id) && t.url.includes('ui/toolbar.html')), privId = privBar.id, priv = await connect(privBar); await priv.ev(`ui.send('tab', 'go', { text: 'http://${at}', newTab: false }), 1`); await sleep(4000);
     const pt = async () => (await b.targets()).find(t => !old.includes(t.id) && t.url.includes(at)); await press(priv); await sleep(1200);
     test('in a private window', await spots(await pt()), true); await reload(await pt()); test('…and after a reload there', await spots(await pt()), true);
+    // a tab of it dragged out into a window of its own
+    await priv.ev(`ui.send('tab', 'go', { text: 'http://dark-tab.stuck.test/', newTab: true }), 1`); await sleep(1500); await priv.ev(`ui.send('tab:dragout', { id: S.tabs.find(t => t.url.includes('${at}')).id, offX: 100 }), 1`); await sleep(400); await priv.ev(`ui.send('tab:dragend', {}), 1`); await sleep(1500);
+    count('This site: the tab has its own window', (await b.targets()).filter(t => !old.includes(t.id) && t.url.includes('ui/toolbar.html')).length === 2, ''); await reload(await pt()); test('in a private window of its own', await spots(await pt()), true);
     const normal = await connect((await b.targets()).find(t => old.includes(t.id) && t.url.includes(at))); await normal.send('Page.reload'); normal.close(); await sleep(3500);
     test('the other window does not know', await spots((await b.targets()).find(t => old.includes(t.id) && t.url.includes(at))), false); await sleep(1500);
     const kept = (() => { try { return fs.readFileSync(path.join(dir, 'dark-sites.json'), 'utf8'); } catch (e) { return ''; } })(); count('This site: nothing of it on the disk', !/"light"/.test(kept), kept.slice(0, 200));
-    await priv.ev(`ui.send('win', 'close'), 1`); priv.close(); await sleep(1000);
+    await priv.ev(`ui.send('win', 'close'), 1`); priv.close(); { const own = (await b.targets()).find(t => !old.includes(t.id) && t.url.includes('ui/toolbar.html') && t.id !== privId); if (own) { const c = await connect(own); await c.ev(`ui.send('win', 'close'), 1`); c.close(); } } await sleep(1000);
   }
 }
 await b.quit();
