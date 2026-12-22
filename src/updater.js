@@ -6,7 +6,8 @@
  *  - when the browser closes: runs the setup silently (no windows, no questions)
  *  - light updates: when only 3zT's own code changed (same Electron), the release also carries
  *    3zT-app.json, the resources/app folder alone (a few MB). It is swapped in when the browser
- *    closes, in about a second, instead of reinstalling all of Chromium.
+ *    closes, in about a second, instead of reinstalling all of Chromium. If the new version never
+ *    shows a window, the one before it comes back (boot.js).
  *  - next start: the bar shows a short green "Updated" note with a "Details" button (release notes)
  * Portable copies and development runs never update themselves.
  */
@@ -37,6 +38,9 @@ const EVERY_MS = 4 * 3600 * 1000;
 const dir = () => path.join(app.getPath('userData'), 'update');
 const pendingFile = () => path.join(dir(), 'pending.json');
 const lockFile = () => path.join(dir(), 'installing.lock');
+const trialFile = () => path.join(dir(), 'trial.json');     // a light update that has not shown a window yet (boot.js)
+const failedFile = () => path.join(dir(), 'failed.json');   // the version boot.js went back from
+const resources = () => path.join(path.dirname(process.execPath), 'resources');
 
 // a copy on a separate profile leaves the installed one alone, unless a test serves it an update
 const OFF = PROFILE.separate && !process.env.TZT_UPDATE_URL;
@@ -87,6 +91,7 @@ async function check() {
     }
     const ver = String(rel.tag_name || '').replace(/^v/, '');
     if (!ver || !newer(ver, app.getVersion())) return { state: 'latest', version: app.getVersion() };
+    if (readJson(failedFile())?.version === ver) { log('update: this version did not start here, skipped', ver); return { state: 'latest', version: app.getVersion() }; }
     const asset = (rel.assets || []).find(a => a.name === ASSET);
     if (!asset) return { state: 'error', error: 'the release has no setup file' };
     // already downloaded and verified?
@@ -135,7 +140,7 @@ async function check() {
 /* the program file this copy runs: Electron version + the exe generation the setup wrote (new icon -> new generation) */
 function exeId() {
   let gen = '1';
-  try { gen = fs.readFileSync(path.join(path.dirname(process.execPath), 'resources', 'exegen.txt'), 'utf8').trim() || '1'; } catch (e) {}
+  try { gen = fs.readFileSync(path.join(resources(), 'exegen.txt'), 'utf8').trim() || '1'; } catch (e) {}
   return `${process.versions.electron}+exe${gen}`;
 }
 
@@ -163,9 +168,10 @@ async function checkLight(rel, ver) {
   } catch (e) { log('update: light bundle failed', e && e.message); return false; }
 }
 
-/* swap resources/app for the new one; the old folder comes back if anything fails */
+/* swap resources/app for the new one; the old folder comes back if anything fails, and stays until the new one has
+   shown a window */
 function applyLight(pend) {
-  const res = path.join(path.dirname(process.execPath), 'resources');
+  const res = resources();
   const cur = path.join(res, 'app'), next = path.join(res, 'app.next'), old = path.join(res, 'app.old');
   const b = JSON.parse(fs.readFileSync(pend.file, 'utf8'));
   fs.rmSync(next, { recursive: true, force: true });
@@ -177,9 +183,14 @@ function applyLight(pend) {
     fs.writeFileSync(out, Buffer.from(data, 'base64'));
   }
   if (readJson(path.join(next, 'package.json'))?.version !== pend.version) throw new Error('bundle version');
+  fs.writeFileSync(trialFile(), JSON.stringify({ from: app.getVersion(), to: pend.version }));
   fs.renameSync(cur, old);
-  try { fs.renameSync(next, cur); } catch (e) { fs.renameSync(old, cur); throw e; }
-  fs.rmSync(old, { recursive: true, force: true });
+  try { fs.renameSync(next, cur); } catch (e) { fs.renameSync(old, cur); fs.unlinkSync(trialFile()); throw e; }
+}
+
+/* the first window is open: the version before this one is no longer needed */
+function settled() {
+  fs.unlink(trialFile(), e => { if (!e) fs.rm(path.join(resources(), 'app.old'), { recursive: true, force: true }, () => {}); });
 }
 
 /* called when the browser is closing for good: install the waiting update silently */
@@ -250,8 +261,7 @@ function cleanup() {
     const keep = pend && newer(pend.version, app.getVersion()) ? path.basename(pend.file || '') : '';
     for (const n of fs.readdirSync(dir())) if (/^3zT-(Setup-.*\.exe(\.part)?|app-.*\.json)$/.test(n) && n !== keep) { try { fs.unlinkSync(path.join(dir(), n)); } catch (e) {} }
     // a light update that was interrupted half way
-    const res = path.join(path.dirname(process.execPath), 'resources');
-    for (const d of ['app.next', 'app.old']) fs.rmSync(path.join(res, d), { recursive: true, force: true });
+    for (const d of fs.existsSync(trialFile()) ? ['app.next'] : ['app.next', 'app.old']) fs.rmSync(path.join(resources(), d), { recursive: true, force: true });
   } catch (e) {}
 }
 
@@ -274,4 +284,4 @@ function start(opts = {}) {
   return true;
 }
 
-module.exports = { quoteArg, start, check, installOnQuit, waitIfInstalling, takeUpdated, installed, newer, notesFor, signedText };
+module.exports = { quoteArg, start, check, installOnQuit, settled, waitIfInstalling, takeUpdated, installed, newer, notesFor, signedText };

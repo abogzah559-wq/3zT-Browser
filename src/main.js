@@ -1,6 +1,6 @@
 'use strict';
 /*
- * 3zT - main process
+ * 3zT - main process (loaded by boot.js)
  * Every window is a frameless BaseWindow. Each tab is a WebContentsView; the floating
  * toolbar (tabs + address bar) is a transparent WebContentsView laid on top of the active tab.
  * Tabs can be dragged out into a new window and dropped back onto another window.
@@ -31,7 +31,6 @@ const YTRULES = require('./ytrules');
 const SONGID = require('./songid');
 const { SocialLayout } = require('./sociallayout');
 
-PROFILE.setup(app);
 // an update is being installed right now: open again by itself as soon as it is done
 if (UPD.waitIfInstalling()) process.exit(0);
 if (process.platform === 'win32') app.setAppUserModelId(PROFILE.appId);
@@ -91,6 +90,7 @@ const START = { marks: [] };
 const startMark = name => { if (!START.done) START.marks.push(name + ' ' + Math.round(performance.now())); };
 function startShown() {
   if (START.done) return; START.done = true;
+  UPD.settled();
   const ms = Math.round(performance.now());
   if (process.env.TZT_TIMING) console.log('[timing] window shown', ms, 'ms');
   if (ms > 3000) logError('slow start', `${ms} ms: ${START.marks.join(', ')}`);
