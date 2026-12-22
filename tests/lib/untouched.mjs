@@ -44,8 +44,8 @@ if (process.argv[2] === 'plant') {
 } else {
   const was = JSON.parse(fs.readFileSync(STATE, 'utf8')), now = snapshot(), alive = processes();
   DIRS.forEach((d, i) => ok(`${d} is as it was`, JSON.stringify(was.dirs[i]) === JSON.stringify(now.dirs[i]), `${was.dirs[i].length} files before, ${now.dirs[i].length} after`));
-  // (Windows keeps its Store apps, named AppX…, in the same list of programs and updates them by itself: shown, not counted)
-  const lines = t => t.split(/\r?\n/).map(l => l.trim()).filter(Boolean), store = l => /^AppX[a-z0-9]+\s/.test(l);
+  // (Windows keeps its own packaged apps in the same list of programs and updates them by itself: shown, not counted)
+  const lines = t => t.split(/\r?\n/).map(l => l.trim()).filter(Boolean), store = l => l.includes('\\AppModel\\Repository\\Packages\\');
   KEYS.forEach((k, i) => {
     const a = lines(was.keys[i]), b = lines(now.keys[i]), changed = [...a.filter(l => !b.includes(l)).map(l => '- ' + l), ...b.filter(l => !a.includes(l)).map(l => '+ ' + l)];
     ok(`${k} is as it was`, a.length && !changed.some(l => !store(l.slice(2))), changed.join('\n'));

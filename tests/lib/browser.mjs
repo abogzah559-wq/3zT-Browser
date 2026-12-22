@@ -141,6 +141,14 @@ class Browser {
   async go(text, newTab = true) { const tb = await this.toolbar(); await tb.ev(`ui.send('tab','go',${JSON.stringify({ text, newTab })}),1`); tb.close(); }
   // the way Windows opens a link: the program again, with the address
   open(url) { return spawn(this.exe, [...[].concat(this.app || []), ...this.args.filter(a => a.startsWith('--') && !a.startsWith('--remote')), url], { env: this.env, stdio: 'ignore' }); }
+  // Chromium's own events for `ms`: [{ name, ts, … }]
+  async trace(ms, categories) {
+    const c = await connect(await (await fetch(`http://127.0.0.1:${this.port}/json/version`)).json()), events = []; let end;
+    const done = new Promise(r => { end = r; });
+    c.on(m => { if (m.method === 'Tracing.dataCollected') events.push(...m.params.value); if (m.method === 'Tracing.tracingComplete') end(); });
+    await c.send('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { includedCategories: categories, excludedCategories: ['*'] } });
+    await sleep(ms); await c.send('Tracing.end'); await Promise.race([done, sleep(30000)]); c.close(); return events;
+  }
   tree() { return tree(this.pid, this.mark); }
   usage() { return usage(this.tree().map(p => p.pid)); }
   // the way a person closes it: its windows are asked to close, and it ends by itself

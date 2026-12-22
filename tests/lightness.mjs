@@ -35,14 +35,8 @@ const round = v => Math.round(v * 100) / 100;
 
 /* percent of one core used by a browser over `ms`, new and ended processes included as far as they can be seen */
 async function cpu(br, ms) { const a = br.usage(), t = Date.now(); await sleep(ms); return round(100 * cpuBetween(a, br.usage()) / (Date.now() - t)); }
-/* pictures drawn in `ms`: counted by Chromium's own tracing, after the CPU time was taken */
-async function frames(br, ms) {
-  const c = await connect(await (await fetch(`http://127.0.0.1:${br.port}/json/version`)).json()); let n = 0, end;
-  const done = new Promise(r => { end = r; });
-  c.on(m => { if (m.method === 'Tracing.dataCollected') n += m.params.value.filter(e => e.name === 'Display::DrawAndSwap' && e.ph !== 'E').length; if (m.method === 'Tracing.tracingComplete') end(); });
-  await c.send('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { includedCategories: ['viz'], excludedCategories: ['*'] } });
-  await sleep(ms); await c.send('Tracing.end'); await Promise.race([done, sleep(20000)]); c.close(); return n;
-}
+/* pictures drawn in `ms`: counted by Chromium itself, after the CPU time was taken */
+const frames = async (br, ms) => (await br.trace(ms, ['viz'])).filter(e => e.name === 'Display::DrawAndSwap' && e.ph !== 'E').length;
 const go = (bar, url, newTab) => bar.ev(`ui.send('tab','go',${JSON.stringify({ text: url, newTab: !!newTab })}),1`);
 const idle = async (L, label, open, settle) => {
   const site = await startSite();

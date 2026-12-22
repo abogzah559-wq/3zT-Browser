@@ -3,9 +3,9 @@
  * Runs 3zT from source with counters around it, for measurements:
  *   electron tests/lib/probe <3zT source folder> [switches] [address]
  * 3zT itself carries no measuring code: everything is wrapped here, before its main.js is loaded.
- * http://127.0.0.1:TZT_PROBE/?do=read | reset | heap&file=… | windows | size&w=…&h=… | trace&s=60&file=… answers with JSON.
+ * http://127.0.0.1:TZT_PROBE/?do=read | reset | heap&file=… | windows | size&w=…&h=… answers with JSON.
  */
-const { app, ipcMain, webContents, BaseWindow, contentTracing } = require('electron');
+const { app, ipcMain, webContents, BaseWindow } = require('electron');
 const fs = require('fs');
 const http = require('http');
 const path = require('path');
@@ -113,12 +113,7 @@ const DO = {
   reset: async () => { reset(); await pages(true); return {}; },
   heap: q => { global.gc && global.gc(); return { file: v8.writeHeapSnapshot(q.get('file')) }; },
   windows: () => ({ windows: BaseWindow.getAllWindows().map(w => ({ visible: w.isVisible(), bounds: w.getBounds(), title: w.getTitle() })), contents: webContents.getAllWebContents().map(w => ({ type: w.getType(), pid: w.getOSProcessId(), url: w.getURL().slice(0, 160) })) }),
-  size: q => { const w = BaseWindow.getAllWindows().find(x => x.isVisible()); w.setSize(+q.get('w'), +q.get('h')); return w.getBounds(); },
-  trace: async q => {
-    await contentTracing.startRecording({ included_categories: (q.get('cats') || 'toplevel,viz,cc,devtools.timeline').split(','), excluded_categories: ['*'] });
-    await new Promise(r => setTimeout(r, 1000 * (q.get('s') || 60)));
-    return { file: await contentTracing.stopRecording(q.get('file')) };
-  }
+  size: q => { const w = BaseWindow.getAllWindows().find(x => x.isVisible()); w.setSize(+q.get('w'), +q.get('h')); return w.getBounds(); }
 };
 if (process.env.TZT_PROBE) http.createServer(async (q, r) => {
   const p = new URL(q.url, 'http://x').searchParams;
