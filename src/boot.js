@@ -19,6 +19,7 @@ PROFILE.setup(app);
 const DIR = path.join(app.getPath('userData'), 'update'), TRIAL = path.join(DIR, 'trial.json');
 if (waitIfInstalling(DIR) || !app.requestSingleInstanceLock()) process.exit(0);
 
+require('module').enableCompileCache(path.join(app.getPath('userData'), 'code cache'));
 const APP = path.join(__dirname, '..');
 const read = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { return null; } };
 const again = () => { app.relaunch(); app.exit(0); };
