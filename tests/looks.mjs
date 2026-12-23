@@ -42,6 +42,10 @@ async function buttons() {
   const normal = (await b.find('ui/toolbar.html')).id;
   const priv = await poll(async () => { await bar(`ui.send('tab', 'incognito'), 1`); await sleep(2500); return (await b.targets()).filter(t => t.url.includes('ui/toolbar.html')).length > 1; }, 9000, 100);
   ok('a normal, a private and the downloader window are open', priv && !!(await b.find('newtab/media.html', 20)));
+  // the page's own start() with a downloader that says no: what was asked for is still there for "Retry"
+  const page = await media(), src = await page.ev('start.toString()');
+  const asked = await page.ev(`(async () => { const tzt = { mediaStart: async () => ({ id: 'early', error: 'ENOSPC' }) }, load = async () => {}; ${src}; await start('https://example.com/v', 'audio'); const k = meta.get('early'); meta.delete('early'); note = ''; noteBad = false; draw(); return k ? k.o.mode : 'forgotten'; })()`, true);
+  ok('a download that fails at its start: "Retry" asks for the same again', asked === 'audio', String(asked)); page.close();
   const windows = [...(await b.targets()).filter(t => t.type === 'page' && t.url.includes('ui/toolbar.html')).map(t => [t.id === normal ? 'normal' : 'private', t]).sort(), ['downloader', await b.find('newtab/media.html')]];
   for (const lang of LANGS) for (const side of ['auto', 'left', 'right']) for (const y of [0, -4, 17, 54]) {
     await set('lang', lang); await set('winSide', side); await set('winY', y); await sleep(450);

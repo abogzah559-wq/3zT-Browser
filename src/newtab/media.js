@@ -281,7 +281,7 @@ async function start(url, m, again) {
   const r = await tzt.mediaStart(o);
   starting = false;
   if (r && r.error) { note = explain(r.error); noteBad = true; }
-  else if (r && r.id) meta.set(r.id, { o, thumb: info && info.url === url ? info.thumbnail : '', title: info && info.url === url ? info.title : '' });
+  if (r && r.id) meta.set(r.id, { o, thumb: info && info.url === url ? info.thumbnail : '', title: info && info.url === url ? info.title : '' });
   await load();
 }
 $('mgo').onclick = () => start($('murl').value, mode);

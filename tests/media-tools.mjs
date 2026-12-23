@@ -92,7 +92,7 @@ m.writeCookies = () => { throw new Error('ENOSPC: no space left on device'); }; 
 ok('a full disk before the tool starts: an error, a video and photos', full.every(j => j.state === 'error' && /ENOSPC/.test(j.error)), full.map(j => `${j.state} ${j.error}`).join(', '));
 ok('the cookies are not kept with what is finished', !JSON.stringify([...m.jobs.values()].map(j => ({ ...j, proc: 0 }))).includes('SAPISID')); m.close(); calls();
 m = engine(dir); const held = m.tmp, last = (await m.startVideo({ url: YT + '&slow', mode: 'video', cookies: account })).id; for (let i = 0; i < 500 && !fs.existsSync(says); i++) await sleep(20); m.tmp = path.join(root, 'nothing'); m.close(); await sleep(700); c = how(calls());
-ok('the browser closes and the temporary folder cannot be deleted: no other tool starts', c.split(', ').length === 1 && m.get(last).state === 'cancelled' && !m.procs.size, `${c}, ${m.get(last).state}`); fs.rmSync(held, { recursive: true, force: true });
+ok('the browser closes and the temporary folder cannot be deleted: no other tool starts', c === 'get v6' && m.get(last).state === 'cancelled' && !m.procs.size, `${c}, ${m.get(last).state}`); fs.rmSync(held, { recursive: true, force: true });
 const day = d => { const f = path.join(packed, 'yt-dlp'), t = Date.now() / 1000 + d * 86400; fs.utimesSync(f, t, t); };
 put('yt-dlp', tool(4) + '//'); day(-3); m = engine(dir); await get(m, YT); c = how(calls()); ok('a setup made before the newest one was fetched does not bring an older one back', c === 'get v6', c); m.close();
 put('yt-dlp', tool(4)); day(0); m = engine(dir); await get(m, YT); await look(m); m.close(); calls();
