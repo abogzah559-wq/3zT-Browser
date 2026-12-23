@@ -20,6 +20,7 @@ class DownloadManager {
     this.log = log;
     this.ariaLive = new Map();        // id -> { gid, rec } of a download aria2 is doing (rec kept: a private window's list may be gone)
     this.beginning = new Set();       // { id, part } of downloads aria2 is just being given: their files are not there yet
+    this.dropping = new Set();        // what is being taken out of aria2 and off the disk right now
     this.ariaTimer = null;
     // anything that was running when the browser closed can be resumed
     this.store = makeStore('downloads.json', [], { later: true, fix: list => list.filter(Boolean).map(r => {   // (private downloads are saved as null)
@@ -185,7 +186,8 @@ class DownloadManager {
       back(e.message);
     } finally { this.beginning.delete(own); }
   }
-  async ariaDrop(gid, rec) {
+  ariaDrop(gid, rec) { const p = this.dropNow(gid, rec); this.dropping.add(p); return p.finally(() => this.dropping.delete(p)); }
+  async dropNow(gid, rec) {
     try { await this.aria.call('forceRemove', gid); } catch (e) {}
     await new Promise(r => setTimeout(r, 300));
     try { await this.aria.call('removeDownloadResult', gid); } catch (e) {}
@@ -271,6 +273,7 @@ class DownloadManager {
   ariaRunning() { return !!(this.aria && this.aria.running()); }
   async stopAll() {
     if (this.aria) await this.aria.shutdown();
+    await Promise.all(this.dropping);
     for (const { rec } of this.ariaLive.values()) if (rec.partition && !(rec.total && rec.received >= rec.total)) this.dropPart(rec);   // (a private window's: no list is kept to continue it from)
   }
 

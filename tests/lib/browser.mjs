@@ -111,7 +111,7 @@ export async function connect(t) {
     setTimeout(() => fail('timeout'), ms);
   });
   const run = (expression, userGesture, ms) => send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture }, ms);
-  return {
+  const page = {
     send, close: () => ws.close(), on: f => listeners.add(f), off: f => listeners.delete(f),
     // the value, or undefined when the script failed
     ev: async (expr, userGesture = false) => { const r = await run(expr, userGesture); return r.result && r.result.result ? r.result.result.value : undefined; },
@@ -122,6 +122,9 @@ export async function connect(t) {
       return r.result ? r.result.result && r.result.result.value : { evalError: r.error ? r.error.message : 'no answer' };
     }
   };
+  // Chromium lists a page under the address it is going to while the empty one before it is still there: what is asked then is lost
+  if (t.url && t.url !== 'about:blank') await poll(async () => (await page.ev('location.href')) !== 'about:blank', 5000, 20);
+  return page;
 }
 export async function shot(c, name) {
   try { const r = await c.send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(path.join(OUT, name + '.png'), Buffer.from(r.result.data, 'base64')); } catch (e) {}
