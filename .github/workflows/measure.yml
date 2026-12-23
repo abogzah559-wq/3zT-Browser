@@ -12,6 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       what: { description: 'measure, lightness, noise or soak', default: lightness }
+      base: { description: 'commit or tag to compare with (nothing: the last release)', default: '' }
   workflow_call:
     inputs:
       what: { type: string, default: lightness }
@@ -32,6 +33,7 @@ jobs:
       - id: p
         env:
           WHAT: ${{ inputs.what || github.ref_name }}
+          BASE: ${{ inputs.base }}
           GH_TOKEN: ${{ github.token }}
         run: |
           what=$(echo "$WHAT" | sed -E 's#^check/##; s#-.*##')
@@ -44,7 +46,7 @@ jobs:
           only=$(echo "$WHAT" | sed -nE 's#^check/[a-z]+-##p' | tr 'A-Z-' 'a-z\n' | jq -Rsc 'split("\n") | map(select(. != ""))')
           if [ "$only" != "[]" ]; then list=$(echo "$list" | jq -c --argjson only "$only" 'map(select((. / " ")[0] | ascii_downcase as $w | $only | index($w)))'); fi
           # noise: this version against itself
-          base='${{ github.sha }}'; [ "$what" = noise ] || base=$(gh api 'repos/${{ github.repository }}/releases/latest' --jq .tag_name)
+          base='${{ github.sha }}'; [ "$what" = noise ] || base=${BASE:-$(gh api 'repos/${{ github.repository }}/releases/latest' --jq .tag_name)}
           echo "$what: $list against $base"
           echo "what=$what" >> "$GITHUB_OUTPUT"; echo "list=$list" >> "$GITHUB_OUTPUT"; echo "base=$base" >> "$GITHUB_OUTPUT"
 
