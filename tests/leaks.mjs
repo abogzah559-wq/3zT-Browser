@@ -34,11 +34,11 @@ const after = await probe('listeners'); console.log('after ', JSON.stringify(aft
 ok(`${TABS} tabs and ${made} windows opened and closed: as many listeners as before`, made === WINDOWS && Object.keys(before).every(k => k === 'heap' || after[k] === before[k]), JSON.stringify({ before, after }));
 ok('and the main process has no more in memory', after.heap - before.heap < 5, `${before.heap} → ${after.heap} MB`);
 // thirty tabs at a time, four times over: they leave memory behind in the main process and in the bar, and that is given back
-// (on Windows the bar gives back 5 MB and the two together 11 to 19; without src/giveback.js the bar gives back none, both 2 or 3)
+// (on Windows the main process gives back 5 to 14 MB and the bar 5 or 6; without src/giveback.js the main process 2 or 3 and the bar none)
 // (after 20 s without anybody, not a minute: then the new tab page gives its video back too)
 for (let r = 0; r < 4; r++) { for (let i = 0; i < 30; i++) { await bar.ev(`ui.send('tab', 'go', { text: '${site.url}/${i % 10 === 4 ? 'news' : 'p' + i % 10}?${r}${i}', newTab: true }), 1`); await sleep(800); } await bar.ev(`S.tabs.slice(1).forEach(t => ui.send('tab', 'close', t.id)), 1`); await poll(() => bar.ev('S.tabs.length === 1'), 8000, 100); }
 await sleep(30000);
 const { contents } = await probe('windows'), bars = contents.filter(c => /ui\/toolbar\.html/.test(c.url)).map(c => c.pid), mains = (await probe('read')).processes.filter(p => p.type === 'Browser').map(p => p.pid);
 const held = () => [mains, bars].map(p => usage(p).priv), full = held(); await probe('idle&s=20'); await sleep(30000); const less = held();
-ok('nobody there for a moment: what they left in the main process and in the bar is given back', less[1] <= full[1] - 3 && less[0] + less[1] <= full[0] + full[1] - 8, full.map((x, i) => `${x} → ${less[i]} MB`).join(', '));
+ok('nobody there for a moment: what they left in the main process and in the bar is given back', less[0] <= full[0] - 4 && less[1] <= full[1] - 3 && less[0] + less[1] <= full[0] + full[1] - 8, full.map((x, i) => `${x} → ${less[i]} MB`).join(', '));
 await br.quit(); site.stop(); process.exit(report('leaks'));
