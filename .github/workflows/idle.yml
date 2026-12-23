@@ -1,0 +1,21 @@
+name: Processor while nobody is there
+on: { push: { branches: ['check/idle*'] } }
+permissions: { contents: read }
+jobs:
+  idle:
+    runs-on: windows-latest
+    timeout-minutes: 100
+    strategy: { fail-fast: false, matrix: { kind: [clean, heavy, clean2] } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: ./.github/actions/electron
+      - shell: bash
+        env: { TZT_PROFILE: '${{ runner.temp }}\profile' }
+        run: |
+          git worktree add -q old v0.23.0
+          git worktree add -q nogive f20d498
+          sed -i "/require('.\/giveback')/d" nogive/src/main.js
+          for d in old nogive; do cp -r tools-cache $d/ 2>/dev/null || true; done
+          k=${{ matrix.kind }}
+          node tests/idlewho.mjs 6 ${k%2} old . nogive old . nogive
