@@ -69,8 +69,8 @@ ar.WelcomeLabel2=بيتم تثبيت 3zT، متصفح خفيف مبني على �
 [CustomMessages]
 en.InUse=The new version could not be put in place: another program is using this folder. Close it and run this setup again.
 ar.InUse=ما قدرنا نركّب النسخة الجديدة: فيه برنامج ثاني يستخدم هذا المجلد. أقفله وشغّل التثبيت مرة ثانية.
-en.IsOpen=3zT is open. Close it, then press OK.%n%nYour tabs are back when it opens again.
-ar.IsOpen=متصفح 3zT مفتوح. أقفله، وبعدها اضغط موافق.%n%nتبويباتك ترجع لك أول ما يفتح.
+en.IsOpen=3zT is open. Close it, then press OK.%n%nIf it is closed and you still see this, restart the computer and run this setup again.
+ar.IsOpen=متصفح 3zT مفتوح. أقفله، وبعدها اضغط موافق.%n%nلو كان مقفلاً وطلعت لك الرسالة من جديد، أعد تشغيل الجهاز وشغّل التثبيت مرة ثانية.
 en.StillOpen=3zT is still open, so nothing was changed. Close it and run this setup again.
 ar.StillOpen=متصفح 3zT لسه مفتوح، فما تغيّر شي. أقفله وشغّل التثبيت مرة ثانية.
 
@@ -123,7 +123,7 @@ Type: filesandordirs; Name: "{app}\resources"
 
 [Code]
 var
-  App: String;   { the folder of 3zT's code; set once this setup has begun its work }
+  Folder, App: String;   { where 3zT goes, and the folder of its code there; empty while another setup is at work }
 
 { silent updates (src/updater.js): the browser writes these files in %APPDATA%\3zT Browser\update }
 function UpdFile(Name: String): String;
@@ -164,24 +164,36 @@ end;
 
 { nothing is replaced while 3zT runs. A silent update starts the moment the browser closes, while its processes are
   still ending: it waits up to 20 seconds, and leaves the version there as it is if they do not end (the browser tries
-  again the next time it closes). A person is asked to close it }
+  again the next time it closes). A person is asked to close it, and it gets 5 seconds to end }
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Tries: Integer;
 begin
-  App := ExpandConstant('{app}\resources\app');
-  Tries := 0;
+  Folder := ExpandConstant('{app}');
+  App := Folder + '\resources\app';
+  if WizardSilent then Tries := 100 else Tries := 0;
   while StillRunning() do
   begin
-    Tries := Tries + 1;
-    if (Tries = 1) or not WizardSilent then Log('3zT is still running');
-    if WizardSilent and (Tries <= 100) then Sleep(200)
-    else if WizardSilent or (MsgBox(CustomMessage('IsOpen'), mbInformation, MB_OKCANCEL) <> IDOK) then
+    if Tries > 0 then
+    begin
+      Tries := Tries - 1;
+      Sleep(200);
+      Continue;
+    end;
+    Log('3zT is still running');
+    if WizardSilent or (MsgBox(CustomMessage('IsOpen'), mbInformation, MB_OKCANCEL) <> IDOK) then
     begin
       Result := CustomMessage('StillOpen');
       Exit;
     end;
+    Tries := 25;
   end;
+end;
+
+{ no other setup is running from here on (SetupMutex) }
+procedure InitializeWizard();
+begin
+  Folder := WizardDirValue;
 end;
 
 { a folder can be held for a moment by a copy of the browser that is closing, or by an antivirus }
@@ -234,9 +246,9 @@ var
   Params: AnsiString;
   Code: Integer;
 begin
-  if App = '' then Exit;
+  if Folder = '' then Exit;
   DeleteFile(UpdFile('installing.lock'));
   if not LoadStringFromFile(UpdFile('relaunch.flag'), Params) then Exit;
   DeleteFile(UpdFile('relaunch.flag'));
-  Exec(ExpandConstant('{app}\{#AppExe}'), UTF8Decode(Params), '', SW_SHOWNORMAL, ewNoWait, Code);
+  Exec(Folder + '\{#AppExe}', UTF8Decode(Params), '', SW_SHOWNORMAL, ewNoWait, Code);
 end;
