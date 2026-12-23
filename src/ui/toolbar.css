@@ -62,8 +62,8 @@ body.full #tabs{opacity:1;transform:none;pointer-events:auto}
 #drop .tsl{padding:6px}
 /* rows further down are laid out when they can be seen: a menu opens in a bar of 96 pixels, which has its size only a
    picture later (not the first ones: one that is seen at once would be looked at twice) */
-#drop:not(.ctx) .mi:nth-child(n+8){content-visibility:auto;contain-intrinsic-height:auto 26px}
-#drop .tsl .mi:nth-child(n+6){content-visibility:auto;contain-intrinsic-height:auto 38px}
+#drop:not(.ctx) .mi:nth-child(n+6){content-visibility:auto;contain-intrinsic-height:auto 26px}
+#drop .tsl .mi:nth-child(n+4){content-visibility:auto;contain-intrinsic-height:auto 38px}
 #drop .tsw{flex:none;font-size:var(--f1);padding:1px 8px;border-radius:var(--round);background:var(--fill);color:var(--dim);white-space:nowrap}
 #drop .tsw.here{background:var(--soft);color:var(--text)}
 #drop .mi .u{display:block;font-size:var(--f1);color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:ltr;text-align:start}
