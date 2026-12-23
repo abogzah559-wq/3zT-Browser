@@ -47,11 +47,12 @@ if (TOXICS[net]) {
 }
 
 /* the two programs. aria2: src/downloads.js and src/aria2.js */
-const ARIA = more => (url, dir, out) => [aria, '--no-conf=true', `--dir=${dir}`, `--out=${out}`, ...Object.entries({ split: 16, 'max-connection-per-server': 16, 'min-split-size': '1M', ...more }).map(([k, v]) => `--${k}=${v}`), '--allow-overwrite=true', '--auto-file-renaming=false', '--max-tries=5', '--retry-wait=2',
-    '--connect-timeout=15', '--timeout=30', '--max-file-not-found=2', '--continue=true', '--file-allocation=none', '--check-certificate=true', '--summary-interval=0', '--console-log-level=error', '--quiet=true', '--disable-ipv6=false', '--remote-time=true', '--auto-save-interval=5', url];
+const ARIA = more => (url, dir, out) => [aria, '--no-conf=true', `--dir=${dir}`, `--out=${out}`, ...Object.entries({ split: 16, 'max-connection-per-server': 16, 'min-split-size': '1M' }).map(([k, v]) => `--${k}=${v}`), '--allow-overwrite=true', '--auto-file-renaming=false', '--max-tries=5', '--retry-wait=2',
+    '--connect-timeout=15', '--timeout=30', '--max-file-not-found=2', '--continue=true', '--file-allocation=none', '--check-certificate=true', '--summary-interval=0', '--console-log-level=error', '--quiet=true', '--disable-ipv6=false', '--remote-time=true', '--auto-save-interval=5', ...Object.entries(more).map(([k, v]) => `--${k}=${v}`), url];
 const ENGINES = {
   'aria2 16': ARIA({}), 'aria2 8': ARIA({ split: 8, 'max-connection-per-server': 8 }), 'aria2 4': ARIA({ split: 4, 'max-connection-per-server': 4 }), 'aria2 4M parts': ARIA({ 'min-split-size': '4M' }), 'aria2 20M parts': ARIA({ 'min-split-size': '20M' }),
-  'aria2 geom': ARIA({ 'stream-piece-selector': 'geom' }), 'aria2 inorder': ARIA({ 'stream-piece-selector': 'inorder' }), 'aria2 cache 64M': ARIA({ 'disk-cache': '64M' }), 'aria2 retry 1': ARIA({ 'retry-wait': 1 }),
+  'aria2 geom': ARIA({ 'stream-piece-selector': 'geom' }), 'aria2 inorder': ARIA({ 'stream-piece-selector': 'inorder' }), 'aria2 cache 64M': ARIA({ 'disk-cache': '64M' }), 'inorder 8': ARIA({ 'stream-piece-selector': 'inorder', split: 8, 'max-connection-per-server': 8 }), 'inorder cache 64M': ARIA({ 'stream-piece-selector': 'inorder', 'disk-cache': '64M' }),
+  'inorder trunc': ARIA({ 'stream-piece-selector': 'inorder', 'file-allocation': 'trunc' }), 'inorder 4M parts': ARIA({ 'stream-piece-selector': 'inorder', 'min-split-size': '4M' }), 'aria2 retry 1': ARIA({ 'retry-wait': 1 }),
   ...Object.fromEntries([8, 16].map(n => [`mdm ${n}`, (url, dir, out) => [other, '--json', 'get', '--direct', '-c', String(n), '-o', path.join(dir, out), url]]))
 };
 const only = (process.env.ENGINES || 'aria2 16,mdm 8,mdm 16').split(','), rows = [];
@@ -60,7 +61,7 @@ for (const mb of SIZES) for (let i = 0; i < ROUNDS; i++) for (const e of (i % 2 
   const [exe, ...args] = ENGINES[e](`http://127.0.0.1:${port}/file-${mb}.bin`, dir, 'got.bin'), limit = net === 'n3' ? 400 : 300;
   const res = JSON.parse(await new Promise(y => { let s = ''; const c = spawn(process.platform === 'win32' ? 'python' : 'python3', [path.join(HERE, 'lib', 'timed.py'), String(limit), exe, ...args], { stdio: ['ignore', 'pipe', 'inherit'] }); c.stdout.on('data', d => (s += d)); c.on('close', () => y(s)); }));
   const got = fs.readdirSync(dir).filter(n => !/\.(aria2|json|mdm|part)$/.test(n)), good = got.length === 1 && await sha(path.join(dir, got[0])) === files[`/file-${mb}.bin`].sha;
-  rows.push({ net, mb, engine: e, round: i, s: +(res.ms / 1000).toFixed(2), cpu: res.cpu, peak: res.peak, left: res.left, exit: res.exit, good, connections: most }); console.log(JSON.stringify(rows.at(-1)) + (good ? '' : `  WRONG: ${fs.readdirSync(dir).join()} ${res.tail}`));
+  rows.push({ net, mb, engine: e, round: i, s: +(res.ms / 1000).toFixed(2), cpu: res.cpu, peak: res.peak, all: res.all, left: res.left, exit: res.exit, good, connections: most }); console.log(JSON.stringify(rows.at(-1)) + (good ? '' : `  WRONG: ${fs.readdirSync(dir).join()} ${res.tail}`));
 }
 fs.writeFileSync(path.join(OUT, `${process.env.OUT_NAME || "engines"}-${net}.json`), JSON.stringify(rows, null, 1));
 console.log(`\n${net}\nMB | engine | seconds (median) | MB/s | CPU s | peak MB | connections | whole`);

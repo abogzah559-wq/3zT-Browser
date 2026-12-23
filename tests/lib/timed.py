@@ -1,4 +1,5 @@
-# Runs a program and says how long it took, the processor time and the most memory it and what it started had.
+# Runs a program and says how long it took, the processor time of it and of what it started, the most memory it had itself
+# (peak) and the most they had together (all, on Windows).
 #   python tests/lib/timed.py <limit in seconds> <program> [arguments]
 import json
 import os
@@ -40,14 +41,14 @@ code, used = (p.wait(), None) if WIN else os.wait4(p.pid, 0)[1:]
 end.cancel()
 r = {'ms': round((time.perf_counter() - t) * 1000), 'exit': code, 'tail': last.decode('utf8', 'replace')[-300:]}
 if WIN:
-    cpu, left, _ = read()
+    cpu, left, every = read()
     peak = 0
 
     class Memory(ctypes.Structure):
         _fields_ = [('cb', w.DWORD), ('faults', w.DWORD)] + [(n, ctypes.c_size_t) for n in ('peak', 'now', 'a', 'b', 'c', 'd', 'page', 'peakpage')]
     m = Memory(cb=ctypes.sizeof(Memory))
     k32.K32GetProcessMemoryInfo(w.HANDLE(int(p._handle)), ctypes.byref(m), m.cb)
-    r |= {'cpu': round(cpu / 1e7 - time.process_time(), 2), 'peak': round(m.peak / 1048576), 'left': left - 1}
+    r |= {'cpu': round(cpu / 1e7 - time.process_time(), 2), 'peak': round(m.peak / 1048576), 'left': left - 1, 'all': round(every / 1048576)}
 else:
     r |= {'cpu': round(used.ru_utime + used.ru_stime, 2), 'peak': used.ru_maxrss // 1024, 'left': 0}
 print(json.dumps(r))

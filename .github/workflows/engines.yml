@@ -31,11 +31,9 @@ jobs:
         shell: bash
         run: |
           mkdir alone && cp tools/mdm/misterdownloadmanager-cli.exe alone/ && cd alone && (./misterdownloadmanager-cli.exe --version; ./misterdownloadmanager-cli.exe get https://github.com/robots.txt; echo "exit $?"; ls -la) || true
-      - name: Measure
-        run: node tests/engines.mjs ${{ matrix.net }} tools/aria2c.exe tools/mdm/misterdownloadmanager-cli.exe tools/toxiproxy-server-windows-amd64.exe
       - name: aria2 with other settings
-        run: node tests/engines.mjs ${{ matrix.net }} tools/aria2c.exe none tools/toxiproxy-server-windows-amd64.exe
-        env: { ROUNDS: 3, ENGINES: 'aria2 16,aria2 8,aria2 4,aria2 4M parts,aria2 20M parts,aria2 geom,aria2 inorder,aria2 cache 64M,aria2 retry 1', OUT_NAME: settings }
+        run: node tests/engines.mjs ${{ matrix.net }} tools/aria2c.exe tools/mdm/misterdownloadmanager-cli.exe tools/toxiproxy-server-windows-amd64.exe
+        env: { ROUNDS: 5, ENGINES: 'aria2 16,aria2 inorder,inorder 8,inorder cache 64M,inorder trunc,inorder 4M parts,mdm 8', OUT_NAME: second }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'engines-${{ matrix.net }}', path: tests/out/*.json }
