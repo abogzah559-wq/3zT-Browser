@@ -23,7 +23,7 @@ const row = (t, d, ctl, cls = '') => `<div class="row ${cls}"><div class="tx"><d
 // a group that opens with an arrow: header row (with its own switch if given) + hidden sub-options
 const open = new Set((() => { try { return JSON.parse(localStorage.getItem('tztSetOpen') || '[]'); } catch (e) { return []; } })());
 const group = (id, t, d, ctl, body, count) => `<div class="grp${open.has(id) ? ' open' : ''}">
-  <div class="row gh" data-grp="${id}"><span class="arr"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></span>
+  <div class="row gh" data-grp="${id}" role="button" tabindex="0" aria-expanded="${open.has(id)}"><span class="arr"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></span>
     <div class="tx"><div class="t">${t}${count != null ? ` <span class="cnt">${count}</span>` : ''}</div>${d ? `<div class="d">${d}</div>` : ''}</div>${ctl || ''}</div>
   <div class="gb">${body}</div></div>`;
 const card = (id, title, body) => `<section id="s-${id}"><h2>${title}</h2><div class="card">${body}</div></section>`;
@@ -56,7 +56,7 @@ function render() {
   setLang(S.lang);
   document.title = L('الإعدادات', 'Settings');
   $('nav').innerHTML = `<h1>${L('الإعدادات', 'Settings')}</h1>` + SECTIONS().map(([id, name]) =>
-    `<a data-nav="${id}" class="${cur === id ? 'on' : ''}"><svg viewBox="0 0 24 24">${ICO[id]}</svg>${name}</a>`).join('');
+    `<button data-nav="${id}" title="${name}" class="${cur === id ? 'on' : ''}"><svg viewBox="0 0 24 24">${ICO[id]}</svg>${name}</button>`).join('');
   const restart = need => need ? `<div class="note"><span>${L('يحتاج إعادة تشغيل المتصفح عشان يتطبق.', 'Restart the browser to apply this.')}</span><button class="pri" data-act="relaunch">${L('أعد التشغيل', 'Restart')}</button></div>` : '';
   const fast = S.perfMode === 'fast';
   const sec = {};
@@ -93,8 +93,8 @@ function render() {
     row(L('مواقع مستثناة من المانع', 'Sites allowed to show ads'), S.adAllow.length ? '' : L('ما فيه. تقدر تطفي المانع لموقع معيّن من «مانع الإعلانات» في قائمة النقاط الثلاث.', 'None. Turn the blocker off for a site from "Ad blocker" in the ⋮ menu.'), '') +
     (S.adAllow.length ? `<div class="chips">${S.adAllow.map(x => `<span class="chip">${esc(x)}<button data-act="unallow" data-arg="${esc(x)}" title="${L('إزالة', 'Remove')}">✕</button></span>`).join('')}</div>` : '') +
     group('perms', L('صلاحيات المواقع', 'Site permissions'), L('الكاميرا والمايك والموقع والإشعارات وغيرها: وش سمحت ووش رفضت لكل موقع. اضغط على الصلاحية عشان تقلبها، و⟲ عشان يرجع يسألك.', 'Camera, microphone, location, notifications and more: what you allowed or blocked for each site. Click a permission to flip it, ⟲ to be asked again.'), '',
-      (S.perms && S.perms.length ? S.perms.map(p => `<div class="row sub perm-site"><div class="tx"><div class="t" style="direction:ltr;text-align:start">${esc(p.origin.replace(/^https:\/\//, ''))}</div>
-        <div class="chips" style="padding:6px 0 0">${Object.entries(p.kinds).map(([k, v]) => `<span class="chip pchip ${v}"><button class="pflip" data-act="permSet" data-arg="${esc(JSON.stringify({ origin: p.origin, kind: k, value: v === 'allow' ? 'block' : 'allow' }))}" title="${L('اضغط عشان تقلبها', 'Click to flip')}">${v === 'allow' ? '✓' : '✕'} ${esc(PNAME[k] ? L(PNAME[k][0], PNAME[k][1]) : k)}</button><button data-act="permSet" data-arg="${esc(JSON.stringify({ origin: p.origin, kind: k, value: '' }))}" title="${L('يسألك مرة ثانية', 'Ask again')}">⟲</button></span>`).join('')}</div></div>
+      (S.perms && S.perms.length ? S.perms.map(p => `<div class="row sub"><div class="tx"><div class="t ltr">${esc(p.origin.replace(/^https:\/\//, ''))}</div>
+        <div class="chips">${Object.entries(p.kinds).map(([k, v]) => `<span class="chip ${v}"><button class="pflip" data-act="permSet" data-arg="${esc(JSON.stringify({ origin: p.origin, kind: k, value: v === 'allow' ? 'block' : 'allow' }))}" title="${L('اضغط عشان تقلبها', 'Click to flip')}">${v === 'allow' ? '✓' : '✕'} ${esc(PNAME[k] ? L(PNAME[k][0], PNAME[k][1]) : k)}</button><button data-act="permSet" data-arg="${esc(JSON.stringify({ origin: p.origin, kind: k, value: '' }))}" title="${L('يسألك مرة ثانية', 'Ask again')}">⟲</button></span>`).join('')}</div></div>
         <button data-act="permClear" data-arg="${esc(p.origin)}">${L('إعادة ضبط', 'Reset')}</button></div>`).join('')
         : row(L('ما فيه قرارات محفوظة', 'Nothing saved yet'), L('أول ما موقع يطلب صلاحية وتختار سماح أو رفض، يطلع هنا.', 'When a site asks and you choose Allow or Block, it shows up here.'), '', 'sub')),
       S.perms ? S.perms.length : 0) +
@@ -145,11 +145,11 @@ document.addEventListener('click', async e => {
   const g = e.target.closest('[data-grp]');
   if (g && !e.target.closest('button')) {
     const id = g.dataset.grp; open.has(id) ? open.delete(id) : open.add(id);
-    g.parentNode.classList.toggle('open', open.has(id));
+    g.parentNode.classList.toggle('open', open.has(id)); g.setAttribute('aria-expanded', open.has(id));
     try { localStorage.setItem('tztSetOpen', JSON.stringify([...open])); } catch (x) {}
     return;
   }
-  const b = e.target.closest('button'); if (!b) return;
+  const b = e.target.closest('button'); if (!b || b.dataset.nav) return;
   if (b.dataset.tog) { tzt.set(b.dataset.tog, !S[b.dataset.tog]); return; }
   if (b.dataset.set) { const k = b.dataset.set; tzt.set(k, /^(memorySaverMin|winY)$/.test(k) ? +b.dataset.v : b.dataset.v); return; }
   if (b.dataset.yt) { const o = Object.assign({}, S.ytClean); o[b.dataset.yt] = !o[b.dataset.yt]; tzt.set('ytClean', o); return; }
@@ -177,6 +177,7 @@ document.addEventListener('click', async e => {
   if (act === 'clearData' && r) toast(L('تم المسح', 'Cleared'));
   load();
 });
+document.addEventListener('keydown', e => { if (e.target.dataset && e.target.dataset.grp && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.target.click(); } });
 document.addEventListener('input', e => { const k = e.target.dataset.range; if (k) tzt.set(k, +e.target.value); });
 tzt.onSettings(load);
 tzt.onLang(() => load());

@@ -1,11 +1,11 @@
 /* The window buttons: small, translucent black, in a top corner. --usual is where the bar has them, --strip how tall the
    bar is, --y the user's own choice: they never leave the bar. The close button is always the outer one. */
-#winctl{position:absolute;top:clamp(2px,calc(var(--usual) + var(--y,0px)),calc(var(--strip) - 36px));transition:top .28s cubic-bezier(.2,.8,.2,1);
-  display:flex;align-items:center;gap:2px;height:34px;padding:0 4px;border-radius:17px;background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.13);-webkit-app-region:no-drag}
+#winctl{position:absolute;top:0;transform:translateY(clamp(2px,calc(var(--usual) + var(--y,0px)),calc(var(--strip) - 36px)));transition:transform var(--t3) var(--ease);
+  display:flex;align-items:center;gap:2px;height:34px;padding:0 3px;border-radius:var(--round);background:var(--glass);border:1px solid var(--line);-webkit-app-region:no-drag}
 #winctl:not([data-side]){visibility:hidden}
 #winctl[data-side=left]{left:10px;direction:rtl}
 #winctl[data-side=right]{right:10px;direction:ltr}
-.wb{width:30px;height:26px;padding:0;border:0;border-radius:13px;background:transparent;display:grid;place-items:center;cursor:pointer;color:rgba(255,255,255,.92)}
+.wb{width:30px;height:28px;padding:0;border:0;border-radius:var(--round);background:transparent;display:grid;place-items:center;color:var(--text)}
 .wb svg{width:10px;height:10px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
-.wb:hover{background:rgba(255,255,255,.16)}
-#wClose:hover{background:#e0433b;color:#fff}
+.wb:hover{background:var(--hover)}
+#wClose:hover{background:var(--bad);color:var(--bg)}

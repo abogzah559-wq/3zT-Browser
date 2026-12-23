@@ -118,7 +118,7 @@ ui.on('tint', col => {
   st.setProperty('--tint', `rgb(${col.join(',')})`);
   const lum = (0.299 * col[0] + 0.587 * col[1] + 0.114 * col[2]) / 255;
   document.body.classList.add('tinted');
-  document.body.classList.toggle('light', lum > 0.6);
+  document.body.classList.toggle('light', lum > 0.42);   // (light letters need a darker ground than that)
 });
 
 /* ---------- compact (bar only) or full (tabs row above the bar) ---------- */
@@ -353,9 +353,9 @@ async function renderTabSearch(d) {
     rows = [...open.map(x => ({ x, kind: 'open' })), ...closed.map(x => ({ x, kind: 'closed' }))];
     if (sel >= rows.length) sel = Math.max(0, rows.length - 1);
     let h = '', n = 0;
-    if (open.length) h += `<div class="tsh">${L('التبويبات المفتوحة', 'Open tabs')} · ${open.length}</div>`;
+    if (open.length) h += `<div class="hd">${L('التبويبات المفتوحة', 'Open tabs')} · ${open.length}</div>`;
     for (const x of open) h += `<button class="mi${n === sel ? ' sel' : ''}" data-n="${n++}">${fav(x)}<span class="tc"><span class="t">${esc(x.title)}</span><span class="u">${esc(x.url || '')}</span></span>${x.here ? (x.active ? `<span class="tsw here">${esc(L('الحالي', 'Current'))}</span>` : '') : `<span class="tsw">${esc(winName(x))}</span>`}</button>`;
-    if (closed.length) h += `<div class="tsh">${L('مقفولة مؤخراً', 'Recently closed')}</div>`;
+    if (closed.length) h += `<div class="hd">${L('مقفولة مؤخراً', 'Recently closed')}</div>`;
     for (const x of closed) h += `<button class="mi${n === sel ? ' sel' : ''}" data-n="${n++}">${fav(x)}<span class="tc"><span class="t">${esc(x.title)}</span><span class="u">${esc(x.url || '')}</span></span></button>`;
     if (!rows.length) h = `<div class="note">${L('ما لقيت تبويب بهذا الاسم.', 'No tab matches.')}</div>`;
     box.innerHTML = h;
@@ -435,14 +435,14 @@ async function renderMenu(kind) {
       d.innerHTML = `<div class="song"><div class="st" dir="auto">${esc(r.title)}</div>${r.artist ? `<div class="sa" dir="auto">${esc(r.artist)}</div>` : ''}</div>
         <button class="mi" data-a="songCopy">${ICO.copy}<span class="t">${L('نسخ', 'Copy')}</span></button>`;
     } else {
-      d.innerHTML = `<div class="note song-msg">${r.status === 'silent' ? L('ما فيه صوت شغال.', 'Nothing is playing.') : r.status === 'none' ? L('ما لقيت الأغنية.', 'Could not find the song.') : L('ما قدرت أتعرّف عليها الحين. جرّب مرة ثانية.', 'Could not check right now. Try again.')}</div>`;
+      d.innerHTML = `<div class="note">${r.status === 'silent' ? L('ما فيه صوت شغال.', 'Nothing is playing.') : r.status === 'none' ? L('ما لقيت الأغنية.', 'Could not find the song.') : L('ما قدرت أتعرّف عليها الحين. جرّب مرة ثانية.', 'Could not check right now. Try again.')}</div>`;
     }
   } else if (kind === 'shield') {
     const host = (() => { try { return new URL(S.url).hostname.replace(/^www\./, ''); } catch (e) { return ''; } })();
     d.innerHTML = `
       <div class="hd">${L('مانع الإعلانات والمتتبعات', 'Ad and tracker blocker')}</div>
       <div class="big">${S.adblock && !S.adSiteOff ? S.blocked : '—'}</div>
-      <div class="note" style="padding-top:0">${L('محظورة في هذي الصفحة', 'blocked on this page')}</div>
+      <div class="note">${L('محظورة في هذي الصفحة', 'blocked on this page')}</div>
       <div class="row"><span class="lbl">${esc(host)}</span>
         <button class="chip${S.adblock && !S.adSiteOff ? ' on' : ''}" data-a="adSite" ${S.adblock ? '' : 'disabled'}>${S.adSiteOff ? L('طافي لهذا الموقع', 'Off for this site') : L('شغّال', 'On')}</button></div>
       <div class="note">${L('لو موقع ما اشتغل صح، طفّه لهذا الموقع بس.', 'If a site breaks, turn it off for that site only.')}</div>
@@ -464,7 +464,7 @@ async function renderMenu(kind) {
       if (x.state === 'progressing') {
         const pct = x.total ? Math.min(100, x.received / x.total * 100) : 0;
         st = x.paused ? L('متوقف مؤقتاً', 'Paused') + ' · ' + size(x.received) : (x.total ? Math.floor(pct) + '% · ' : '') + size(x.received) + (x.total ? ' ' + L('من', 'of') + ' ' + size(x.total) : '') + (x.speed ? ' · ' + size(x.speed) + L('/ث', '/s') : '');
-        bar = `<span class="pb${x.paused ? ' paused' : ''}${x.total ? '' : ' ind'}"><i style="width:${pct}%"></i></span>`;
+        bar = `<span class="pb${x.paused ? ' paused' : ''}${x.total ? '' : ' ind'}"><i style="--p:${pct / 100}"></i></span>`;
         acts = `<button class="ab" data-dla="${x.paused ? 'resume' : 'pause'}" title="${x.paused ? L('استئناف', 'Resume') : L('إيقاف مؤقت', 'Pause')}">${x.paused ? ICO.play : ICO.pause}</button><button class="ab" data-dla="cancel" title="${L('إلغاء', 'Cancel')}">${ICO.x}</button>`;
       } else if (x.state === 'completed') {
         st = x.exists ? size(x.total || x.received) : L('الملف انحذف أو انتقل', 'File moved or deleted');
@@ -493,9 +493,9 @@ async function renderMenu(kind) {
     for (const x of items) {
       h += `<div class="mi" data-ext="${esc(x.id)}" title="${esc(x.name)} ${esc(x.version)}">
         ${x.icon ? `<img src="${esc(x.icon)}" alt="">` : '<span class="ph"></span>'}<span class="t">${esc(x.name)}</span>
-        ${x.options ? `<span class="sub" data-opt="${esc(x.options)}" title="${L('الإعدادات', 'Options')}">⚙</span>` : ''}
+        ${x.options ? `<button class="sub" data-opt="${esc(x.options)}" title="${L('الإعدادات', 'Options')}">⚙</button>` : ''}
         <button class="pin${x.pinned ? ' on' : ''}" data-pinx="${esc(x.id)}" title="${x.pinned ? L('إلغاء التثبيت من الشريط', 'Unpin from the bar') : L('تثبيت في الشريط', 'Pin to the bar')}">${ICO.pin}</button>
-        <span class="x" data-rm="${esc(x.id)}" title="${L('إزالة', 'Remove')}">${ICO.x}</span></div>`;
+        <button class="x" data-rm="${esc(x.id)}" title="${L('إزالة', 'Remove')}">${ICO.x}</button></div>`;
     }
     h += `<div class="sep"></div><button class="mi" data-a="store">${ICO.globe}<span class="t">${L('متجر كروم للإضافات', 'Chrome Web Store')}</span></button>
       <button class="mi" data-a="extImport">${ICO.down}<span class="t">${L('استيراد إضافاتي من كروم', 'Import my Chrome extensions')}</span></button>
@@ -678,7 +678,7 @@ function toast(text, btn, opts = {}) {
   const t = $('toast');
   const btns = Array.isArray(btn) ? btn : btn ? [btn] : [];
   t.innerHTML = (opts.sub ? `<span class="t2"><span>${esc(text)}</span><small>${esc(opts.sub)}</small></span>` : `<span>${esc(text)}</span>`)
-    + btns.map((b, i) => `<button class="${b.alt ? 'alt' : ''}" data-i="${i}">${esc(b.label)}</button>`).join('');
+    + btns.map((b, i) => `<button class="${b.alt ? '' : 'main'}" data-i="${i}">${esc(b.label)}</button>`).join('');
   t.querySelectorAll('button').forEach(b => { b.onclick = () => { const x = btns[+b.dataset.i]; hideToast(); x.fn && x.fn(); }; });
   t.classList.toggle('ok', !!opts.ok);
   t.hidden = false; toastOn = true;
@@ -762,20 +762,20 @@ ui.on('perm-ask', q => {
     const list = what.length > 1 ? what.slice(0, -1).join(L('، ', ', ')) + L(' و', ' and ') + what[what.length - 1] : what[0];
     el.innerHTML = `<span class="pi">${q.kinds.slice(0, 2).map(k => pIco(k)).join('')}</span>
       <span class="pt"><b>${esc(q.host)}</b> ${L('يبي يستخدم', 'wants to use')} ${esc(list)}</span>
-      <button class="pa" data-pc="allow">${L('سماح', 'Allow')}</button><button class="pb" data-pc="block">${L('رفض', 'Block')}</button>
+      <button class="pa" data-pc="allow">${L('سماح', 'Allow')}</button><button data-pc="block">${L('رفض', 'Block')}</button>
       <i class="pbar"></i>`;
     armPerm(PERM_MS);
   } else if (q.type === 'device') {
     el.innerHTML = `<div class="ph">${pIco(q.kind)}<span><b>${esc(q.host)}</b> ${L('يبي يتصل بـ', 'wants to connect to')} ${esc(pName(q.kind))}</span></div>
       <div class="pl">${q.devices.length ? q.devices.map(d => `<button class="pd" data-pick="${esc(d.id)}">${esc(d.name || d.id)}</button>`).join('') : `<div class="pn">${L('ما فيه أجهزة متصلة.', 'No devices found.')}</div>`}</div>
-      <div class="pf"><button class="pb" data-pc="ignore">${L('إلغاء', 'Cancel')}</button></div>`;
+      <div class="pf"><button data-pc="ignore">${L('إلغاء', 'Cancel')}</button></div>`;
   } else if (q.type === 'screen') {
     const screens = q.sources.filter(x => x.screen), winds = q.sources.filter(x => !x.screen);
     const grid = arr => arr.map(x => `<button class="ps" data-pick="${esc(x.id)}" title="${esc(x.name)}">${x.thumb ? `<img src="${esc(x.thumb)}" alt="">` : '<span class="pe"></span>'}<span>${esc(x.name)}</span></button>`).join('');
     el.innerHTML = `<div class="ph">${pIco('screen')}<span><b>${esc(q.host)}</b> ${L('يبي يشوف شاشتك. اختر وش تشارك:', 'wants to see your screen. Choose what to share:')}</span></div>
       ${screens.length ? `<div class="pg-t">${L('الشاشة كاملة', 'Entire screen')}${q.audio ? ` <small>${L('(مع صوت الجهاز)', '(with computer sound)')}</small>` : ''}</div><div class="pg">${grid(screens)}</div>` : ''}
       ${winds.length ? `<div class="pg-t">${L('نافذة', 'A window')}</div><div class="pg">${grid(winds)}</div>` : ''}
-      <div class="pf"><button class="pb" data-pc="ignore">${L('إلغاء', 'Cancel')}</button></div>`;
+      <div class="pf"><button data-pc="ignore">${L('إلغاء', 'Cancel')}</button></div>`;
   }
   el.hidden = false;
   requestAnimationFrame(permFit);

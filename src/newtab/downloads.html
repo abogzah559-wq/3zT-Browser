@@ -7,43 +7,32 @@
 <title>التنزيلات</title>
 <link rel="icon" href="icons/tab32.png">
 <link rel="stylesheet" href="../fonts/thmanyah.css">
+<link rel="stylesheet" href="../ui/tokens.css">
 <link rel="stylesheet" href="page.css">
 <style>
-html,body{font-size:14px}
-button{white-space:nowrap}
-.bar{display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:12px;background:rgba(255,255,255,.04);border:1px solid var(--line);margin-bottom:16px;font-size:13px;color:var(--muted)}
-.bar span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:ltr;text-align:start}
-.day{font-size:12.5px;color:var(--muted);margin:18px 4px 8px}
-.it{display:flex;gap:14px;align-items:center;padding:14px 16px;background:var(--card);border:1px solid var(--line);border-radius:14px;margin-bottom:8px}
+.bar{display:flex;align-items:center;gap:10px;padding:8px 14px;margin-bottom:12px;color:var(--dim)}
+.bar span{flex:1;min-width:0}
+.bar b{font-weight:400}
+.bar button{color:var(--text)}
+.day{margin:18px 4px 8px}
+.it.box{gap:14px;padding:12px 16px;border-radius:var(--r3);margin-bottom:8px}
 .ic{flex:none;width:32px;height:32px;display:grid;place-items:center}
-.ic img{width:32px;height:32px}
-.ic .ph{width:28px;height:32px;border-radius:4px;background:rgba(255,255,255,.12);display:grid;place-items:center;font-size:9px;font-weight:700;color:var(--muted)}
+.ic img,.ic .ph{width:32px;height:32px}
+.ic .ph{font-weight:700;color:var(--dim);overflow:hidden}
 .tx{flex:1;min-width:0}
-.nm{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.nm a{color:inherit;text-decoration:none;cursor:pointer}.nm a:hover{text-decoration:underline}
-.it.gone .nm{text-decoration:line-through;opacity:.6}
-.src{color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:ltr;text-align:start;margin-top:2px}
-.st{font-size:12.5px;margin-top:6px;color:var(--muted)}
-.st.bad{color:var(--bad)}.st.ok{color:var(--ok)}
-.pb{height:4px;border-radius:2px;background:rgba(255,255,255,.1);margin-top:8px;overflow:hidden}
-.pb i{display:block;height:100%;background:var(--acc);border-radius:2px;transition:width .3s}
-.pb.paused i{background:#c8a24a}
-.pb.ind i{width:30%!important;animation:ind 1.2s linear infinite}
-@keyframes ind{from{transform:translateX(-120%)}to{transform:translateX(400%)}}
-html[dir=rtl] .pb.ind i{animation-direction:reverse}
+.nm a{cursor:pointer;padding:5px 0}
+.it.gone .nm{text-decoration:line-through;color:var(--dim)}
+.tx .pb{margin-top:8px}
 .acts{display:flex;gap:6px;flex:none}
-.acts button{padding:6px 12px;font-size:12.5px}
-.acts .x{padding:6px 9px;border:0;opacity:.7}.acts .x:hover{opacity:1}
 /* finished files can be dragged out */
 .it[draggable=true]{cursor:grab}
-#empty{text-align:center;color:var(--muted);margin:70px 0;line-height:1.9}
 </style>
 </head>
 <body>
 <main>
   <header><h1 id="h"></h1><input id="q" type="search"><button id="clear"></button><button id="open"></button></header>
-  <div class="bar" style="justify-content:space-between"><span id="mediaHint" style="direction:inherit"></span><button id="openMedia"></button></div>
-  <div class="bar"><b id="whereL" style="font-weight:400"></b><span id="where"></span><button id="ask"></button></div>
+  <div class="card bar"><span id="mediaHint"></span><button id="openMedia"></button></div>
+  <div class="card bar"><b id="whereL" class="muted"></b><span id="where" class="cut-off ltr"></span><button id="ask"></button></div>
   <div id="list"></div>
   <div id="empty" hidden></div>
 </main>
