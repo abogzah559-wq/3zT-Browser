@@ -7,13 +7,13 @@ const { T } = require('./settings');
 /* host: windows(), uiWin(event), and what the menus do: see main.js */
 module.exports = host => {
   let last = 0, open = null;          // the menu on screen: { id, w, items, back }
-  const asked = new Map();            // questions without an answer yet: id -> { w, done }
+  const asked = new Map();            // questions without an answer yet: id -> { w, done, q }
   const uiOf = w => (w && !w.win.isDestroyed() && w.ui && !w.ui.webContents.isDestroyed() ? w.ui.webContents : null);
 
   /* ---------- a menu ---------- */
   // items: { label, click, enabled, keys } or null for a line; at: a point of the window; back: the page it is about, which keeps the keyboard
   function popup(w, items, at, back) {
-    const ui = uiOf(w); if (!ui) return;
+    const ui = uiOf(w); if (!ui || !w.bar.open) return;
     items = items.filter((x, i, a) => x || (i && a[i - 1] && i < a.length - 1));   // (no line at an end, or after another)
     const { width, height } = w.size(); open = { id: ++last, w, items, back, size: width + 'x' + height };
     ui.send('menu', { id: last, at: { ...at, width, height }, items: items.map(x => x && { label: x.label, keys: x.keys, off: x.enabled === false }) });
@@ -23,7 +23,7 @@ module.exports = host => {
   const KEYS = new Set(['ArrowDown', 'ArrowUp', 'Home', 'End', 'Enter', ' ', 'Escape', 'Tab']);
   function key(w, input) {
     if (!open || open.w !== w) return false;
-    if (input.type === 'keyDown' && KEYS.has(input.key)) { const ui = uiOf(w); if (ui) ui.send('menu-key', input.key); }
+    if (input.type === 'keyDown' && (KEYS.has(input.key) || input.key.length === 1 && !input.control && !input.alt)) { const ui = uiOf(w); if (ui) ui.send('menu-key', input.key); }
     return true;
   }
   // the window was left, or got another size
@@ -39,11 +39,14 @@ module.exports = host => {
   function ask(w, q) {
     const ui = uiOf(w) || uiOf(w = host.windows()[0]); if (!ui) return Promise.resolve({ ok: false, check: false });
     return new Promise(done => {
-      const id = ++last; asked.set(id, { w, done }); w.win.once('closed', () => answer(id, null));
+      const id = ++last; asked.set(id, { w, done, q: Object.assign({ id, ok: T('تمام', 'OK'), cancel: T('إلغاء', 'Cancel') }, q) });
       if (w.win.isMinimized()) w.win.restore();
-      ui.send('ask', Object.assign({ id, ok: T('تمام', 'OK'), cancel: T('إلغاء', 'Cancel') }, q)); ui.focus();
+      if (w.bar.open) { ui.send('ask', asked.get(id).q); ui.focus(); }
     });
   }
+  // the bar is there: what was asked before that. And it is not there any more (its window closed, or it crashed): that is a no
+  function ready(w) { const ui = uiOf(w), l = [...asked.values()].filter(x => x.w === w); for (const x of l) ui.send('ask', x.q); if (l.length) ui.focus(); }
+  function gone(w) { if (open && open.w === w) open = null; for (const [id, x] of [...asked]) if (x.w === w) answer(id, null); }
   function answer(id, a) {
     const x = asked.get(id); if (!x) return; asked.delete(id);
     const t = !x.w.win.isDestroyed() && x.w.win.isFocused() && x.w.active(); if (t && t.view) t.view.webContents.focus();
@@ -115,5 +118,5 @@ module.exports = host => {
       { label: T('إغلاق التبويبات على اليسار', 'Close tabs to the right'), enabled: i < w.tabs.length - 1, click: () => { for (const x of w.tabs.slice(i + 1)) w.closeTab(x.id); } },   // (what comes after it: in Arabic that is the left)
     ], at);
   }
-  return { page, tab, key, leave, ask, asking: w => [...asked.values()].some(x => x.w === w) };
+  return { page, tab, key, leave, ask, ready, gone, asking: w => [...asked.values()].some(x => x.w === w) };
 };

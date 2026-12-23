@@ -8,7 +8,7 @@
 //
 // GitHub's machines are not equally fast: the same bar took 13 ms on one and 18 on another. With the last release given,
 // that one is measured on the same machine too, before and after; a step over 16.7 ms fails unless it took the last
-// release as long (10% for chance; a step the last release does not have: as long as its longest). The table says all of it.
+// release as long (10% for chance; its menu stands for a step it does not have). The table says all of it.
 import { sleep, median } from './lib/browser.mjs';
 import { SITE, open, done } from './lib/faces.mjs';
 import { ok, report, table } from './lib/report.mjs';
@@ -20,16 +20,18 @@ const STEPS = {
   'suggestions': [`(a => { a.focus(); a.value = 'news'; a.dispatchEvent(new Event('input', { bubbles: true })); })($('addr'))`, `$('addr').blur(), closeDrop()`],
   'to the next tab': [`ui.send('tab', 'activate', S.tabs[(S.tabs.findIndex(t => t.id === S.activeId) + 1) % S.tabs.length].id)`, '0'],
 };
-const now = {}, then = {}; for (const n of Object.keys(STEPS)) { now[n] = []; then[n] = []; }
+// how much slower the processor is made, truly: the same work of some milliseconds in the bar, before and after
+const WORK = `(() => { const l = []; for (let k = 0; k < 15; k++) { const t = performance.now(); let x = 0; for (let i = 0; i < 1500000; i++) x = (x + i * 7) % 1000003; l.push(performance.now() - t + (x < 0)); } return l.sort((a, b) => a - b)[7]; })()`;
+const now = {}, then = {}, slower = [], closed = []; for (const n of Object.keys(STEPS)) { now[n] = []; then[n] = []; }
 
 async function run(exe, app, rounds, into) {
   const b = await open(exe, app, { lang: process.env.FRAMES_LANG || 'ar', dir: process.env.TZT_PROFILE });
   await b.go(SITE + '/', false); for (let i = 1; i < TABS; i++) { await b.go(`${SITE}/tab-${i}`); await sleep(250); } await sleep(4000);
   const tb = await b.toolbar(), bar = code => tb.ev(code, true);
-  await tb.send('Emulation.setCPUThrottlingRate', { rate: SLOW });
+  await bar(WORK); const fast = await bar(WORK); await tb.send('Emulation.setCPUThrottlingRate', { rate: SLOW }); await sleep(500); slower.push(await bar(WORK) / fast);
   for (let r = 0; r < rounds; r++) for (const [name, [show, hide, has]] of Object.entries(STEPS)) {
     if (has && !await bar(has)) continue;
-    const [events] = await Promise.all([b.trace(1900, ['disabled-by-default-devtools.timeline', 'blink.user_timing']), (async () => { await sleep(500); await bar(`performance.mark('begins'), ${show}, 1`); await sleep(900); await bar(`performance.mark('ends'), 1`); })()]);
+    const [events] = await Promise.all([b.trace(1900, ['disabled-by-default-devtools.timeline', 'blink.user_timing']), (async () => { await sleep(500); await bar(`performance.mark('begins'), ${show}, 1`); await sleep(900); await bar(`performance.mark('ends'), 1`); if (hide !== '0' && await bar(`$('drop').hidden || !$('drop').children.length`)) closed.push(name); })()]);
     const from = events.find(e => e.name === 'begins'), to = events.find(e => e.name === 'ends'); if (!from || !to) { into[name].push(NaN); continue; }
     const tasks = events.filter(e => e.pid === from.pid && e.tid === from.tid && e.ts >= from.ts - 1000 && e.ts < to.ts), frames = new Map();
     // a frame ends where its picture is handed over
@@ -45,8 +47,10 @@ await run(exe, app, ROUNDS, now);
 if (exe0) await run(exe0, app0, 3, then);
 done();
 
-const f = v => v.toFixed(1), last = Object.fromEntries(Object.entries(then).filter(([, l]) => l.length).map(([n, l]) => [n, median(l)])), longest = Math.max(0, ...Object.values(last)), names = Object.keys(STEPS);
+ok(`the processor is ${SLOW} times slower`, slower.every(v => v > SLOW * .75), slower.map(v => v.toFixed(1)).join(' '));
+ok('every menu was there', !closed.length, closed.join(', '));
+const f = v => v.toFixed(1), last = Object.fromEntries(Object.entries(then).filter(([, l]) => l.length).map(([n, l]) => [n, median(l)])), names = Object.keys(STEPS);
 table(`The bar's longest frame, ${TABS} tabs, processor ${SLOW} times slower`, [`| step | longest frame, ms (middle of ${ROUNDS}) | ${exe0 ? 'the last release | ' : ''}each time |`, `|---|---|${exe0 ? '---|' : ''}---|`,
   ...names.map(n => `| ${n} | ${f(median(now[n]))}${median(now[n]) > FRAME ? ' (over 16.7)' : ''} | ${exe0 ? (last[n] ? f(last[n]) : 'not there') + ' | ' : ''}${now[n].map(f).join(' ')} |`)].join('\n'));
-for (const n of names) { const ms = median(now[n]), ref = last[n] || longest; ok(`${n}: no frame is late`, now[n].length === ROUNDS && now[n].every(v => v > 0) && (ms <= FRAME || ms <= ref * 1.1), `${f(ms)} ms at most${exe0 ? `, ${last[n] ? f(last[n]) : 'not there'} in the last release` : ''}`); }
+for (const n of names) { const ms = median(now[n]), ref = last[n] || last['the menu'] || 0; ok(`${n}: no frame is late`, now[n].length === ROUNDS && now[n].every(v => v > 0) && (ms <= FRAME || ms <= ref * 1.1), `${f(ms)} ms at most${exe0 ? `, ${last[n] ? f(last[n]) : 'not there'} in the last release` : ''}`); }
 process.exit(report('frames'));

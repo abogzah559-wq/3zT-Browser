@@ -324,7 +324,6 @@ class MediaEngine {
     try { fs.rmSync(path.join(job.dir, 'cookies.txt'), { force: true }); } catch (e) {}
     job.file = this.moveFile(file, this.outDir(), name); this.finished(job);
   }
-  /* seconds of picture before the file's start that players are told to skip (0 if none or unknown) */
   /* the tools in place for this job. No: they could not be fetched, or it was cancelled meanwhile */
   async ready(job) {
     this.changed(job);
@@ -334,6 +333,7 @@ class MediaEngine {
   left(job) { fs.rm(job.dir, { recursive: true, force: true }, () => {}); this.changed(job); }
   finished(job) { job.name = path.basename(job.file); job.state = 'done'; job.stage = ''; job.pct = 100; job.error = ''; this.left(job); }
 
+  /* seconds of picture before the file's start that players are told to skip (0 if none or unknown) */
   hiddenStart(f) {
     return new Promise(res => {
       let out = '';

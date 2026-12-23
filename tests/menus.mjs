@@ -22,7 +22,7 @@ const b = launch({ exe, app: app[0], profile: dir, port: 9453, args: JSON.parse(
 
 const tb = await b.toolbar(), bar = code => tb.ev(code, true), S = async k => JSON.parse(await bar(`JSON.stringify(S.${k})`) || 'null');
 const mouse = async (c, x, y, button = 'left') => { for (const type of ['mousePressed', 'mouseReleased']) await c.send('Input.dispatchMouseEvent', { type, x, y, button, clickCount: 1 }); };
-const KEYS = { ArrowDown: 40, ArrowUp: 38, Home: 36, End: 35, Enter: 13, Escape: 27, Tab: 9 };
+const KEYS = { v: 86, ArrowDown: 40, ArrowUp: 38, Home: 36, End: 35, Enter: 13, Escape: 27, Tab: 9 };
 const press = async (c, key) => { for (const type of ['rawKeyDown', ...(key === 'Enter' ? ['char'] : []), 'keyUp']) await c.send('Input.dispatchKeyEvent', { type, ...(type === 'char' ? { text: '\r' } : {}), key, code: key, windowsVirtualKeyCode: KEYS[key], nativeVirtualKeyCode: KEYS[key] }); await sleep(120); };
 const middle = async (c, sel) => JSON.parse(await c.ev(`(r => JSON.stringify([r.x + r.width / 2, Math.min(r.y + r.height / 2, innerHeight - 9)]))(document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect())`));
 /* the menu on screen: its words, where it is, the chosen one; null when there is none */
@@ -61,6 +61,7 @@ for (const l of ['ar', 'en']) {
 const tabs = async () => (await S('tabs')).length; let n = await tabs(), m;
 await right(c, '#link'); await press(c, 'ArrowDown'); m = await menu(); ok('the arrow keys choose', m && m.sel === 'Open link in new tab', m && m.sel);
 await press(c, 'End'); m = await menu(); ok('End goes to the last', m && m.sel === 'Inspect', m && m.sel); await press(c, 'ArrowDown'); m = await menu(); ok('and on from there to the first', m && m.sel === 'Open link in new tab', m && m.sel);
+await press(c, 'v'); m = await menu(); ok('a letter goes to what begins with it', m && m.sel === 'View page source', m && m.sel); await press(c, 'Home');
 await press(c, 'Enter'); await sleep(900); ok('Enter opens the link in a tab beside this one', !(await menu()) && await tabs() === n + 1 && (await S('url')).includes('/page-en'), `${await tabs()} tabs`);
 await right(c, '#link'); await pick('Copy link'); await right(c, '#field'); await pick('Select all'); await right(c, '#field'); await pick('Paste'); await sleep(300);
 ok('"Copy link" copies it without what follows people, "Select all" and "Paste" work in a field', await c.ev(`document.getElementById('field').value`) === SITE + '/other', await c.ev(`document.getElementById('field').value`));
@@ -86,7 +87,7 @@ await onTab(); await pick('Unpin'); await onTab(); await pick('Mute site'); ok('
 n = await tabs(); await onTab(); await pick('Duplicate'); await sleep(700); ok('"Duplicate"', await tabs() === n + 1);
 await bar(`ui.send('tab', 'activate', S.tabs[1].id), 1`); await sleep(400); await onTab(); await pick('to the right'); await sleep(700); ok('"Close tabs to the right"', await tabs() === 2, `${await tabs()} left`);
 await onTab(); await pick('other tabs'); await sleep(700); m = await onTab(); ok('"Close other tabs"; then what needs others is off', await tabs() === 1 && m && ['Move to new window (off)', 'Close other tabs (off)', 'Close tabs to the right (off)'].every(s => m.say.includes(s)), JSON.stringify(m && m.say));
-await press(tb, 'Escape'); ok('Escape closes a tab\'s menu', !(await menu())); await lang('ar'); m = await onTab(); await shot(tb, 'menus-tab-ar'); ok('ar: on a tab', m && m.say.includes('إغلاق التبويبات على اليسار (off)') && !m.cut, JSON.stringify(m && m.say)); await press(tb, 'Escape'); await lang('en');
+await press(tb, 'Escape'); ok('Escape closes a tab\'s menu', !(await menu())); await onTab(); await mouse(tb, 4, 80); await sleep(200); ok('and so does a press on the bar beside its buttons', !(await menu())); await lang('ar'); m = await onTab(); await shot(tb, 'menus-tab-ar'); ok('ar: on a tab', m && m.say.includes('إغلاق التبويبات على اليسار (off)') && !m.cut, JSON.stringify(m && m.say)); await press(tb, 'Escape'); await lang('en');
 
 /* questions */
 const click = async (c, sel) => { await mouse(c, ...(await middle(c, sel))); await sleep(500); };
@@ -111,5 +112,18 @@ await b.go(at, false); const fails = async () => poll(async () => { const x = aw
 const said = h && JSON.parse(await h.ev(`JSON.stringify([...document.querySelector('main').children].map(e => e.textContent))`)); ok('a page that did not open says so', said && said[0] === 'The site did not answer' && said[2] === at && said[3] === 'Try again' && said[4] === 'ERR_CONNECTION_REFUSED', JSON.stringify(said));
 ok('the address stays that of the page, and "Back" works', (await S('url')) === at && await S('canGoBack'), await S('url')); await shot(h, 'menus-failed'); await click(h, 'main button'); h.close(); h = await fails(); ok('trying again while it is still away says so again', !!h);
 await new Promise(done => late.listen(+new URL(at).port, '127.0.0.1', done)); await click(h, 'main button'); h.close(); h = await poll(async () => { const x = await shown(at); if (x && await x.ev(`document.title`) === 'late') return x; if (x) x.close(); }, 9000, 200);
-ok('and when it is there again, it opens', !!h); await bar(`ui.send('tab', 'back'), 1`); await sleep(900); ok('one step back is the page before it', (await S('url')) === SITE + '/before', await S('url')); if (h) h.close(); late.close();
+ok('and when it is there again, it opens', !!h); await bar(`ui.send('tab', 'back'), 1`); await sleep(900); ok('one step back is the page before it', (await S('url')) === SITE + '/before', await S('url')); if (h) h.close();
+// what the history calls a page stays, also when the page does not open any more
+await b.go(at, false); await poll(async () => (await S('tabs')).some(t => t.title === 'late'), 8000); late.closeAllConnections(); await new Promise(done => late.close(done)); await bar(`ui.send('tab', 'reload', S.activeId), 1`); h = await fails(); await sleep(1500);
+const names = fs.readFileSync(path.join(dir, 'history.ndjson'), 'utf8').split('\n').filter(l => l.includes(at)).map(l => JSON.parse(l).title); ok('the tab says that it did not open, the history keeps the name of the page', !!h && (await S('tabs')).some(t => t.title === 'Could not open page') && names.at(-1) === 'late', JSON.stringify([(await S('tabs')).map(t => t.title), names])); if (h) h.close();
+const file = path.join(dir, 'missing page.html'), there = String(new URL('file://' + (file[0] === '/' ? '' : '/') + file.replaceAll('\\', '/'))), said2 = async () => poll(async () => { const x = await shown('chrome-error:') || await shown('file:'); if (x && await x.ev(`!!document.querySelector('main button')`)) return x; if (x) x.close(); }, 9000, 200);
+await b.go(there, false); h = await said2(); fs.writeFileSync(file, '<title>found</title>found'); if (h) { await click(h, 'main button'); h.close(); } ok('a file that was not there: the button opens it when it is', !!h && !!await poll(async () => (await S('tabs')).some(t => t.title === 'found'), 6000), await S('url'));
+
+/* less movement, when Windows is set to it */
+await b.go('3zt://history', false); await sleep(1200); h = await shown('history.html'); await h.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }); const time = name => h.ev(`document.body.classList.add('${name}'), (x => (document.body.classList.remove('${name}'), x))(parseFloat(getComputedStyle(document.body).animationDuration))`);
+ok('a page of 3zT does not slide in, where less movement is asked for', await h.ev(`getComputedStyle(document.body).animationName`) !== 'none' && await time('x') <= .001, String(await time('x'))); h.close();
+
+/* the bar goes away with a question on it (last: this window has none after it) */
+await b.go('3zt://settings', false); await sleep(1500); h = await shown('settings.html'); h.ev(`tzt.act('clearData'), 1`); q = await poll(() => asked(), 5000, 80); const pages = async () => (await b.targets()).filter(t => t.type === 'page' && !t.url.includes('ui/toolbar.html')).length, had = await pages(); tb.send('Page.crash').catch(() => {}); await sleep(1500);
+await h.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', modifiers: 2, key: 't', code: 'KeyT', windowsVirtualKeyCode: 84, nativeVirtualKeyCode: 84 }); ok('the bar crashed with a question open: that is a no, and the keyboard works', !!q && !!await poll(async () => await pages() === had + 1, 5000), `${had} pages, ${await pages()} after Ctrl+T`);
 c.close(); tb.close(); await b.stop(); srv.close(); process.exit(report('menus'));

@@ -25,11 +25,12 @@ function draw(p) {
   document.head.replaceChildren(); document.body.replaceChildren(); document.body.removeAttribute('style'); add(document.head, 'style', p.css);
   const box = add(document.body, 'main'), again = () => location.replace(p.url);
   add(box, 'h1', p.why[0]); add(box, 'p', p.why[1]); add(box, 'p', p.url, 'url').dir = 'ltr';
-  const b = add(box, 'button', p.again); b.onclick = again; add(box, 'small', p.desc).dir = 'ltr';
+  const b = add(box, 'button', p.again); add(box, 'small', p.desc).dir = 'ltr';
   if (p.offline) addEventListener('online', again);
+  if (/^https?:/i.test(p.url)) b.onclick = again; else return new Promise(done => { b.onclick = () => done(true); });   // (this page may not open a file: the browser does)
 }
 module.exports = (wc, code, desc, url) => {
   css = css || ['tokens', 'failed'].map(n => fs.readFileSync(path.join(__dirname, 'ui', n + '.css'), 'utf8')).join('\n');
   const p = { why: why(code), url, desc, css, lang: settings.data.lang === 'en' ? 'en' : 'ar', title: T('تعذّر فتح الصفحة', 'Could not open page'), again: T('جرب مرة ثانية', 'Try again'), offline: code === -106 };
-  wc.executeJavaScript(`(${draw})(${JSON.stringify(p)})`).catch(() => {});
+  wc.executeJavaScript(`(${draw})(${JSON.stringify(p)})`).then(go => { if (go && !wc.isDestroyed()) return wc.loadURL(url); }).catch(() => {});
 };

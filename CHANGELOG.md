@@ -13,7 +13,8 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
   Every button shows when it is pointed at, pressed, reached with the keyboard or cannot be used, is at least 28 pixels
   to press, and every text stands out enough from what is behind it.
 - The right-click menus of pages and tabs, and the questions of the browser, are its own and no longer Windows': the
-  same look, the side the language reads from, and the keyboard.
+  same look, the side the language reads from, and the keyboard. The list of saved passwords in a page has that look
+  too, and an English version.
 - Movement is short, and there is none where Windows is set to show less of it (the background of the new tab page goes
   on: it is a picture somebody chose).
 - The bar does less for the same: going to another tab touches two tabs, not all of them, and a menu is laid out once.

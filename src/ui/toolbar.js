@@ -386,6 +386,7 @@ async function renderTabSearch(d) {
 let openKind = null;
 function expand(on) { ui.send('ui:expand', on ? true : permOn ? permHeight() : (toastOn ? stripH + 64 : false)); }
 function openDrop(kind, anchor) {
+  if (ctx && kind !== 'ctx') closeDrop();
   openKind = kind; place(anchor);   // (first: asked for after the menu is in, its button's place would lay everything out once more)
   if (kind === 'shield') permChanged = false;
   if (kind === 'dl' && toastOn) { clearTimeout(toastT); hideToast(); }
@@ -412,7 +413,7 @@ function closeDrop() {
   if ($('drop').hidden) return;
   $('drop').hidden = true; $('backdrop').hidden = true; openKind = null; sugSel = -1;
   if (ctx) ui.send('menu:done', ctx.id, -1);
-  ctx = null; $('drop').classList.remove('ctx'); $('drop').style.top = $('drop').style.maxHeight = '';
+  ctx = null; $('drop').classList.remove('ctx'); $('drop').removeAttribute('role'); $('drop').style.top = $('drop').style.maxHeight = '';
   expand(false);
 }
 /* the right-click menus of pages and tabs, at the mouse; src/menus.js says what is in them */
@@ -424,14 +425,17 @@ function showCtx(m) {
   d.style.width = ''; d.style.maxHeight = height - 16 + 'px'; openDrop('ctx');
   const w = d.offsetWidth, h = d.offsetHeight, left = en() ? (x + w > width - 8 ? x - w : x) : (x - w < 8 ? x : x - w);
   d.style.left = Math.max(8, Math.min(width - w - 8, left)) + 'px'; d.style.top = (y + h <= height - 8 ? y : y - h >= 8 ? y - h : Math.max(8, height - h - 8)) + 'px'; d.scrollTop = 0;   // (no room under the mouse: above it, or as low as it fits)
-  if (first) ctxKey('Home');
+  d.setAttribute('role', 'menu'); tell(L('قائمة', 'Menu')); if (first) ctxKey('Home');
 }
+// (the keyboard stays with the page, so a screen reader has to be told)
+const tell = s => { if (document.ariaNotify) document.ariaNotify(s, { priority: 'high' }); };
 function ctxKey(k) {
   if (!ctx) return; const all = [...$('drop').querySelectorAll('.mi:not(:disabled)')], at = all.findIndex(e => e.classList.contains('sel'));
   if (k === 'Escape' || k === 'Tab') { closeDrop(); return; }
   if (k === 'Enter' || k === ' ') { if (all[at]) all[at].click(); return; }
-  const to = k === 'Home' ? 0 : k === 'End' ? all.length - 1 : at < 0 ? (k === 'ArrowUp' ? all.length - 1 : 0) : (at + (k === 'ArrowUp' ? -1 : 1) + all.length) % all.length;
-  all.forEach((e, i) => e.classList.toggle('sel', i === to)); if (all[to]) all[to].scrollIntoView({ block: 'nearest' });
+  const starts = i => all[i].querySelector('.t').textContent.toLowerCase().startsWith(k.toLowerCase());
+  const to = k.length === 1 ? [...all.keys()].map(i => (at + 1 + i) % all.length).find(starts) ?? at : k === 'Home' ? 0 : k === 'End' ? all.length - 1 : at < 0 ? (k === 'ArrowUp' ? all.length - 1 : 0) : (at + (k === 'ArrowUp' ? -1 : 1) + all.length) % all.length;
+  all.forEach((e, i) => e.classList.toggle('sel', i === to)); if (all[to]) { all[to].scrollIntoView({ block: 'nearest' }); tell(all[to].querySelector('.t').textContent); }
 }
 ui.on('menu-key', ctxKey);
 $('drop').addEventListener('mousemove', e => { if (!ctx) return; const b = e.target.closest('.mi'), s = $('drop').querySelector('.sel'); if (s && s !== b) s.classList.remove('sel'); });
@@ -440,6 +444,8 @@ let asking = Promise.resolve();
 ui.on('ask', q => { asking = asking.then(async () => { closeDrop(); openKind = 'ask'; expand(true); const a = await ask(q); openKind = null; expand(false); ui.send('ask:answer', q.id, a); }); });
 ui.on('close-menus', closeDrop);
 $('backdrop').addEventListener('mousedown', e => { e.preventDefault(); closeDrop(); if (document.activeElement === $('addr')) $('addr').blur(); });
+// a press on the bar: a right-click menu goes, as Windows' own do; the others when there is nothing under the mouse
+$('strip').addEventListener('mousedown', e => { if (ctx || openKind && !e.target.closest('button,input,.tab')) closeDrop(); }, true);
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && openKind && openKind !== 'sug') closeDrop(); });
 /* the music button: one press listens to the tab that plays sound; the answer drops down with a copy button */
 let songRes = null, songOn = false;

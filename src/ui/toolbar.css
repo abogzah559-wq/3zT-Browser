@@ -119,7 +119,7 @@ body.loading #load{opacity:1}
 body.loading #load::after{content:"";position:absolute;top:0;bottom:0;left:0;width:30%;background:var(--accent);animation:along 1.2s linear infinite;will-change:transform}
 
 /* ---------- menus, lists, questions and notes: one look for all that lies over the page ---------- */
-#backdrop{position:fixed;inset:0;background:transparent}
+#backdrop{position:fixed;inset:0;background:transparent;-webkit-app-region:no-drag}   /* (the bar moves the window: not while a menu is open) */
 #drop,#toast,#perm{position:fixed;background:var(--panel);border:1px solid var(--line);border-radius:var(--r3);box-shadow:var(--s3);color-scheme:dark}
 #drop{--w:340px;contain:content;top:calc(var(--strip) - 4px);width:var(--w);max-height:calc(100vh - 70px);overflow:auto;padding:6px;scrollbar-width:thin;scrollbar-color:var(--press) transparent}
 #drop.wide{--w:400px}

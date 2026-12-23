@@ -150,7 +150,7 @@ class DownloadManager {
       dir: path.dirname(rec.part), out: path.basename(rec.part), header, 'user-agent': rec.ua || '', ...(proxy ? { 'all-proxy': proxy } : {}),
       split: '16', 'max-connection-per-server': '16', 'min-split-size': '1M',
       // big ones: every part right after the last one that was begun, so no connection runs out of work early (measured on
-      // seven networks: up to a third less time, where the line leaves room for it)
+      // seven networks: up to 39% less time, where the line leaves room for it)
       ...(rec.total >= 256 << 20 ? { 'min-split-size': '4M', 'stream-piece-selector': 'inorder' } : {}),
       'allow-overwrite': 'true', 'auto-file-renaming': 'false', 'max-tries': '5', 'retry-wait': '2',
       'connect-timeout': '15', timeout: '30', 'max-file-not-found': '2'
@@ -212,7 +212,7 @@ class DownloadManager {
     Object.assign(rec, { state: 'progressing', paused: false, error: '', torn: rec.torn || UNWRITTEN(0, rec.error) });
     const own = { id: rec.id, part: rec.part }, stopped = () => rec.state !== 'progressing' || !this.get(rec.id); this.beginning.add(own);
     try {
-      const proxy = await this.wayOut(ses, rec.ariaUrl || rec.url); if (proxy === null) throw new Error('proxy');
+      const proxy = await this.wayOut(ses, rec.ariaUrl || rec.url); if (proxy === null) { this.dropPart(rec); this.remove(rec.id); return void this.fetchAgain(ses, rec.url); }   // (begun by a version that went past the proxy: Chromium gets it, from the start)
       await this.aria.start();
       const cookie = await this.cookieFor(ses, rec.ariaUrl || rec.url); if (stopped()) return this.dropPart(rec);
       try { if (!fs.statSync(own.part + '.aria2').size) rec.torn = true; } catch (e) {}

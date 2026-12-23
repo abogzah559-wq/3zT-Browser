@@ -188,6 +188,7 @@ class Win {
     this.win.contentView.addChildView(this.ui);
     this.ui.webContents.loadFile(UI_FILE, { query: { lang: settings.data.lang, look: JSON.stringify(winLook(this.win)) } });   // (its first picture is in the right direction)
     this.ui.webContents.on('before-input-event', (e, input) => { if (MENUS.key(this, input) || handleKey(this, input)) e.preventDefault(); });
+    this.ui.webContents.on('render-process-gone', () => { this.bar.stop(); MENUS.gone(this); });
     this.ui.webContents.once('dom-ready', () => REQ.askHints(this.ui.webContents).catch(e => console.error('client hints', e.message)));
     this.ui.webContents.once('did-finish-load', () => {
       START.mark('bar'); UPD.settled();
@@ -225,7 +226,7 @@ class Win {
       if (!quitting && wins.length === 1) { quitting = true; saveSession(); }
     });
     w.on('closed', () => {
-      this.bar.stop();
+      this.bar.stop(); MENUS.gone(this);
       for (const q of (this.permQueue || []).slice()) { clearTimeout(q.timer); q.resolve({ choice: 'ignore', pick: null }); }
       this.permQueue = [];
       // private session: its permission answers, downloads list and media jobs go with its last window
@@ -502,6 +503,7 @@ function makeView(tab, fromOpener) {
   wc.on('did-start-loading', () => { tab.loading = true; upd(); });
   wc.on('did-stop-loading', () => { tab.loading = false; upd(); });
   wc.on('page-title-updated', (e, title) => {
+    if (tab.failed) return;   // (that of the page that says so: the tab has its name, and in the history the page keeps its own)
     tab.title = title; upd();
     if (tab.win.private) return;
     history.retitle(tab.url, title);
@@ -514,7 +516,7 @@ function makeView(tab, fromOpener) {
   });
   const nav = (e, url, inPage) => {
     if (url && url !== 'about:blank') tab.committed = true;
-    if (!inPage) { tab.mediaSeen = false; tab.readerable = false; tab.navSeq = (tab.navSeq || 0) + 1; }   // a new document: it reports its own videos / article again
+    if (!inPage) { tab.failed = false; tab.mediaSeen = false; tab.readerable = false; tab.navSeq = (tab.navSeq || 0) + 1; }   // a new document: it reports its own videos / article again
     tab.media = knownMediaPage(url);
     const wasFlush = isNewtab(tab.url);
     tab.url = url; tab.trail = undefined;
@@ -544,12 +546,12 @@ function makeView(tab, fromOpener) {
   wc.on('input-event', (e, i) => { if (extPopup && (i.type === 'mouseDown' || i.type === 'keyDown')) closeExtPopup(); });
   wc.on('before-input-event', (e, input) => { if (MENUS.key(tab.win, input) || handleKey(tab.win, input)) e.preventDefault(); });
   wc.on('found-in-page', (e, r) => { const w = tab.win; if (w.ui && !w.ui.webContents.isDestroyed()) w.ui.webContents.send('found', { active: r.activeMatchOrdinal, matches: r.matches }); });
-  wc.on('enter-html-full-screen', () => { if (tab.pip) return; const w = tab.win; w.htmlFs = true; w.win.setFullScreen(true); w.layout(); });
-  wc.on('leave-html-full-screen', () => { const w = tab.win; w.htmlFs = false; w.win.setFullScreen(false); w.layout(); });
+  wc.on('enter-html-full-screen', () => { if (tab.pip) return; const w = tab.win; w.htmlFs = true; w.win.setFullScreen(true); w.layout(); w.pushState(); });
+  wc.on('leave-html-full-screen', () => { const w = tab.win; w.htmlFs = false; w.win.setFullScreen(false); w.layout(); w.pushState(); });
   wc.on('render-process-gone', (e, d) => { if (d.reason !== 'clean-exit') { tab.title = T('تعطلت الصفحة، حدّثها', 'Page crashed, reload it'); upd(); } });
   wc.on('did-fail-load', (e, code, desc, url, isMain) => {
     if (!isMain || code === -3) return;
-    tab.title = T('تعذّر فتح الصفحة', 'Could not open page'); upd(); require('./failed')(wc, code, desc, url);
+    tab.failed = true; tab.title = T('تعذّر فتح الصفحة', 'Could not open page'); upd(); require('./failed')(wc, code, desc, url);
   });
   tab.view = view;
   tab.discarded = false;
@@ -1822,7 +1824,7 @@ function setupIpc() {
   // the link a click was on (src/preload-newtab.js): pop-up blocking
   ipcMain.on('pop:gesture', (e, href) => { const t = tabOfWc(e.sender); if (t) t.gesture = { href: String(href || '').slice(0, 2048), t: Date.now() }; });
   ipcMain.on('pip:back', e => { const w = uiWin(e); const t = w && w.active(); if (t && t.pip && pip) pip.exit({ focus: true }); });
-  ipcMain.on('ui:ready', e => { const w = uiWin(e); if (w) w.bar.start(); });
+  ipcMain.on('ui:ready', e => { const w = uiWin(e); if (w) { w.bar.start(); MENUS.ready(w); } });
   ipcMain.on('ui:expand', (e, on) => { const w = uiWin(e); if (!w) return; w.uiExpanded = typeof on === 'number' ? on : !!on; w.layout(); });
   ipcMain.on('win', (e, cmd) => {
     const w = uiWin(e), win = w ? w.win : MEDIA.windowOf(e.sender); if (!win) return;

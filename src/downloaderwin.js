@@ -45,6 +45,8 @@ function open(url, partition) {
     if (closeOk || host.quitting() || !media || !media.running(partition || null) || mw.webContents.isCrashed()) return;
     e.preventDefault();
     mw.webContents.send('media:leaving');
+    const hangs = setTimeout(() => { if (!mw.isDestroyed()) { closeOk = true; mw.close(); } }, 3000);   // (a page that does not run cannot ask)
+    mw.webContents.executeJavaScript('1').then(() => clearTimeout(hangs), () => {});
   });
   mw.on('closed', () => {
     for (const [k, v] of previewLinks) if (v.wc === id) previewLinks.delete(k);
