@@ -36,6 +36,8 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
   put in place and taken away again over and over. They are placed once, when the page has settled, and stay at their
   distance from the window's edges meanwhile. A page smaller than 900 × 430 keeps TikTok's own layout.
 - A tab dragged to an edge of the screen left an invisible window behind.
+- A large download that stopped because the disk was full could be gone on with and end "complete" with parts missing
+  inside, or stop again every time. It begins again.
 
 ## 0.23.0
 

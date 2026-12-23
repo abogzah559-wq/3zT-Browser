@@ -19,7 +19,7 @@ const item = name => { let p = ''; const on = {}; return { on: (k, f) => { on[k]
   getMimeType: () => '', getTotalBytes: () => 9, getReceivedBytes: () => 0, getState: () => 'progressing', isPaused: () => false, canResume: () => true, getETag: () => '', getLastModifiedTime: () => '', getStartTime: () => 1, setSavePath: v => { p = v; }, getSavePath: () => p, cancel() {}, pause() {}, resume() {} }; };
 const start = name => { const i = item(name), rec = dl.handle(i); return { i, rec, name: path.basename(i.getSavePath()) }; };
 /* a download aria2 has: Chromium's own one is gone */
-const big = name => { const s = start(name), r = Object.assign(s.rec, { engine: 'aria2', path: s.i.getSavePath(), part: s.i.getSavePath() + '.part' }); dl.live.delete(r.id); dl.ariaLive.set(r.id, { gid: r.id, rec: r }); fs.writeFileSync(r.part, r.id); fs.writeFileSync(r.part + '.aria2', ''); return r; };
+const big = name => { const s = start(name), r = Object.assign(s.rec, { engine: 'aria2', path: s.i.getSavePath(), part: s.i.getSavePath() + '.part' }); dl.live.delete(r.id); dl.ariaLive.set(r.id, { gid: r.id, rec: r }); fs.writeFileSync(r.part, r.id); fs.writeFileSync(r.part + '.aria2', 'what is left'); return r; };
 const stops = r => { dl.ariaLive.delete(r.id); Object.assign(r, { state: 'interrupted', canResume: true }); return r; };
 
 const one = start('film.zip'), two = start('film.zip'), dots = start('a.tar.gz'), dots2 = start('a.tar.gz'), bare = start('README'), bare2 = start('README');
@@ -91,6 +91,12 @@ const last = big('end.zip'); put('end.zip', 'mine'); let third; jobs.set(last.id
 dl.ariaWatch(); for (let i = 0; i < 60 && !third; i++) await new Promise(r => setTimeout(r, 100));
 ok('three of a name at the last moment: three files', last.state === 'completed' && last.name === 'end (1).zip' && fs.readFileSync(last.path, 'utf8') === last.id && fs.readFileSync(at('end.zip'), 'utf8') === 'mine' && third.name === 'end (2).zip', `${last.name}, ${third && third.name}`);
 
+/* the disk was full: aria2's notes then speak of parts that are not in the file */
+{ const call = aria.call, left = []; aria.call = async (m, a, o) => { if (m !== 'addUri') return call(m, a); left.push(has(path.basename(o.out))); return 'g' + left.length; };
+  const breaks = async (name, code, text) => { const r = big(name); put(name + '.part.aria2', 'notes'); jobs.set(r.id, { status: 'error', totalLength: '9', completedLength: '3', errorCode: code, errorMessage: text }); dl.ariaWatch(); for (let i = 0; i < 40 && r.state !== 'interrupted'; i++) await new Promise(y => setTimeout(y, 50)); return r; };
+  const full = await breaks('full.zip', '9', 'Write disk cache flush failure index=12'), net = await breaks('net.zip', '6', 'Network problem has occurred.'), was = stops(big('was.zip')); was.error = 'Write disk cache flush failure index=3'; put('was.zip.part.aria2', 'notes');
+  for (const r of [full, net, was]) await dl.ariaAction(r, 'resume', ses); aria.call = call;
+  ok('stopped by a full disk: it begins again, where a network that broke off is gone on from', left.join() === 'false,true,false' && !full.torn && !was.torn, left.join()); for (const r of [full, net, was]) dl.ariaLive.delete(r.id); }
 /* aria2 is about to end because everything is paused, and one of them is told to go on in that moment */
 { const call = aria.call, end = aria.shutdown, timer = globalThis.setTimeout; let ended = 0; aria.shutdown = async () => { ended++; }; for (const r of dl.list()) r.paused = true;
   const r = big('sleepy.zip'); globalThis.setTimeout = (f, ms, ...a) => timer(f, ms === 45000 ? 60 : ms, ...a);
