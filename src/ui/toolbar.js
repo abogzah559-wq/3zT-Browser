@@ -690,7 +690,8 @@ function showSug(items) {
   sugItems = items; sugSel = -1;
   if (!items.length) { if (openKind === 'sug') closeDrop(); return false; }
   const opens = openKind !== 'sug'; if (opens) { closeDrop(); openKind = 'sug'; }
-  place(addr); drawSug(); if (opens) { $('drop').hidden = false; $('backdrop').hidden = false; expand(true); }
+  place(addr); if (!opens) drawSug();
+  else { $('drop').innerHTML = '<div class="mi"></div>'.repeat(items.length); $('drop').hidden = $('backdrop').hidden = false; expand(true); setTimeout(() => openKind === 'sug' && drawSug(), 20); }   // (its rows' text with the next picture: this one is busy with the panel)
   return true;
 }
 function drawSug() {

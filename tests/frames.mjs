@@ -9,7 +9,7 @@
 // GitHub's machines are not equally fast: the same bar took 13 ms on one and 18 on another. With the last release given,
 // that one is measured on the same machine too, before and after; a step over 16.7 ms fails unless it took the last
 // release as long (10% for chance; its menu stands for a step it does not have). The table says all of it.
-import { sleep, median } from './lib/browser.mjs';
+import { sleep, poll, median } from './lib/browser.mjs';
 import { SITE, open, done } from './lib/faces.mjs';
 import { ok, report, table } from './lib/report.mjs';
 
@@ -31,7 +31,8 @@ async function run(exe, app, rounds, into) {
   await bar(WORK); const fast = await bar(WORK); await tb.send('Emulation.setCPUThrottlingRate', { rate: SLOW }); await sleep(500); slower.push(await bar(WORK) / fast);
   for (let r = 0; r < rounds; r++) for (const [name, [show, hide, has]] of Object.entries(STEPS)) {
     if (has && !await bar(has)) continue;
-    const [events] = await Promise.all([b.trace(1900, ['disabled-by-default-devtools.timeline', 'blink.user_timing']), (async () => { await sleep(500); await bar(`performance.mark('begins'), ${show}, 1`); await sleep(900); await bar(`performance.mark('ends'), 1`); if (hide !== '0' && await bar(`$('drop').hidden || !$('drop').children.length`)) closed.push(name); })()]);
+    const [events] = await Promise.all([b.trace(name === 'suggestions' ? 4400 : 1900, ['disabled-by-default-devtools.timeline', 'blink.user_timing']), (async () => { await sleep(500); await bar(`performance.mark('begins'), ${show}, 1`); if (name === 'suggestions') await poll(() => bar(`!$('drop').hidden`), 2400, 50);   // (they come from the internet)
+      await sleep(900); await bar(`performance.mark('ends'), 1`); if (hide !== '0' && await bar(`$('drop').hidden || !$('drop').children.length`)) closed.push(name); })()]);
     const from = events.find(e => e.name === 'begins'), to = events.find(e => e.name === 'ends'); if (!from || !to) { into[name].push(NaN); continue; }
     const tasks = events.filter(e => e.pid === from.pid && e.tid === from.tid && e.ts >= from.ts - 1000 && e.ts < to.ts), frames = new Map();
     // a frame ends where its picture is handed over
