@@ -13,7 +13,7 @@ module.exports = (w, { log, gone, newtab }) => {
     const t = w.active(), page = t && t.view && t.view.webContents, typing = page && page.isFocused();
     bar.once('did-finish-load', () => {   // (loading it took the keyboard)
       const now = w.win.isDestroyed() || !w.win.isFocused() ? null : w.active(); if (!now) return;
-      if (newtab(now.url)) w.focusAddress(); else if (typing && now.view && now.view.webContents === page) page.focus();
+      if (typing && now.view && now.view.webContents === page) page.focus(); else if (newtab(now.url)) w.focusAddress();
     });
     bar.reload();
   };

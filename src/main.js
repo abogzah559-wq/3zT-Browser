@@ -45,7 +45,9 @@ const DARK_PAGES = early.darkPages !== false;
 app.commandLine.appendSwitch('enable-features', [
   'ParallelDownloading',                       // every download over several connections (like a download manager)
 ].join(','));
-if (DARK_PAGES) app.commandLine.appendSwitch('blink-settings', 'forceDarkModeEnabled=true');   // Chromium's own "dark mode for web contents"
+// a page closes itself only where Chrome lets it (a script opened it, or it is the first page of its tab: Electron lets every
+// page); and Chromium's own "dark mode for web contents"
+app.commandLine.appendSwitch('blink-settings', 'allowScriptsToCloseWindows=false' + (DARK_PAGES ? ',forceDarkModeEnabled=true' : ''));
 const PAGE_BG = DARK_PAGES ? '#18181c' : '#ffffff';   // what shows while a page is still loading
 const FAST = early.perfMode === 'fast';   // "very fast browsing": speed first, more RAM/CPU is fine
 if (FAST) {
@@ -383,6 +385,7 @@ class Win {
     this.tabs.splice(i, 1);
     if (tab.view) { try { this.win.contentView.removeChildView(tab.view); } catch (e) {} }
     if (this.activeId === tab.id) {
+      if (this.htmlFs) { this.htmlFs = false; this.win.setFullScreen(false); }   // (it had the whole screen)
       this.activeId = null;
       const next = this.tabs[i] || this.tabs[i - 1];
       if (next) this.activate(next.id);
@@ -474,8 +477,8 @@ function makeView(tab, fromOpener) {
 
   // the page closed itself, or the page that opened it did (window.close(): signing in, paying): its tab goes with it
   wc.once('destroyed', () => {
-    if (view.ended || quitting) return;   // (asleep, or its tab or window was closed first: destroyView)
-    const w = tab.win; view.ended = true; tab.view = null;
+    if (view.ended) return;   // (asleep, or its tab or window was closed first: destroyView)
+    const w = tab.win; view.ended = true; tab.view = null; if (quitting) return;
     setImmediate(() => { if (w.win.isDestroyed()) return; try { w.win.contentView.removeChildView(view); } catch (e) {} w.closeTab(tab.id); });
   });
   // links for other programs (mailto:, discord://, steam://...) go to Windows, like in Chrome

@@ -180,7 +180,7 @@ async function permissions() {
     await page.ev('askGeo(), 1');
     await poll(bar, 8000, 200);
     await click('#perm [data-pc=block]');
-    ok('"Block" refuses', !!(await poll(async () => /geo:err1/.test(await page.ev('out()')), 8000)));
+    ok('"Block" refuses', !!(await poll(async () => /geo:err1/.test(await page.ev('out()')), 3000)));   // (a question nobody answers ends in the same words, later)
     await page.ev('askGeo(), 1');
     ok('a blocked site is not asked again', !!(await poll(async () => (await page.ev('out()')).split('geo:err1').length === 3, 8000)) && !(await bar()));
     // 3. Ignored: the bar goes away by itself, the page is refused this time, the address bar shows an icon
@@ -798,6 +798,14 @@ async function popups() {
       await pc.ev(`w = window.open('/${name}'), 1`, true); await find(u => u.endsWith('/' + name), 20); await poll(async () => await tabs() === had + 1, 5000); n.push(await tabs()); await close(); await poll(async () => await tabs() === had, 5000); n.push(await tabs());
     }
     ok('a page that closes itself takes its tab with it', n.join() === [had + 1, had, had + 1, had].join(), `${had} tabs, then ${n.join(', ')}`);
+    // one that had the whole screen gives it back
+    const bar = async () => { const tb = await toolbar(), v = await tb.ev('document.visibilityState'); tb.close(); return v; };
+    await pc.ev(`w = window.open('/full'), 1`, true); const full = await connect(await find(u => u.endsWith('/full'), 20)); await full.ev('document.documentElement.requestFullscreen().then(() => 1)', true); const whole = await poll(async () => await bar() === 'hidden', 5000); await sleep(1000); await pc.ev('w.close(), 1'); full.close();
+    ok('a page that closes itself while it has the whole screen: the bar is there again', whole && await poll(async () => await bar() === 'visible', 5000), `${whole ? 'it had the screen' : 'it never had the screen'}, the bar is ${await bar()}`);
+    // but not a tab of the user's own, with more than one page behind it (like in Chrome)
+    await go('http://127.0.0.1:8797/mine1', true); const own = await connect(await find(u => u.endsWith('/mine1'), 20)); await own.ev(`location.href = '/mine2', 1`, true); await find(u => u.endsWith('/mine2'), 20); await sleep(500);
+    await own.ev('window.close(), 1', true); await sleep(1500); const left = await tabs(); own.close();
+    ok('a page cannot close a tab the user opened', left === had + 1 && !!(await find(u => u.endsWith('/mine2'), 2)), `${had + 1} tabs, then ${left}`);
     pc.close();
   } finally { srv.close(); }
 }
