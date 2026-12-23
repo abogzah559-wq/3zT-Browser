@@ -24,7 +24,7 @@ const real = GLOBAL.slice(0, 60).flatMap((u, i) => (ARABIC[i] ? [u, ARABIC[i]] :
 fs.rmSync(LOG, { force: true });
 await makeProfile(KIND, { dir: path.join(profileDir(), 'soak'), active: site.url + '/p0', settings: { dlAsk: false } });
 const br = launch({ ...side.probe, env: { TZT_PROBE: 9601 }, port: 9444, profile: path.join(profileDir(), 'soak'), log: 'soak.log' }), bar = await br.toolbar();
-await sleep(60000); await probe('reset');
+await sleep(+process.env.FIRST || 60000); await probe('reset');
 const go = (u, newTab = true) => bar.ev(`ui.send('tab','go',${JSON.stringify({ text: u, newTab })}),1`), tab = (cmd, id) => bar.ev(`ui.send('tab','${cmd}',${id}),1`);
 const ids = async () => JSON.parse((await bar.ev('JSON.stringify(S.tabs.map(t => t.id))')) || '[]');
 
@@ -41,9 +41,14 @@ async function note() {
   minutes.push(m); console.log(JSON.stringify(m)); fs.writeFileSync(path.join(OUT, 'soak.json'), JSON.stringify({ kind: KIND, minutes }, null, 1));
 }
 await sleep(10000); await note();   // how it is before anything was opened
+import { parts } from './lib/growth.mjs';
+const grown = []; let next = 0;
+async function look(why) { try { const r = await parts(9444), [o] = Object.values(r.out).sort((a, b) => Object.keys(b.all).length - Object.keys(a.all).length); grown.push({ why, min: Math.round((Date.now() - begun) / 60000), totals: o.totals, all: o.all, v8: await probe('spaces').catch(() => null) }); fs.writeFileSync(path.join(OUT, 'growth.json'), JSON.stringify(grown, null, 1)); console.log('GROWTH', why, JSON.stringify(o.totals)); } catch (e) { console.log('GROWTH failed', e.message); } }
+await look('start');
 const timer = setInterval(() => note().catch(e => console.log(e.message)), 60000);
 
 while (!over()) {
+  if (Date.now() - begun > next * 60000) { next += 30; await look('round'); }
   const start = await ids();
   await go(VIDEO); await sleep(5000);
   const v = (await br.targets()).find(t => t.url === VIDEO); if (v) { const c = await connect(v); await c.ev(`(() => { const v = document.querySelector('video'); v.muted = true; v.loop = true; v.play(); })()`); c.close(); }
@@ -62,7 +67,7 @@ while (!over()) {
 }
 clearInterval(timer); await sleep(5000);
 for (const x of (await ids()).slice(1)) await tab('close', x);
-await sleep(120000); await note();
+await sleep(120000); await note(); await look('closed');
 
 const good = minutes.filter(m => !m.silent), hours = (good.at(-1).min - good[Math.min(20, good.length - 1)].min) / 60 || 1, grow = k => Math.round((avg(good.slice(-15), k) - avg(good.slice(15, 30), k)) / hours);
 function avg(a, k) { return a.length ? a.reduce((x, m) => x + (typeof k === 'function' ? k(m) : m[k]), 0) / a.length : 0; }

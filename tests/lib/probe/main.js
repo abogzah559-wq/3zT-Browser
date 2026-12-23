@@ -123,6 +123,7 @@ const DO = {
   idle: q => { const from = Date.now() - 1000 * q.get('s'); electron.powerMonitor.getSystemIdleTime = () => Math.max(0, Math.floor((Date.now() - from) / 1000)); return {}; },
   // where the mouse is, as the browser is told
   cursor: q => { const p = { x: +q.get('x'), y: +q.get('y') }; electron.screen.getCursorScreenPoint = () => p; return { ...p, area: electron.screen.getDisplayNearestPoint(p).workArea, all: electron.screen.getDisplayNearestPoint(p).bounds }; },
+  spaces: () => ({ mem: process.memoryUsage(), spaces: v8.getHeapSpaceStatistics().map(s => [s.space_name, s.space_size, s.space_used_size, s.physical_space_size]), contents: webContents.getAllWebContents().length }),
   heap: q => { global.gc && global.gc(); return { file: v8.writeHeapSnapshot(q.get('file')) }; },
   windows: () => ({ windows: BaseWindow.getAllWindows().map(w => ({ visible: w.isVisible(), bounds: w.getBounds(), title: w.getTitle() })), contents: webContents.getAllWebContents().map(w => ({ type: w.getType(), pid: w.getOSProcessId(), url: w.getURL().slice(0, 160) })) }),
   // the browser's window put away, or another one over all of it (on=0: gone again)

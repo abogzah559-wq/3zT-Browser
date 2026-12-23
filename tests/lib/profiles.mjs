@@ -69,6 +69,6 @@ export async function makeProfile(kind, { dir, active = '', tabs = 30, site = ''
       tabs: Array.from({ length: tabs }, (_, i) => (i === tabs - 1 ? { url: active, title: '' } : { url: site ? `${site}/tab/${i}` : page(), title: title() })) }], closed: [] },
     'downloads.json': Array.from({ length: 200 }, (_, i) => { const url = page(), size = Math.floor(rnd() * 5e7), t = NOW - (200 - i) * DAY / 4; return { id: String(1000 + i), added: t, url, urlChain: [url], name: `file-${i}.zip`, mime: 'application/zip', total: size, received: size, state: 'completed', paused: false, startTime: t / 1000, path: path.join(os.tmpdir(), `file-${i}.zip`), canResume: false, etag: '', lastModified: '', speed: 0, end: t + 9000 }; })
   }, dir);
-  for (const id of EXTENSIONS) await extension(id, p);
+  if (!process.env.NOEXT) for (const id of EXTENSIONS) await extension(id, p);
   return p;
 }

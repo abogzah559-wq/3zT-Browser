@@ -1,0 +1,20 @@
+name: What grows in a long session
+on: { push: { branches: ['check/growth*'] } }
+permissions: { contents: read }
+jobs:
+  growth:
+    runs-on: windows-latest
+    timeout-minutes: 230
+    strategy: { fail-fast: false, matrix: { kind: [clean, heavy, noext] } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/electron
+      - shell: bash
+        env: { TZT_PROFILE: '${{ runner.temp }}\profile', MINUTES: 180, ONLY_MEASURE: 1 }
+        run: |
+          k=${{ matrix.kind }}
+          if [ $k = noext ]; then export NOEXT=1 PROFILE=heavy; else export PROFILE=$k; fi
+          node tests/soak.mjs .
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'growth-${{ matrix.kind }}', path: tests/out/ }
