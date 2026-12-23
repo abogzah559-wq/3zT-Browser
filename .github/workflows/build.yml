@@ -255,7 +255,7 @@ jobs:
         os: [windows-2022, windows-2025]
         # the latest release, the last one with another program file (it always gets the full setup), and the oldest
         # one whose update check can be pointed at a test
-        from: [v0.22.1, v0.16.3, v0.12.0]
+        from: [v0.23.0, v0.22.1, v0.16.3, v0.12.0]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -431,7 +431,7 @@ jobs:
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      matrix: { from: [v0.22.1, v0.16.3] }
+      matrix: { from: [v0.23.0, v0.22.1, v0.16.3] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
