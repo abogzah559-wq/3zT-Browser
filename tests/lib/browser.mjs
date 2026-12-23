@@ -133,7 +133,11 @@ export async function shot(c, name) {
 
 /* ---------- a running browser ---------- */
 class Browser {
-  constructor(child, o) { Object.assign(this, { child, pid: child.pid, started: Date.now() }, o); }
+  constructor(child, o) {
+    Object.assign(this, { child, pid: child.pid, started: Date.now(), ended: '' }, o);
+    // (how it ended, for a test that finds it gone: on Windows 0xc0000005 and the like is a crash)
+    if (child.on) child.on('exit', (code, signal) => { this.ended = `the browser ended after ${((Date.now() - this.started) / 1000).toFixed(1)} s: ${code === null ? signal : '0x' + (code >>> 0).toString(16)}`; });
+  }
   async targets() { return (await fetch(`http://127.0.0.1:${this.port}/json`)).json(); }
   async find(match, tries = 60) {
     const hit = typeof match === 'function' ? match : u => u.includes(match);

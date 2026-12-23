@@ -1350,4 +1350,4 @@ async function main() {
 }
 // the whole run may take at most 20 minutes
 setTimeout(async () => { ok('finished in time', false, 'stopped after 20 minutes'); report(TITLE); await stop(); process.exit(1); }, 20 * 60 * 1000).unref();
-main().catch(async e => { ok('no crash in the test itself', false, String(e && e.stack || e)); report(TITLE); await stop(); process.exit(1); });
+main().catch(async e => { ok('no crash in the test itself', false, `${br && br.ended || 'the browser is still there'}; ${e && e.stack || e}`); report(TITLE); await stop(); process.exit(1); });
