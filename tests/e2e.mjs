@@ -713,9 +713,9 @@ async function passwordBox() {
 /* a tab that slept comes back as it was: where it was scrolled to, its back pages, and what was in its form */
 async function asleep() {
   const page = (u, n) => `<title>${u}</title><style>body{margin:0}</style><form action=/x><textarea name=t></textarea></form><a href="/${n}/b">b</a> <a href="/${n}/c">c</a><div style="height:6000px;background:linear-gradient(#246,#642)"></div>`;
-  const srv = http.createServer((q, r) => { r.writeHead(200, { 'Content-Type': 'text/html', ...(/[13579]\//.test(q.url) ? { 'Cache-Control': 'no-store' } : {}) }); r.end(page(q.url, q.url.split('/')[1])); }).listen(8792, '127.0.0.1');
-  const at = n => `http://127.0.0.1:8792/${n}`, tab = async n => connect(await find(u => u.startsWith(at(n) + '/'), 30));
-  const ids = async () => { const t = await toolbar(); const v = JSON.parse(await t.ev(`JSON.stringify(S.tabs.filter(x => x.url.startsWith('http://127.0.0.1:8792/')).map(x => [x.id, x.url, x.discarded]))`)); t.close(); return v; };
+  const srv = http.createServer((q, r) => { r.writeHead(200, { 'Content-Type': 'text/html', ...(/[13579]\//.test(q.url) ? { 'Cache-Control': 'no-store' } : {}) }); r.end(page(q.url, q.url.split('/')[1])); }).listen(8804, '127.0.0.1');
+  const at = n => `http://127.0.0.1:8804/${n}`, tab = async n => connect(await find(u => u.startsWith(at(n) + '/'), 30));
+  const ids = async () => { const t = await toolbar(); const v = JSON.parse(await t.ev(`JSON.stringify(S.tabs.filter(x => x.url.startsWith('http://127.0.0.1:8804/')).map(x => [x.id, x.url, x.discarded]))`)); t.close(); return v; };
   try {
     for (let n = 0; n < 10; n++) {
       await go(at(n) + '/a', true); let c = await tab(n); await poll(() => c.ev(`document.readyState === 'complete'`), 8000, 100); await sleep(200);   // (a page left before it has loaded is no page to go back to)
@@ -739,7 +739,7 @@ async function asleep() {
     await poll(() => t.ev('S.canGoBack'), 5000, 100); await t.ev(`ui.send('tab', 'back'), 1`);
     const b = await poll(() => c.ev(`location.pathname.endsWith('/a') && location.pathname`).catch(() => ''), 6000, 100);
     ok('after a restart a tab still goes back to the pages before; nothing typed is in the session file', b === `/${url.split('/')[3]}/a` && !/text \d|pageState/.test(file), `${url} → ${b}, ${file.length} characters`);
-    await t.ev(`S.tabs.filter(x => x.url.startsWith('http://127.0.0.1:8792/') || !x.url).slice(1).forEach(x => ui.send('tab', 'close', x.id)), 1`); c.close(); t.close();
+    await t.ev(`S.tabs.filter(x => x.url.startsWith('http://127.0.0.1:8804/') || !x.url).slice(1).forEach(x => ui.send('tab', 'close', x.id)), 1`); c.close(); t.close();
   } finally { srv.close(); }
 }
 

@@ -119,8 +119,8 @@ const DO = {
     return { app: count(app), ipcMain: count(ipcMain), nativeTheme: count(nativeTheme), powerMonitor: count(powerMonitor), screen: count(screen), session: count(session.defaultSession), process: count(process),
       contents: webContents.getAllWebContents().length, windows: BaseWindow.getAllWindows().length, heap: Math.round(v8.getHeapStatistics().used_heap_size / 104857.6) / 10 };
   },
-  // how long nobody has touched the computer, as the browser is told: s seconds ago, and counting
-  idle: q => { const from = Date.now() - 1000 * q.get('s'); electron.powerMonitor.getSystemIdleTime = () => Math.floor((Date.now() - from) / 1000); return {}; },
+  // how long nobody has touched the computer, as the browser is told: s seconds ago, and counting (below 0: somebody is there)
+  idle: q => { const from = Date.now() - 1000 * q.get('s'); electron.powerMonitor.getSystemIdleTime = () => Math.max(0, Math.floor((Date.now() - from) / 1000)); return {}; },
   // where the mouse is, as the browser is told
   cursor: q => { const p = { x: +q.get('x'), y: +q.get('y') }; electron.screen.getCursorScreenPoint = () => p; return { ...p, area: electron.screen.getDisplayNearestPoint(p).workArea, all: electron.screen.getDisplayNearestPoint(p).bounds }; },
   heap: q => { global.gc && global.gc(); return { file: v8.writeHeapSnapshot(q.get('file')) }; },
