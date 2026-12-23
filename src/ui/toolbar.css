@@ -55,11 +55,12 @@ body.full #tabs{opacity:1;transform:none;pointer-events:auto}
 #tprev.on{opacity:1;transform:none}
 #tprev .img{height:140px;background:var(--bg) center top/cover no-repeat}
 /* tab search */
-#drop.tabs{width:420px;padding:0}
+#drop.tabs{--w:420px;padding:0}
 #drop .tsq{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:8px;padding:10px 12px;background:var(--panel);border-bottom:1px solid var(--line)}
 #drop .tsq svg{width:16px;height:16px;color:var(--dim);flex:none}
 #drop .tsq input{flex:1;min-width:0;height:28px;border:0;background:transparent;color:var(--text);font:inherit}
 #drop .tsl{padding:6px}
+#drop .tsl .mi{content-visibility:auto;contain-intrinsic-size:auto 46px}   /* (those further down are laid out when they come into view) */
 #drop .tsw{flex:none;font-size:var(--f1);padding:1px 8px;border-radius:var(--round);background:var(--fill);color:var(--dim);white-space:nowrap}
 #drop .tsw.here{background:var(--soft);color:var(--text)}
 #drop .mi .u{display:block;font-size:var(--f1);color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:ltr;text-align:start}
@@ -117,8 +118,8 @@ body.loading #load::after{content:"";position:absolute;top:0;bottom:0;left:0;wid
 /* ---------- menus, lists, questions and notes: one look for all that lies over the page ---------- */
 #backdrop{position:fixed;inset:0;background:transparent}
 #drop,#toast,#perm{position:fixed;background:var(--panel);border:1px solid var(--line);border-radius:var(--r3);box-shadow:var(--s3);color-scheme:dark}
-#drop{top:calc(var(--strip) - 4px);width:340px;max-height:calc(100vh - 70px);overflow:auto;padding:6px;scrollbar-width:thin;scrollbar-color:var(--press) transparent}
-#drop.wide{width:400px}
+#drop{--w:340px;contain:layout style;top:calc(var(--strip) - 4px);width:var(--w);max-height:calc(100vh - 70px);overflow:auto;padding:6px;scrollbar-width:thin;scrollbar-color:var(--press) transparent}
+#drop.wide{--w:400px}
 #drop.ctx{width:auto;min-width:230px;max-width:360px}
 #drop.ctx .mi{min-height:32px}
 .mi{display:flex;align-items:center;gap:10px;width:100%;min-height:34px;padding:4px 10px;border:0;border-radius:var(--r2);background:transparent;cursor:pointer;text-align:start}
@@ -239,8 +240,8 @@ html[dir=rtl] #perm .pbar{transform-origin:right}
 .tab.new{animation:tabIn var(--t2) var(--ease)}
 .tab.closing{transition:opacity var(--t1) var(--ease),transform var(--t1) var(--ease);opacity:0;transform:scale(.94);pointer-events:none}
 @keyframes tabIn{from{opacity:0;transform:translateY(4px) scale(.96)}}
-#drop{transition:opacity var(--t1) var(--ease),transform var(--t1) var(--ease)}
-#drop.enter{opacity:0;transform:translateY(-6px)}
+#drop{animation:dropIn var(--t1) var(--ease)}
+@keyframes dropIn{from{opacity:0;transform:translateY(-6px)}}
 .ib,.wb{transition:transform var(--t1) var(--ease)}
 .ib:active{transform:scale(.92)}
 

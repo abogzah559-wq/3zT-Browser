@@ -62,7 +62,7 @@ ui.on('tabs:order', ids => {
 ui.on('counters', c => { Object.assign(S, c); if (openKind === 'shield') renderMenu('shield'); });
 let addrTab = null, addrDirty = false;   // the tab the address bar text belongs to; dirty = you typed in it
 ui.on('page:state', p => {
-  const langChanged = 'lang' in p && p.lang !== S.lang, tabChanged = 'activeId' in p;
+  const langChanged = 'lang' in p && p.lang !== S.lang, tabChanged = 'activeId' in p, was = S.activeId;
   Object.assign(S, p);
   const d = document.documentElement;
   d.lang = S.lang; d.dir = en() ? 'ltr' : 'rtl';
@@ -95,7 +95,8 @@ ui.on('page:state', p => {
   $('addr').placeholder = L('ابحث في Google أو اكتب رابط', 'Search Google or type a URL');
   $('findq').placeholder = L('ابحث في الصفحة', 'Find in page');
   if (langChanged) applyTips();
-  if (langChanged || tabChanged) { S.tabs.forEach(drawTab); sizeTabs(); }
+  if (langChanged) { S.tabs.forEach(drawTab); sizeTabs(); }
+  else if (tabChanged) { for (const id of [was, S.activeId]) { const t = tabOf.get(id); if (t) drawTab(t); } showOn(); }
   updateFull();
   renderPins();
   drawDl();
@@ -186,8 +187,9 @@ function sizeTabs() {
   list.querySelectorAll('.tab.pin').forEach(el => el.classList.add('narrow'));
   const room = k => { tabs.forEach((el, i) => el.classList.toggle('narrow', i < k)); return k === n || tabs[k].offsetWidth >= 74; };
   if (!room(0)) { let lo = 1, hi = n; while (lo < hi) { const k = (lo + hi) >> 1; if (room(k)) hi = k; else lo = k + 1; } room(lo); }
-  const on = list.querySelector('.tab.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  showOn();
 }
+function showOn() { const on = list.querySelector('.tab.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
 new ResizeObserver(sizeTabs).observe(list);
 list.addEventListener('wheel', e => { list.scrollLeft += (e.deltaY || e.deltaX) * (en() ? 1 : -1); }, { passive: true });
 
@@ -271,7 +273,7 @@ window.addEventListener('keydown', e => { if (beingMoved && e.key === 'Escape') 
 window.addEventListener('pointercancel', endDrag);
 list.addEventListener('click', e => {
   const c = e.target.closest('[data-close]');
-  if (c) { const el = c.closest('.tab'); if (el && !el.classList.contains('closing')) { el.classList.add('closing'); setTimeout(() => ui.send('tab', 'close', +c.dataset.close), matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 110); } return; }
+  if (c) { const el = c.closest('.tab'); if (el && !el.classList.contains('closing')) { el.classList.add('closing'); setTimeout(() => ui.send('tab', 'close', +c.dataset.close), matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 110); setTimeout(() => el.classList.remove('closing'), 1500); } return; }
   const m = e.target.closest('[data-mute]'); if (m) { ui.send('tab', 'mute', +m.dataset.mute); }
 });
 list.addEventListener('auxclick', e => { const t = e.target.closest('.tab'); if (t && e.button === 1) e.preventDefault(); });
@@ -345,7 +347,7 @@ async function renderTabSearch(d) {
   const all = await ui.invoke('tabs:all'); if (openKind !== 'tabs' || !all) return;
   d.innerHTML = `<div class="tsq">${ICO.search}<input id="tsIn" spellcheck="false" placeholder="${esc(L('ابحث في التبويبات', 'Search tabs'))}"></div><div class="tsl" id="tsList"></div>`;
   const inp = d.querySelector('#tsIn'), box = d.querySelector('#tsList');
-  let sel = 0, rows = [];
+  const FIRST = 14; let sel = 0, rows = [], later = 0;
   const fav = x => x.favicon === 'app' ? '<img src="app.png" alt="">' : x.favicon ? `<img src="${esc(x.favicon)}" alt="">` : `<span class="ph"></span>`;
   const winName = x => x.here ? L('هذي النافذة', 'This window') : x.private ? L('متخفية', 'Incognito') : L('نافذة ', 'Window ') + x.winN;
   const draw = () => {
@@ -354,14 +356,19 @@ async function renderTabSearch(d) {
     const open = all.tabs.filter(hit), closed = all.closed.filter(hit);
     rows = [...open.map(x => ({ x, kind: 'open' })), ...closed.map(x => ({ x, kind: 'closed' }))];
     if (sel >= rows.length) sel = Math.max(0, rows.length - 1);
-    let h = '', n = 0;
+    // the rows that show come at once, the others a moment later: a long list opens as fast as a short one
+    let h = '', first = '', n = 0;
+    const row = (x, end = '') => {
+      if (n === FIRST && sel < FIRST - 2) { first = h; h = ''; }
+      h += `<button class="mi${n === sel ? ' sel' : ''}" data-n="${n++}">${fav(x)}<span class="tc"><span class="t">${esc(x.title)}</span><span class="u">${esc(x.url || '')}</span></span>${end}</button>`;
+    };
     if (open.length) h += `<div class="hd">${L('التبويبات المفتوحة', 'Open tabs')} · ${open.length}</div>`;
-    for (const x of open) h += `<button class="mi${n === sel ? ' sel' : ''}" data-n="${n++}">${fav(x)}<span class="tc"><span class="t">${esc(x.title)}</span><span class="u">${esc(x.url || '')}</span></span>${x.here ? (x.active ? `<span class="tsw here">${esc(L('الحالي', 'Current'))}</span>` : '') : `<span class="tsw">${esc(winName(x))}</span>`}</button>`;
+    for (const x of open) row(x, x.here ? (x.active ? `<span class="tsw here">${esc(L('الحالي', 'Current'))}</span>` : '') : `<span class="tsw">${esc(winName(x))}</span>`);
     if (closed.length) h += `<div class="hd">${L('مقفولة مؤخراً', 'Recently closed')}</div>`;
-    for (const x of closed) h += `<button class="mi${n === sel ? ' sel' : ''}" data-n="${n++}">${fav(x)}<span class="tc"><span class="t">${esc(x.title)}</span><span class="u">${esc(x.url || '')}</span></span></button>`;
+    for (const x of closed) row(x);
     if (!rows.length) h = `<div class="note">${L('ما لقيت تبويب بهذا الاسم.', 'No tab matches.')}</div>`;
-    box.innerHTML = h;
-    const s = box.querySelector('.mi.sel'); if (s) s.scrollIntoView({ block: 'nearest' });
+    clearTimeout(later); box.innerHTML = first || h; if (first) later = setTimeout(() => box.insertAdjacentHTML('beforeend', h), 60);
+    const s = sel ? box.querySelector('.mi.sel') : null; if (s) s.scrollIntoView({ block: 'nearest' }); else box.parentNode.scrollTop = 0;
   };
   const go = n => { const r = rows[n]; if (!r) return; closeDrop(); ui.send('tabs:go', r.kind === 'closed' ? { closed: r.x.closed, url: r.x.url } : { win: r.x.win, id: r.x.id }); };
   inp.addEventListener('input', () => { sel = 0; draw(); });
@@ -372,14 +379,14 @@ async function renderTabSearch(d) {
   });
   box.addEventListener('click', e => { const b = e.target.closest('[data-n]'); if (b) go(+b.dataset.n); });
   box.addEventListener('mousemove', e => { const b = e.target.closest('[data-n]'); if (b && +b.dataset.n !== sel) { sel = +b.dataset.n; box.querySelectorAll('.mi.sel').forEach(x => x.classList.remove('sel')); b.classList.add('sel'); } });
-  draw(); inp.focus();
+  draw(); inp.focus({ preventScroll: true });
 }
 
 /* ---------- menus ---------- */
 let openKind = null;
 function expand(on) { ui.send('ui:expand', on ? true : permOn ? permHeight() : (toastOn ? stripH + 64 : false)); }
 function openDrop(kind, anchor) {
-  openKind = kind;
+  openKind = kind; place(anchor);   // (first: asked for after the menu is in, its button's place would lay everything out once more)
   if (kind === 'shield') permChanged = false;
   if (kind === 'dl' && toastOn) { clearTimeout(toastT); hideToast(); }
   $('drop').classList.toggle('wide', kind === 'dl');
@@ -387,22 +394,17 @@ function openDrop(kind, anchor) {
   hidePrev();
   $('drop').classList.toggle('ctx', kind === 'ctx');
   $('drop').hidden = false; $('backdrop').hidden = false;
-  $('drop').classList.add('enter'); requestAnimationFrame(() => requestAnimationFrame(() => $('drop').classList.remove('enter')));
   expand(true);
   renderMenu(kind);
-  place(anchor);
 }
 let dropAt = null, wide = innerWidth;
 function place(anchor) {
   if (openKind === 'ctx') return;
   dropAt = anchor;
-  const d = $('drop'), r = anchor.getBoundingClientRect();
-  if (openKind === 'sug') { const o = $('omni').getBoundingClientRect(); d.style.width = o.width + 'px'; d.style.left = o.left + 'px'; return; }
-  d.style.width = '';
-  const w = d.offsetWidth;
-  let left = en() ? r.right - w : r.left;
-  left = Math.max(8, Math.min(innerWidth - w - 8, left));
-  d.style.left = left + 'px';
+  const s = $('drop').style, sug = openKind === 'sug', r = (sug ? $('omni') : anchor).getBoundingClientRect();
+  s.width = sug ? r.width + 'px' : '';
+  // under its button, inside the window; its width is what toolbar.css says (--w), so nothing has to be laid out to know it
+  s.left = sug ? r.left + 'px' : `clamp(8px,${en() ? `${r.right}px - var(--w)` : r.left + 'px'},100vw - var(--w) - 8px)`;
 }
 // (a window made narrower or wider with a menu open)
 window.addEventListener('resize', () => { if (wide === innerWidth) return; wide = innerWidth; if (openKind === 'ctx') closeDrop(); else if (dropAt && !$('drop').hidden) place(dropAt); });
