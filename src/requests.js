@@ -1,0 +1,132 @@
+'use strict';
+/*
+ * Every request of every page passes here, on its way out of the browser: as little as possible is done for each.
+ *   before it is sent   the ad blocker; the tracking parts of an address; which addresses were asked for by sending a form
+ *   its headers         only for pages and frames: Chrome's client hints, and Google's sign-in pages, which see Firefox
+ *   host: what it needs of the browser (main.js)
+ */
+const { app, webContents } = require('electron');
+const { settings } = require('./settings');
+const { hostOf } = require('./urls');
+
+const FIREFOX_UA = process.platform === 'win32'
+  ? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:145.0) Gecko/20100101 Firefox/145.0'
+  : 'Mozilla/5.0 (X11; Linux x86_64; rv:145.0) Gecko/20100101 Firefox/145.0';
+/* Google blocks sign-in from Electron-based browsers ("this browser may not be secure").
+   Only on Google's sign-in pages we look like Firefox (which Google allows); every other site sees Chrome. */
+const SIGNIN_HOST = /^accounts\.(google|youtube)\.com$/i;
+// one line that YouTube loads to see whether ads can load (it only sets google_ad_status = 1)
+const AD_STATUS = /^https?:\/\/([a-z0-9-]+\.)*doubleclick\.net\/instream\/ad_status\.js(\?|$)/i;
+const WEB = ['http://*/*', 'https://*/*'];
+
+module.exports = host => {
+/* ---------- the page a request is for ----------
+   What every web contents shows, noted when it changes: asking its frame for each request costs more than the blocker.
+   next: the page on its way. Its first requests can come before the word that it has opened, and say where they are from. */
+const pages = new Map();   // web contents id -> { url, next }
+app.on('web-contents-created', (e, wc) => {
+  const at = { url: '', next: '' }, id = wc.id; pages.set(id, at);
+  wc.on('did-navigate', (e2, url) => { at.url = /^https?:/i.test(url) ? url : ''; at.next = ''; });
+  wc.on('did-stop-loading', () => { at.next = ''; });
+  wc.once('destroyed', () => pages.delete(id));
+});
+function pageOf(d) {
+  const at = pages.get(d.webContentsId), from = d.referrer || '';
+  return !at || !at.url || (at.next && hostOf(from) === at.next) ? from : at.url;
+}
+
+/* ---------- addresses asked for by sending a form ----------
+   A download from one can't be fetched again by another program, so it stays in Chromium (downloads.js) */
+const nonGet = new Map();
+function noteNonGet(u) { nonGet.set(u, Date.now()); if (nonGet.size > 200) nonGet.delete(nonGet.keys().next().value); }
+const posted = chain => chain.some(u => { const t = nonGet.get(u); return t && Date.now() - t < 10 * 60000; });
+
+/* ---------- before a request is sent ---------- */
+let saving = null;   // the running total is kept in memory and written at most once a minute
+function before(d, cb) {
+  const { url, resourceType: type, method } = d;
+  if (method !== 'GET' && method !== 'HEAD') noteNonGet(url);
+  if (type === 'mainFrame') {
+    // a page about to open: without the tracking parts of its address (utm_source, fbclid...), or straight to the
+    // real address of a tracking redirect
+    const cleaner = host.cleaner();
+    if (method === 'GET' && cleaner && settings.data.cleanLinks !== false) {
+      const c = cleaner.clean(url);
+      if (c !== url) { if (process.env.TZT_E2E) console.log('[3zT] link cleaned', url.slice(0, 160)); return cb({ redirectURL: c }); }
+    }
+    const at = pages.get(d.webContentsId); if (at) at.next = hostOf(url);
+    return cb({});
+  }
+  if (settings.data.adblock === false) return cb({});
+  const page = pageOf(d);
+  if (!/^https?:/i.test(page)) return cb({});            // only websites (not our own pages)
+  const { adblock } = host, at = adblock.page(page);
+  if (at.host && settings.data.adAllow.includes(at.site)) return cb({});
+  if (!adblock.shouldBlock(url, page, type)) return cb({});
+  // when the ad status script is blocked, YouTube's player waits (slow start, "Experiencing interruptions?"). Chromium
+  // refuses a stand-in from here (data: redirects are "unsafe"), so on YouTube this one file is let through
+  if (AD_STATUS.test(url) && host.isYTAny(at.host)) return cb({});
+  cb({ cancel: true });
+  const tab = d.webContents && host.tabOfWc(d.webContents);
+  if (tab) host.blocked(tab);
+  // a blocked picture or frame: the page folds the element away instead of keeping an empty box
+  if (tab && (type === 'image' || type === 'subFrame')) {
+    const f = d.frame || d.webContents.mainFrame, short = url.slice(0, 4096);
+    // (for a frame, to the page it sits in)
+    for (const x of type === 'subFrame' ? [f.parent, f] : [f]) if (x) try { x.send('ad:blocked', short); } catch (e) {}
+  }
+  settings.data.adBlockedTotal = (settings.data.adBlockedTotal || 0) + 1;
+  if (!saving) saving = setTimeout(() => { saving = null; settings.save(); }, 60000);
+}
+
+/* ---------- headers ----------
+   Client hints on page loads. Chromium tells every secure request which browser it is (Sec-CH-UA, -Mobile,
+   -Platform: the same as navigator.userAgentData). Electron leaves them off page and frame loads (it sends them
+   only with a page's images, scripts and data), so to a website the page itself arrived from a "Chrome" with no
+   hints: what scripts and bots look like. Cloudflare and many video sites judge exactly those requests, hence the
+   "verify you are human" pages and refused players. The values are the engine's own, asked of the toolbar's page once
+   per Chromium version and kept, so the first website has them too: nothing is invented, only completed. */
+const hints = () => { const c = settings.data.clientHints; return c && c.chrome === process.versions.chrome && c.ua ? c : null; };
+async function askHints(wc) {
+  if (hints()) return;
+  const d = await wc.executeJavaScript('(d => ({ brands: d.brands, mobile: d.mobile, platform: d.platform }))(navigator.userAgentData)'), q = JSON.stringify;
+  settings.data.clientHints = { chrome: process.versions.chrome, ua: d.brands.map(b => `${q(b.brand)};v=${q(b.version)}`).join(', '), mobile: d.mobile ? '?1' : '?0', platform: q(d.platform) };
+  settings.save();
+}
+// secure addresses only, like Chromium (this computer's own addresses count as secure)
+const hintsFor = url => { const v = hints(); return v && /^(https:|http:\/\/(127\.0\.0\.1|localhost|\[::1\])[:/])/i.test(url) ? { 'sec-ch-ua': v.ua, 'sec-ch-ua-mobile': v.mobile, 'sec-ch-ua-platform': v.platform } : {}; };
+/* Electron allows one listener with one filter: pages and frames. For a while it is every request:
+     while a sign-in page is open: what it loads has to come from the same browser as the page itself
+     when the browser itself asks for a download: such requests have no type of their own to filter by */
+const states = new WeakMap();   // session -> { every, signIn: the clock that looks whether one is still open, download }
+function listen(ses) {
+  const s = states.get(ses), every = !!s.signIn || !!s.download;
+  if (s.every === every) return;
+  s.every = every;
+  ses.webRequest.onBeforeSendHeaders(every ? { urls: WEB } : { urls: WEB, types: ['mainFrame', 'subFrame'] }, (d, cb) => {
+    const h = d.requestHeaders;
+    if (SIGNIN_HOST.test(hostOf(d.url))) {
+      h['User-Agent'] = FIREFOX_UA;
+      for (const k of Object.keys(h)) if (/^sec-ch-ua/i.test(k)) delete h[k];   // Firefox sends no client hints
+      cb({ requestHeaders: h });
+      if (d.resourceType.endsWith('Frame') && !s.signIn) { s.signIn = setInterval(() => { if (!signInOpen(ses)) { clearInterval(s.signIn); s.signIn = null; listen(ses); } }, 60000); listen(ses); }
+      return;
+    }
+    if (Object.keys(h).some(k => k.toLowerCase() === 'sec-ch-ua')) return cb({});
+    cb({ requestHeaders: Object.assign(h, hintsFor(d.url)) });
+  });
+}
+const signInOpen = ses => webContents.getAllWebContents().some(wc => !wc.isDestroyed() && wc.session === ses && wc.mainFrame.framesInSubtree.some(f => SIGNIN_HOST.test(hostOf(f.url))));
+
+return {
+  FIREFOX_UA, SIGNIN_HOST, posted, askHints, hintsFor,
+  /* before the browser asks for a download itself */
+  download(ses) { const s = states.get(ses); if (!s) return; clearTimeout(s.download); s.download = setTimeout(() => { s.download = null; listen(ses); }, 10000); listen(ses); },
+  watch(ses) {
+    states.set(ses, { every: null, signIn: null }); listen(ses);
+    ses.webRequest.onBeforeRequest({ urls: [...WEB, 'ws://*/*', 'wss://*/*'] }, before);
+  },
+  /* before the browser closes */
+  flush() { if (saving) { clearTimeout(saving); saving = null; settings.save(); } }
+};
+};

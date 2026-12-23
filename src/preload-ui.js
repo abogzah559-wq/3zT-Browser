@@ -4,7 +4,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 const SEND = new Set(['ui:ready', 'reader:toggle', 'tabs:strip', 'tabs:go', 'ui:expand', 'ui:height', 'win', 'tab', 'set', 'ext:options', 'misc', 'download:show', 'find', 'find:stop', 'tab:dragout', 'tab:dragend', 'ext:popup', 'ext:popupClose', 'ext:pin', 'pw:answer', 'dl:uiAct', 'perm:answer', 'perm:set', 'net:warm', 'media:open', 'dl:drag', 'song:copy', 'pip:back']);
 const INVOKE = new Set(['tabs:preview', 'tabs:all', 'ext:list', 'ext:add', 'ext:remove', 'bm:import', 'ntp:import', 'history:search', 'suggest', 'ext:importChrome', 'pw:import', 'dl:session', 'search:history', 'song:id']);
-const ON = new Set(['tab-search', 'state', 'focus-address', 'close-menus', 'download', 'found', 'find-open', 'drop-hint', 'pw-offer', 'tint', 'being-moved', 'updated', 'note', 'perm-ask', 'perm-cancel']);
+const ON = new Set(['tab-search', 'tabs:patch', 'tabs:order', 'page:state', 'counters', 'focus-address', 'close-menus', 'download', 'found', 'find-open', 'drop-hint', 'pw-offer', 'tint', 'being-moved', 'updated', 'note', 'perm-ask', 'perm-cancel']);
 
 contextBridge.exposeInMainWorld('ui', {
   send: (ch, ...a) => { if (SEND.has(ch)) ipcRenderer.send(ch, ...a); },

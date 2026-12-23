@@ -2,7 +2,7 @@
 /*
  * The settings file. Read before anything else: some choices are for Chromium's own start.
  */
-const makeStore = require('./store');
+const { makeStore } = require('./store');
 
 const settings = makeStore('settings.json', {
   lang: 'ar', winSide: 'auto', winY: 0, memorySaverMin: 15, restoreTabs: true, extensions: [], bookmarksImported: false,

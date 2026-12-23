@@ -95,9 +95,11 @@ const DO = {
         put(`Messages a page waits for: ${label}`, '', s.name, sum(r.ipc, 'n', k => k.startsWith('sync '))); put(`Time pages waited for them: ${label}`, 'ms', s.name, round(sum(r.ipc, 'ms', k => k.startsWith('sync '))));
         put(`  in its main document: ${label}`, '', s.name, top.reduce((a, [, x]) => a + x.n, 0));
         put(`Work per network request: ${label}`, 'calls', s.name, round(sum(r.requests, 'n') / Math.max(1, sum(r.requests, 'n', k => k.startsWith('onBeforeRequest')))));
+        put(`Work per network request that is not a page: ${label}`, 'calls', s.name, round(sum(r.requests, 'n', k => k.endsWith(' other')) / Math.max(1, sum(r.requests, 'n', k => k === 'onBeforeRequest other'))));
         put(`Time in network handlers: ${label}`, 'ms', s.name, round(sum(r.requests, 'ms')));
         put(`Our scripts put into the page: ${label}`, 'KB', s.name, round((r.scripts + r.pages.reduce((a, p) => a + r.preloadBytes + (p.n.scriptBytes || 0), 0)) / 1024));
         put(`Our page script running at document start, all frames: ${label}`, 'ms', s.name, round(r.pages.reduce((a, p) => a + (p.n.runMs || 0), 0)));
+        put(`Our page script from its first line to its last, middle of the frames: ${label}`, 'ms', s.name, median(r.pages.map(p => Math.round((p.n.endMs || 0) * 100) / 100)));
       }
       for (const n of [1, 10, 30]) {
         while ((await bar.ev('S.tabs.length')) < n) { await go('/tab/' + Math.random().toString().slice(2, 8), true); await sleep(250); }

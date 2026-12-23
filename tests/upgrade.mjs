@@ -16,7 +16,8 @@ import { DIR, EXE, PROFILE, TEMP, json, version, updateFile, appLog, setup, star
 
 const [oldSetup, newSetup, appJson] = process.argv.slice(2), NEW = json(appJson).version;
 const FILES = ['history.json', 'bookmarks.json', 'session.json', 'settings.json', 'downloads.json', 'favicons.json'];
-const read = () => Object.fromEntries(FILES.map(f => [f.replace('.json', ''), json(path.join(PROFILE, f))]));
+const lines = f => { try { return fs.readFileSync(path.join(PROFILE, f), 'utf8').split('\n').filter(Boolean).map(x => JSON.parse(x)); } catch (e) { return null; } };
+const read = () => ({ ...Object.fromEntries(FILES.map(f => [f.replace('.json', ''), json(path.join(PROFILE, f))])), history: lines('history.ndjson') || json(path.join(PROFILE, 'history.json')) });
 const desktop = execFileSync('powershell', ['-NoProfile', '-Command', "[Environment]::GetFolderPath('Desktop'); [Environment]::GetFolderPath('Programs')"]).toString().trim().split(/\r?\n/);
 const reg = k => { try { return execFileSync('reg', ['query', k, '/s'], { stdio: ['ignore', 'pipe', 'ignore'] }).toString(); } catch (e) { return ''; } };
 const files = dir => fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter(f => f.isFile()).map(f => path.relative(dir, path.join(f.parentPath, f.name)).replaceAll('\\', '/')).sort();

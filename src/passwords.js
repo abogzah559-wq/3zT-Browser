@@ -7,6 +7,7 @@
  */
 const fs = require('fs');
 const crypto = require('crypto');
+const { Writer } = require('./store');
 
 const originOf = u => { try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? x.origin : ''; } catch (e) { return ''; } };
 const hostOf = o => { try { return new URL(o).hostname.toLowerCase(); } catch (e) { return ''; } };
@@ -37,16 +38,16 @@ function parseCSV(text) {
 
 class PasswordStore {
   constructor(file, safeStorage) {
-    this.file = file; this.ss = safeStorage;
+    this.ss = safeStorage;
     this.data = { entries: [] };
     try { this.data = JSON.parse(fs.readFileSync(file, 'utf8')); if (!Array.isArray(this.data.entries)) this.data.entries = []; } catch (e) {}
-    this.t = null;
+    this.disk = new Writer(file, () => JSON.stringify(this.data), { wait: 300 });
     // entries an older version kept unencrypted: encrypt them now
     try {
       if (this.encrypted) {
         let n = 0;
         for (const e of this.data.entries) if (typeof e.password === 'string' && e.password.startsWith('b64:')) { const p = this.dec(e.password); if (p) { e.password = this.enc(p); n++; } }
-        if (n) this.flush();
+        if (n) this.save();
       }
     } catch (e) {}
   }
@@ -63,14 +64,7 @@ class PasswordStore {
     } catch (e) {}
     return '';
   }
-  save() {
-    clearTimeout(this.t);
-    this.t = setTimeout(() => this.flush(), 300);
-  }
-  flush() {
-    clearTimeout(this.t);
-    try { fs.writeFileSync(this.file + '.tmp', JSON.stringify(this.data)); fs.renameSync(this.file + '.tmp', this.file); } catch (e) {}
-  }
+  save() { this.disk.save(); }
 
   find(origin, username) { return this.data.entries.find(e => e.origin === origin && e.username === username); }
   upsert(url, username, password, opts = {}) {
@@ -121,7 +115,7 @@ class PasswordStore {
       const res = this.upsert(url, un, pw, { note: inote >= 0 ? r[inote] || '' : '' });
       if (!res) skipped++; else if (!before) added++; else if (res.changed) updated++;
     }
-    this.flush();
+    this.save();
     return { added, updated, skipped };
   }
   list() {

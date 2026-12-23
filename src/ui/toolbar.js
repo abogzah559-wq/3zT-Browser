@@ -50,11 +50,20 @@ const ICO = {
 const placeButtons = winButtons($('winctl'), cmd => ui.send('win', cmd));
 try { placeButtons(JSON.parse(new URLSearchParams(location.search).get('look'))); } catch (e) {}
 
-/* ---------- state from the main process ---------- */
+/* ---------- what the main process says, as it changes (uistate.js); S has all of it ---------- */
+const tabOf = new Map();   // id -> what is known of a tab
+ui.on('tabs:patch', p => { const t = tabOf.get(p.id); if (!t) tabOf.set(p.id, p); else { Object.assign(t, p); drawTab(t); if ('pinned' in p) sizeTabs(); } });
+ui.on('tabs:order', ids => {
+  S.tabs = ids.map(id => tabOf.get(id));
+  for (const id of tabOf.keys()) if (!ids.includes(id)) tabOf.delete(id);
+  if (!dragging) orderTabs();
+  updateFull();
+});
+ui.on('counters', c => { Object.assign(S, c); if (openKind === 'shield') renderMenu('shield'); });
 let addrTab = null, addrDirty = false;   // the tab the address bar text belongs to; dirty = you typed in it
-ui.on('state', st => {
-  const langChanged = st.lang !== S.lang;
-  S = st;
+ui.on('page:state', p => {
+  const langChanged = 'lang' in p && p.lang !== S.lang, tabChanged = 'activeId' in p;
+  Object.assign(S, p);
   const d = document.documentElement;
   d.lang = S.lang; d.dir = en() ? 'ltr' : 'rtl';
   const b = document.body.classList;
@@ -86,11 +95,11 @@ ui.on('state', st => {
   $('addr').placeholder = L('ابحث في Google أو اكتب رابط', 'Search Google or type a URL');
   $('findq').placeholder = L('ابحث في الصفحة', 'Find in page');
   if (langChanged) applyTips();
-  if (!dragging) renderTabs();
+  if (langChanged || tabChanged) { S.tabs.forEach(drawTab); sizeTabs(); }
   updateFull();
   renderPins();
   drawDl();
-  if (!$('drop').hidden && openKind && openKind !== 'sug') renderMenu(openKind);
+  if (!$('drop').hidden && openKind && openKind !== 'sug' && openKind !== 'tabs') renderMenu(openKind);
 });
 function applyTips() {
   document.querySelectorAll('[data-tip]').forEach(el => {
@@ -133,19 +142,39 @@ function favHtml(t) {
   if (t.favicon) return `<img src="${esc(t.favicon)}" alt="" data-fb="${esc((t.title || '?').trim().charAt(0).toUpperCase())}">`;
   return `<span class="glyph">${t.url ? esc((t.title || t.url).trim().charAt(0).toUpperCase()) : ''}</span>`;
 }
-function renderTabs() {
-  const html = S.tabs.map(t => `
-    <div class="tab${t.id === S.activeId ? ' on' : ''}${t.discarded ? ' zz' : ''}${t.pinned ? ' pin' : ''}" data-id="${t.id}">
-      <span class="fi">${favHtml(t)}</span>
-      <span class="tt">${esc(t.title)}</span>
-      ${t.audible || t.muted ? `<button class="snd" data-mute="${t.id}" title="${t.muted ? L('تشغيل الصوت', 'Unmute') : L('كتم الصوت', 'Mute')}">${t.muted ? ICO.mute : ICO.vol}</button>` : ''}
-      <button class="x" data-close="${t.id}" title="${L('إغلاق (Ctrl+W)', 'Close (Ctrl+W)')}">${ICO.x}</button>
-    </div>`).join('');
-  if (list._html === html) return;
-  const before = new Set([...list.querySelectorAll('.tab')].map(el => el.dataset.id));
-  list.innerHTML = html; list._html = html;
-  if (before.size) list.querySelectorAll('.tab').forEach(el => { if (!before.has(el.dataset.id)) { el.classList.add('new'); setTimeout(() => el.classList.remove('new'), 200); } });   // only a tab that just opened
-  list.querySelectorAll('img[data-fb]').forEach(im => { im.onerror = () => { const s = document.createElement('span'); s.className = 'glyph'; s.textContent = im.dataset.fb; im.replaceWith(s); }; });
+/* every tab keeps its element; only what changed in it is touched */
+const elOf = new Map();
+function tabEl(t) {
+  let el = elOf.get(t.id); if (el) return el;
+  el = document.createElement('div'); el.className = 'tab'; el.dataset.id = t.id; el.drawn = {};
+  el.innerHTML = `<span class="fi"></span><span class="tt"></span><button class="x" data-close="${t.id}">${ICO.x}</button>`;
+  elOf.set(t.id, el); drawTab(t);
+  return el;
+}
+function drawTab(t) {
+  const el = elOf.get(t.id); if (!el) return;
+  const c = el.classList, was = el.drawn, [fi, tt] = el.children, x = el.lastElementChild;
+  c.toggle('on', t.id === S.activeId); c.toggle('zz', !!t.discarded); c.toggle('pin', !!t.pinned); c.remove('closing');
+  const fav = favHtml(t);
+  if (was.fav !== fav) {
+    was.fav = fav; fi.innerHTML = fav;
+    const im = fi.querySelector('img[data-fb]'); if (im) im.onerror = () => { const s = document.createElement('span'); s.className = 'glyph'; s.textContent = im.dataset.fb; im.replaceWith(s); };
+  }
+  if (was.title !== t.title) tt.textContent = was.title = t.title;
+  const close = L('إغلاق (Ctrl+W)', 'Close (Ctrl+W)'); if (x.title !== close) x.title = close;
+  const snd = t.audible || t.muted ? `<button class="snd" data-mute="${t.id}" title="${t.muted ? L('تشغيل الصوت', 'Unmute') : L('كتم الصوت', 'Mute')}">${t.muted ? ICO.mute : ICO.vol}</button>` : '';
+  if ((was.snd || '') !== snd) { was.snd = snd; const b = el.querySelector('.snd'); if (b) b.remove(); if (snd) x.insertAdjacentHTML('beforebegin', snd); }
+}
+/* the elements as the tabs are: new ones in, closed ones out, the rest in their order */
+function orderTabs() {
+  const first = !elOf.size, now = new Set(S.tabs.map(t => t.id));
+  for (const [id, el] of elOf) if (!now.has(id)) { el.remove(); elOf.delete(id); }
+  let at = list.firstElementChild;
+  for (const t of S.tabs) {
+    const fresh = !elOf.has(t.id), el = tabEl(t);
+    if (el === at) at = at.nextElementSibling; else list.insertBefore(el, at);
+    if (fresh && !first) { el.classList.add('new'); setTimeout(() => el.classList.remove('new'), 200); }   // only a tab that just opened
+  }
   sizeTabs();
 }
 /* too many for every title: the first tabs give theirs up, as few as leaves room for the rest. Looked for by halves,
@@ -222,12 +251,12 @@ function endDrag() {
   dragging = null;
   d.el.classList.remove('drag');
   expand(!!openKind);
-  if (d.out) { ui.send('tab:dragend'); list._html = null; renderTabs(); return; }
+  if (d.out) { ui.send('tab:dragend'); orderTabs(); return; }
   if (d.moved) {
     const to = [...list.querySelectorAll('.tab')].indexOf(d.el);
     ui.send('tab', 'move', { id: d.id, to });
   }
-  list._html = null; renderTabs();
+  orderTabs();
 }
 window.addEventListener('pointerup', endDrag);
 /* this window is the one following the mouse (a tab pulled out): end the move as soon as the button is up */
@@ -773,7 +802,7 @@ function drawPermChip() {
   b.title = L('انرفض: ', 'Blocked: ') + d.map(pName).join(L('، ', ', ')) + L(' — اضغط عشان تغيّر', ' — click to change');
 }
 $('permChip').onclick = () => (openKind === 'shield' ? closeDrop() : (closeDrop(), openDrop('shield', $('menuBtn'))));
-ui.on('state', drawPermChip);
+ui.on('page:state', drawPermChip);
 
 /* the site's permissions inside the shield panel */
 function permPanel() {

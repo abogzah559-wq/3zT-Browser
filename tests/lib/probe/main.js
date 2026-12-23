@@ -73,7 +73,7 @@ const PRELOAD = `(() => { const n = {}; globalThis.__probe = n; const hit = k =>
   for (const k of ['setInterval', 'setTimeout', 'requestAnimationFrame']) { const o = globalThis[k].bind(globalThis); globalThis[k] = (f, ...a) => { const w = where(); return typeof f === 'function' ? o((...x) => { hit(k + ' line ' + w); return f(...x); }, ...a) : o(f, ...a); }; }
   const MO = globalThis.MutationObserver; globalThis.MutationObserver = class extends MO { constructor(f) { const w = where(); super((...x) => { hit('MutationObserver line ' + w); return f(...x); }); } };
   const wf = require('electron').webFrame; for (const k of ['executeJavaScript', 'executeJavaScriptInIsolatedWorld']) { const o = wf[k].bind(wf); wf[k] = (...a) => { n.scriptBytes = (n.scriptBytes || 0) + (typeof a[0] === 'string' ? a[0].length : a[1].reduce((x, y) => x + y.code.length, 0)); return o(...a); }; }
-  const t0 = performance.now(); queueMicrotask(() => { n.runMs = performance.now() - t0; });
+  const t0 = n.t0 = performance.now(); queueMicrotask(() => { n.runMs = performance.now() - t0; });
   require('electron').ipcRenderer.on('probe:read', (e, id) => { require('electron').ipcRenderer.send('probe:answer', id, { url: location.href.slice(0, 160), hidden: document.hidden, n: { ...n } }); if (id < 0) for (const k in n) delete n[k]; });
 })();`;
 // (the page script is loaded by path: pages get a copy with the counters in front, made in the profile folder)
@@ -87,7 +87,7 @@ if (process.env.TZT_PROBE_PAGES) {
       const copy = path.join(process.env.TZT_PROFILE, 'probe-preload.js');
       fs.mkdirSync(path.dirname(copy), { recursive: true });
       preloadBytes = fs.statSync(p).size;
-      fs.writeFileSync(copy, PRELOAD.replace(/\n/g, ' ') + fs.readFileSync(p, 'utf8'));
+      fs.writeFileSync(copy, PRELOAD.replace(/\n/g, ' ') + fs.readFileSync(p, 'utf8') + '\n;__probe.endMs = performance.now() - __probe.t0;');
       o = { ...o, webPreferences: { ...o.webPreferences, preload: copy } };
     }
     return new electron.WebContentsView(o);

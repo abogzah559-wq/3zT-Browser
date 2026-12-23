@@ -11,13 +11,14 @@
  */
 const fs = require('fs');
 const path = require('path');
-const makeStore = require('./store');
+const { makeStore } = require('./store');
 
 class DownloadManager {
-  constructor({ app, settings, notify, aria = null, log = () => {} }) {
+  constructor({ app, settings, notify, aria = null, log = () => {}, asking = () => {} }) {
     this.app = app;
     this.aria = aria;                 // Aria2 (src/aria2.js), or null
     this.log = log;
+    this.asking = asking;             // (session) => void   just before the browser itself asks for a file
     this.ariaLive = new Map();        // id -> { gid, rec } of a download aria2 is doing (rec kept: a private window's list may be gone)
     this.ariaTimer = null;
     // anything that was running when the browser closed can be resumed
@@ -239,7 +240,7 @@ class DownloadManager {
           this.remove(rec.id);
         }
         break;
-      case 'retry': if (!gid) { dropFiles(); this.remove(rec.id); ses.downloadURL(rec.url); } break;
+      case 'retry': if (!gid) { dropFiles(); this.remove(rec.id); this.fetchAgain(ses, rec.url); } break;
     }
     this.store.save();
     this.notify(rec, 'refresh');
@@ -265,7 +266,7 @@ class DownloadManager {
         else if (rec.state === 'interrupted') this.resumeLater(rec, ses);
         break;
       case 'cancel': if (item) item.cancel(); else if (rec.state === 'interrupted') rec.state = 'cancelled'; break;
-      case 'retry': if (!item) { this.remove(id); ses.downloadURL(rec.url); } break;
+      case 'retry': if (!item) { this.remove(id); this.fetchAgain(ses, rec.url); } break;
       case 'remove': if (item) item.cancel(); this.remove(id); break;
       case 'delete':
         if (item) item.cancel();
@@ -275,11 +276,13 @@ class DownloadManager {
     this.store.save();
     return true;
   }
+  fetchAgain(ses, url) { this.asking(ses); ses.downloadURL(url); }
   // continue a download that stopped (also after restarting the browser)
   resumeLater(rec, ses) {
     let offset = 0; try { offset = fs.statSync(rec.path).size; } catch (e) {}
-    if (!rec.path || !offset || !rec.urlChain || !rec.urlChain.length) { ses.downloadURL(rec.url); this.remove(rec.id); return; }
+    if (!rec.path || !offset || !rec.urlChain || !rec.urlChain.length) { this.fetchAgain(ses, rec.url); this.remove(rec.id); return; }
     this.pendingResume = rec.id;
+    this.asking(ses);
     ses.createInterruptedDownload({
       path: rec.path, urlChain: rec.urlChain, mimeType: rec.mime || '', offset, length: rec.total || 0,
       lastModified: rec.lastModified || '', eTag: rec.etag || '', startTime: rec.startTime || 0

@@ -13,6 +13,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const { put } = require('./store');
 
 const URL_RAW = 'https://raw.githubusercontent.com/abogzah559-wq/3zT-Browser/main/src/social-layout.json';
 const EVERY = 6 * 3600 * 1000;
@@ -71,16 +72,14 @@ class SocialLayout {
       const meta = this.meta();
       if (!force && Date.now() - (meta.t || 0) < EVERY) return false;
       const r = await get(URL_RAW, this.remote && meta.etag ? { 'If-None-Match': meta.etag } : {});
-      const save = m => { fs.mkdirSync(this.dir, { recursive: true }); fs.writeFileSync(path.join(this.dir, 'meta.json'), JSON.stringify(m)); };
-      if (r.status === 304) { save(Object.assign({}, meta, { t: Date.now() })); return false; }
+      const save = m => put(path.join(this.dir, 'meta.json'), JSON.stringify(m));
+      if (r.status === 304) { await save(Object.assign({}, meta, { t: Date.now() })); return false; }
       if (!r.ok) throw new Error('HTTP ' + r.status);
       const text = await r.text();
       if (text.length > MAX_BYTES) throw new Error('too large');
       const j = validate(JSON.parse(text));
-      fs.mkdirSync(this.dir, { recursive: true });
-      const f = path.join(this.dir, 'rules.json');
-      fs.writeFileSync(f + '.tmp', JSON.stringify(j)); fs.renameSync(f + '.tmp', f);
-      save({ t: Date.now(), etag: r.headers.get('etag') || '', version: j.version });
+      await put(path.join(this.dir, 'rules.json'), JSON.stringify(j));
+      await save({ t: Date.now(), etag: r.headers.get('etag') || '', version: j.version });
       const changed = JSON.stringify(j) !== JSON.stringify(this.remote);
       this.remote = j; this.rules = merge(j);
       if (changed) this.log('TikTok layout names updated (version ' + j.version + ')');
