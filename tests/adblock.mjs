@@ -62,5 +62,11 @@ const b = wrong(second); ok('the same after reading its saved tables', second.fu
 ok('reading the lists never holds the browser up', reading < 40 && longest < 20, `longest piece ${reading.toFixed(1)} ms as text, ${longest.toFixed(1)} ms saved`);
 fs.writeFileSync(path.join(dir, 'lists.bin'), fs.readFileSync(path.join(dir, 'lists.bin')).subarray(0, 5000));
 const cut = new AdBlocker(dir); await cut.load(); ok('a damaged file is made again from the lists', cut.full && cut.ruleCount === first.ruleCount, `${cut.ruleCount} rules`);
+// downloaded: only the lines it reads are kept, and it decides the same
+const kept = fs.mkdtempSync(path.join(os.tmpdir(), '3zt-lists-')), fresh = new AdBlocker(kept), text = u => texts[/easyprivacy/.test(u) ? 1 : 0]; await fresh.refresh(async u => ({ ok: true, text: async () => text(u) }), true);
+const c = wrong(fresh), whole = texts.reduce((n, t) => n + t.length, 0), left = ['easylist', 'easyprivacy'].reduce((n, l) => n + fs.statSync(path.join(kept, l + '.txt')).size, 0);
+ok('downloaded lists are kept without what is not read, and decide the same', fresh.full && fresh.ruleCount === first.ruleCount && !c.length && left < whole * .8, `${c.length} different, ${(whole / 1048576).toFixed(1)} -> ${(left / 1048576).toFixed(1)} MB`);
+await fresh.refresh(async () => ({ ok: true, text: async () => '<p>Sign in to use this network</p>'.repeat(1000) }), true); ok('a page that is no list changes nothing', fresh.ruleCount === first.ruleCount && fs.statSync(path.join(kept, 'easylist.txt')).size > 1e6);
+fs.rmSync(kept, { recursive: true, force: true });
 fs.rmSync(dir, { recursive: true, force: true });
 process.exit(report('ad blocker'));

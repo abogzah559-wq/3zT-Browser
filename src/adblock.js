@@ -63,7 +63,7 @@ const inTable = (t, keys) => keys.some(k => {
   return false;
 });
 const TABLES = ['block', 'block3p', 'allow', 'popup'];
-const HOST_RULE = /^(@@)?\|\|([a-z0-9][a-z0-9.-]*\.[a-z]{2,})\^(?:\$(.*))?$/i;
+const HOST_RULE = /^(@@)?\|\|([a-z0-9][a-z0-9.-]*\.[a-z]{2,})\^(?:\$(.*))?$/i, HOST_RULES = new RegExp(HOST_RULE, 'gim');
 const exists = f => fs.promises.stat(f).catch(() => null);
 
 class AdBlocker {
@@ -179,8 +179,8 @@ class AdBlocker {
     for (const l of LISTS) try {
       const r = await fetchFn(l.url);
       if (!r.ok) throw new Error('HTTP ' + r.status);
-      const t = await r.text();
-      if (t.length < 10000 || !t.includes('||')) throw new Error('bad list');
+      const t = ((await r.text()).match(HOST_RULES) || []).join('\n');   // (only what add() reads: half of a list is about hiding pieces of pages)
+      if (t.length < 10000) throw new Error('bad list');
       const f = this.file(l.name + '.txt');
       await fs.promises.writeFile(f + '.tmp', t); await fs.promises.rename(f + '.tmp', f);
     } catch (e) {}   // (the copy from before stays)

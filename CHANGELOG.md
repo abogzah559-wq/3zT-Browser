@@ -18,6 +18,8 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
 - Movement is short, and there is none where Windows is set to show less of it (the background of the new tab page goes
   on: it is a picture somebody chose).
 - The bar does less for the same: going to another tab touches two tabs, not all of them, and a menu is laid out once.
+- The ad blocker keeps of its lists only the lines it reads: 2.4 MB instead of 3.6. It decides the same, checked on
+  200,000 addresses.
 - Downloads of 256 MB and more fetch their parts in an order that leaves no connection without work. On seven test
   networks, 1 GB took between the same time and 39% less.
 
