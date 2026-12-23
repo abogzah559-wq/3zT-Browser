@@ -38,6 +38,7 @@ jobs:
           git ls-files '*.json' | while read -r f; do node -e "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'))" "$f" || exit 1; done
       - run: node tests/ytrules.mjs
       - run: node tests/social.mjs
+      - run: node tests/downloads.mjs
       - run: node tests/songid.mjs
       - run: node tests/adblock.mjs
       - run: node tests/crx.mjs
