@@ -252,7 +252,7 @@ class MediaEngine {
       if (job.state === 'running') { job.state = 'error'; job.error = String(e.message || e); }
       this.changed(job);
     };
-    const end = (code, why) => {
+    const end = async (code, why) => {
       if (ended) return; ended = true;
       if (why) job.lastErr = why;
       job.proc = null;
@@ -266,8 +266,8 @@ class MediaEngine {
       if (code !== 0 || !src) { job.lastErr = this.cleanErr(err) || job.lastErr || 'failed'; return this.nextTry(job, p).catch(fail); }
       this.afterDownload(job, p, src, t).catch(fail);
     };
-    pr.on('error', e => end(1, 'yt-dlp: ' + e.message));
-    pr.on('close', code => end(code));
+    pr.on('error', e => end(1, 'yt-dlp: ' + e.message).catch(fail));
+    pr.on('close', code => end(code).catch(fail));   // (its folder can be gone: something cleaned the temporary files)
   }
   /* the file is checked before it is called done: it has a picture (video), it is the part you chose (cut),
      and it plays everywhere (HEVC, which Windows can't play without a paid add-on, becomes H.264) */

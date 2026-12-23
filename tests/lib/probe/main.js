@@ -136,6 +136,7 @@ const DO = {
 };
 if (process.env.TZT_PROBE) http.createServer(async (q, r) => {
   const p = new URL(q.url, 'http://x').searchParams;
+  r.setHeader('Connection', 'close');   // (a test that stands still for seconds would write into a connection that is no longer there)
   try { r.end(JSON.stringify(await DO[p.get('do')](p))); } catch (e) { r.statusCode = 500; r.end(JSON.stringify({ error: e.stack })); }
 }).listen(+process.env.TZT_PROBE, '127.0.0.1').on('error', () => {});
 
