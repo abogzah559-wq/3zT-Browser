@@ -15,7 +15,7 @@ module.exports = host => {
   function popup(w, items, at, back) {
     const ui = uiOf(w); if (!ui) return;
     items = items.filter((x, i, a) => x || (i && a[i - 1] && i < a.length - 1));   // (no line at an end, or after another)
-    open = { id: ++last, w, items, back }; const { width, height } = w.size();
+    const { width, height } = w.size(); open = { id: ++last, w, items, back, size: width + 'x' + height };
     ui.send('menu', { id: last, at: { ...at, width, height }, items: items.map(x => x && { label: x.label, keys: x.keys, off: x.enabled === false }) });
     if (w.htmlFs) ui.focus();   // (there Escape would end the whole screen before it is asked about)
   }
@@ -26,7 +26,8 @@ module.exports = host => {
     if (input.type === 'keyDown' && KEYS.has(input.key)) { const ui = uiOf(w); if (ui) ui.send('menu-key', input.key); }
     return true;
   }
-  const leave = w => { const ui = open && open.w === w && uiOf(w); if (ui) ui.send('close-menus'); };
+  // the window was left, or got another size
+  const leave = (w, sized) => { const ui = open && open.w === w && uiOf(w), s = ui && w.size(); if (ui && !(sized && open.size === s.width + 'x' + s.height)) ui.send('close-menus'); };
   ipcMain.on('menu:done', (e, id, n) => {
     const m = open; if (!m || m.id !== id || host.uiWin(e) !== m.w) return;
     open = null; if (m.back && !m.back.isDestroyed() && m.w.win.isFocused()) m.back.focus();   // (not from behind another program)

@@ -203,9 +203,10 @@ body.web.tinted.light :is(#bar,#tabs,#winctl){background:color-mix(in srgb,var(-
 /* ---------- site permissions ---------- */
 #perm{top:calc(var(--strip) + 6px);left:50%;transform:translateX(-50%);z-index:30;animation:pin var(--t2) var(--ease)}
 @keyframes pin{from{opacity:0;transform:translate(-50%,-4px)}}
-#perm.ask{display:flex;align-items:center;gap:8px;padding:8px 10px;padding-inline-start:14px;white-space:nowrap;overflow:hidden}
+#perm.ask{display:flex;align-items:center;gap:8px;width:max-content;max-width:min(620px,calc(100vw - 32px));padding:8px 10px;padding-inline-start:14px;overflow:hidden}
 #perm .pi{display:flex;gap:4px;color:var(--accent)}
-#perm .pt{max-width:440px;overflow:hidden;text-overflow:ellipsis}
+#perm .pt{overflow-wrap:anywhere}
+#perm .pa,#perm .pa+button{flex:none}
 #perm b{font-weight:600}
 /* a thin line that runs out while the question waits (stops while the mouse is on it) */
 #perm .pbar{position:absolute;left:0;bottom:0;height:2px;width:100%;background:var(--accent);transform-origin:left;animation:pdrain 6s linear forwards}

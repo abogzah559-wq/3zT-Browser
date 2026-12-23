@@ -26,12 +26,15 @@ export async function open(exe, app, { lang, port = 9461, dir }) {
 
 const bars = async b => (await b.targets()).filter(t => t.type === 'page' && t.url.includes('ui/toolbar.html'));
 const bar = async (b, code) => { const c = await b.toolbar(); try { return await c.ev(code, true); } finally { c.close(); } };
-const drop = (kind, btn) => async b => { await bar(b, `openKind && closeDrop(), openDrop('${kind}', $('${btn}')), 1`); await sleep(700); };
+const drop = (kind, btn) => async b => { await bar(b, `openKind && closeDrop(), openDrop('${kind}', $('${btn}')), 1`); await sleep(700); if (await bar(b, `$('drop').hidden || openKind`) !== kind) throw new Error('it did not open'); };
 const shut = b => bar(b, `closeDrop(), hideToast(), 1`);
 const site = async (b, at = '/') => { await b.go(SITE + at, false); await poll(async () => (await bar(b, `S.url`)).startsWith(SITE + at) && !(await bar(b, `S.loading`)), 15000, 200); await sleep(400); };
 const only = async (b, n) => { for (let i = 0; i < 60; i++) { const k = await bar(b, `S.tabs.length`); if (k === n) return; if (k < n) await b.go(`${SITE}/tab-${k}`); else await bar(b, `ui.send('tab', 'close', S.tabs.find(t => t.id !== S.activeId).id), 1`); await sleep(120); } };
 const own = name => async b => { await b.go('3zt://' + name, false); await sleep(1500); };
 const inPage = async (b, match, code) => { const c = await connect(await b.find(match)); try { return await c.ev(code, true); } finally { c.close(); } };
+
+// a question about a permission, until it is answered
+const held = async b => { if (!await poll(() => bar(b, `!$('perm').hidden`), 5000, 100)) throw new Error('it did not ask'); await bar(b, `clearTimeout(permT), $('perm').classList.add('hold'), 1`); await sleep(500); };
 
 // the right-click menu that is open, again, near the edge of a window of another size
 const again = c => c.ev(`(m => { closeDrop(); showCtx({ ...m, at: { x: innerWidth - 40, y: innerHeight - 60, width: innerWidth, height: innerHeight } }); })(globalThis.lastCtx = ctx || lastCtx), 1`);
@@ -49,20 +52,21 @@ export const FACES = [
   ['question', async b => { await inPage(b, SITE, `location.href = 'tztnothing:hello', 1`); await poll(() => bar(b, `!!document.querySelector('dialog')`), 5000, 100); await sleep(400); }, 'toolbar', b => bar(b, `document.querySelector('dialog').close(), 1`)],
   ['ad blocker', drop('shield', 'menuBtn'), 'toolbar', shut],
   ['extensions', drop('ext', 'ext'), 'toolbar', shut],
-  ['suggestions', async b => { await bar(b, `(a => { a.focus(); a.value = 'news'; a.dispatchEvent(new Event('input', { bubbles: true })); })($('addr')), 1`); await sleep(1200); }, 'toolbar', b => bar(b, `$('addr').blur(), closeDrop(), 1`)],
+  ['suggestions', async b => { await bar(b, `(a => { a.focus(); a.value = 'news'; a.dispatchEvent(new Event('input', { bubbles: true })); })($('addr')), 1`); await sleep(1200); if (await bar(b, `openKind`) !== 'sug') throw new Error('it did not open'); }, 'toolbar', b => bar(b, `$('addr').blur(), closeDrop(), 1`)],
   ['find in page', async b => { await bar(b, `openFind(), $('findq').value = 'olive', $('findq').dispatchEvent(new Event('input')), 1`); await sleep(500); }, 'toolbar', b => bar(b, `$('findq').value = '', closeFind(), 1`)],
   ['downloads list', async b => { await inPage(b, SITE, `for (const n of ['/file/slow report.zip', '/file/pictures from the trip.zip']) { const a = document.createElement('a'); a.href = n; a.download = ''; document.body.append(a); a.click(); } 1`); await sleep(3500); await drop('dl', 'dlBtn')(b); }, 'toolbar', shut],
-  ['download note', async b => { await bar(b, `toast(L('تم التنزيل: ', 'Downloaded: ') + 'pictures from the trip.zip', [{ label: L('فتح المجلد', 'Show') }, { label: L('التنزيلات', 'Downloads') }]), 1`); await sleep(500); }, 'toolbar', shut],
-  ['update note', async b => { await bar(b, `updateInfo = { to: '9.9.9', notes: [] }, toast(L('تم تحديث 3zT إلى 9.9.9', '3zT was updated to 9.9.9'), [{ label: L('التفاصيل', 'Details'), alt: true }], { ok: true, ms: 9000 }), 1`); await sleep(500); }, 'toolbar', shut],
+  ['download note', async b => { await bar(b, `toast(L('تم التنزيل: ', 'Downloaded: ') + 'pictures from the trip.zip', [{ label: L('فتح المجلد', 'Show') }, { label: L('التنزيلات', 'Downloads') }]), clearTimeout(toastT), 1`); await sleep(500); }, 'toolbar', shut],
+  ['update note', async b => { await bar(b, `updateInfo = { to: '9.9.9', notes: [] }, toast(L('تم تحديث 3zT إلى 9.9.9', '3zT was updated to 9.9.9'), [{ label: L('التفاصيل', 'Details'), alt: true }], { ok: true, ms: 9000 }), clearTimeout(toastT), 1`); await sleep(500); }, 'toolbar', shut],
   ['what is new', async b => { await bar(b, `updateInfo = { to: '9.9.9', notes: [L('التنزيلات تكمّل من مكانها', 'Downloads go on where they stopped'), L('الصفحات تفتح أسرع', 'Pages open faster')] }, 1`); await drop('notes', 'menuBtn')(b); }, 'toolbar', shut],
   ['song found', async b => { await bar(b, `songRes = { status: 'found', title: 'A Song About the Sea', artist: 'Some Singer' }, 1`); await drop('song', 'songBtn')(b); }, 'toolbar', shut],
-  ['permission question', async b => { await inPage(b, SITE, `navigator.geolocation.getCurrentPosition(() => {}, () => {}), 1`); await poll(() => bar(b, `!$('perm').hidden`), 5000, 100); await sleep(400); }, 'toolbar', b => bar(b, `permAnswer('block'), 1`)],
+  ['permission question', async b => { await inPage(b, SITE, `navigator.geolocation.getCurrentPosition(() => {}, () => {}), 1`); await held(b); }, 'toolbar', b => bar(b, `permAnswer('block'), 1`)],
+  ['question for two things', async b => { await bar(b, `askPerm({ id: 0, type: 'ask', host: 'a-long-name-of-a-website.example.com', kinds: ['camera', 'microphone'] }), 1`); await held(b); }, 'toolbar', b => bar(b, `permAnswer('ignore'), 1`)],
   ['permission refused', drop('shield', 'menuBtn'), 'toolbar', shut],
-  ['device question', async b => { await inPage(b, SITE, `navigator.usb && navigator.usb.requestDevice({ filters: [] }).catch(() => {}), 1`); await poll(() => bar(b, `!$('perm').hidden`), 5000, 100); await sleep(400); }, 'toolbar', b => bar(b, `permAnswer('ignore'), 1`)],
-  ['screen question', async b => { await inPage(b, SITE, `navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia({ video: true }).catch(() => {}), 1`); await poll(() => bar(b, `!$('perm').hidden`), 9000, 100); await sleep(600); }, 'toolbar', b => bar(b, `permOn && permAnswer('ignore'), 1`)],
+  ['device question', async b => { await bar(b, `askPerm({ id: 0, type: 'device', kind: 'usb', host: 'example.com', devices: [{ id: 'a', name: 'A keyboard with lights' }, { id: 'b', name: 'A small printer' }] }), 1`); await held(b); }, 'toolbar', b => bar(b, `permAnswer('ignore'), 1`)],
+  ['screen question', async b => { await bar(b, `askPerm({ id: 0, type: 'screen', host: 'example.com', audio: true, sources: [{ id: 's', screen: true, name: L('الشاشة كاملة', 'Entire screen') }, ...['Notes', 'A very long name of a window that nobody can read to its end', 'Pictures'].map(name => ({ id: name, name }))] }), 1`); await held(b); }, 'toolbar', b => bar(b, `permAnswer('ignore'), 1`)],
   ['10 tabs', async b => { await only(b, 10); await sleep(900); }, 'toolbar'],
   ['tab search', drop('tabs', 'tabSearch'), 'toolbar', shut],
-  ['tab card', async b => { const id = await bar(b, `S.activeId`); await bar(b, `ui.send('tab', 'activate', S.tabs.find(t => t.id !== S.activeId).id), 1`); await sleep(1200); await bar(b, `showPrev(document.querySelector('#tabList .tab[data-id="${id}"]')), 1`); await sleep(900); }, 'toolbar', b => bar(b, `hidePrev(), 1`)],
+  ['tab card', async b => { if (await bar(b, `S.tabs.length`) < 2) await only(b, 2); const id = await bar(b, `S.activeId`); await bar(b, `ui.send('tabs:strip'), 1`); await sleep(900); await bar(b, `ui.send('tab', 'activate', S.tabs.find(t => t.id !== S.activeId).id), 1`); await sleep(1200); await bar(b, `showPrev(document.querySelector('#tabList .tab[data-id="${id}"]')), 1`); await sleep(900); if (!await bar(b, `pvShown`)) throw new Error('it did not open'); }, 'toolbar', b => bar(b, `hidePrev(), 1`)],
   ['30 tabs', async b => { await only(b, 30); await sleep(1200); }, 'toolbar', b => only(b, 1)],
   ['settings', own('settings'), 'settings.html'],
   ['history', own('history'), 'history.html'],

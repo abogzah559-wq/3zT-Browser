@@ -199,7 +199,7 @@ class Win {
     w.on('focus', () => { lastFocused = this; const t = this.active(); if (t && t.discarded && w.isFocused()) this.activate(t.id); });
     w.on('blur', () => { MENUS.leave(this); setTimeout(() => { if (!BrowserWindow.getFocusedWindow() && !wins.some(x => !x.win.isDestroyed() && x.win.isFocused())) closeExtPopup(); }, 150); });
     for (const ev of ['move', 'minimize']) w.on(ev, () => closeExtPopup());
-    for (const ev of ['resize', 'restore']) w.on(ev, () => { this.layout(); MENUS.leave(this); });
+    for (const ev of ['resize', 'restore']) w.on(ev, () => { this.layout(); MENUS.leave(this, true); });
     // moved by its bar (Windows' own move): a one-tab window dropped on another window's tabs joins it
     w.on('will-move', () => {
       if (DRAG.active() || this.tabs.length !== 1) return;

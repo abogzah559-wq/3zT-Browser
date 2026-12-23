@@ -385,7 +385,7 @@ function openDrop(kind, anchor) {
   $('drop').classList.toggle('wide', kind === 'dl');
   $('drop').classList.toggle('tabs', kind === 'tabs');
   hidePrev();
-  $('drop').classList.toggle('ctx', kind === 'ctx'); if (kind !== 'ctx') $('drop').style.top = $('drop').style.maxHeight = '';
+  $('drop').classList.toggle('ctx', kind === 'ctx');
   $('drop').hidden = false; $('backdrop').hidden = false;
   $('drop').classList.add('enter'); requestAnimationFrame(() => requestAnimationFrame(() => $('drop').classList.remove('enter')));
   expand(true);
@@ -409,14 +409,15 @@ window.addEventListener('resize', () => { if (wide === innerWidth) return; wide 
 function closeDrop() {
   if ($('drop').hidden) return;
   $('drop').hidden = true; $('backdrop').hidden = true; openKind = null; sugSel = -1;
-  if (ctx) { ui.send('menu:done', ctx.id, -1); ctx = null; }
+  if (ctx) ui.send('menu:done', ctx.id, -1);
+  ctx = null; $('drop').classList.remove('ctx'); $('drop').style.top = $('drop').style.maxHeight = '';
   expand(false);
 }
 /* the right-click menus of pages and tabs, at the mouse; src/menus.js says what is in them */
 let ctx = null;
 ui.on('menu', showCtx);
 function showCtx(m) {
-  closeDrop(); ctx = m; const d = $('drop'), { x, y, width, height, first } = m.at;
+  closeDrop(); ctx = m; const d = $('drop'), { x, y, width, height, first } = m.at; wide = width;   // (over a page on the whole screen the bar gets its size only now)
   d.innerHTML = m.items.map((it, i) => it ? `<button class="mi" role="menuitem" tabindex="-1" data-n="${i}"${it.off ? ' disabled' : ''}><span class="t">${esc(it.label)}</span>${it.keys ? `<span class="sub">${esc(it.keys)}</span>` : ''}</button>` : '<div class="sep"></div>').join('');
   d.style.width = ''; d.style.maxHeight = height - 16 + 'px'; openDrop('ctx');
   const w = d.offsetWidth, h = d.offsetHeight, left = en() ? (x + w > width - 8 ? x - w : x) : (x - w < 8 ? x : x - w);
@@ -786,7 +787,8 @@ function permAnswer(choice, pick) {
 function hidePerm() { clearTimeout(permT); permQ = null; permOn = false; $('perm').hidden = true; $('perm').className = ''; permFit(); }
 function armPerm(ms) { clearTimeout(permT); permT = setTimeout(() => permAnswer('ignore'), ms); }
 ui.on('perm-cancel', id => { if (permQ && permQ.id === id) hidePerm(); });
-ui.on('perm-ask', q => {
+ui.on('perm-ask', askPerm);
+function askPerm(q) {
   permQ = q; permOn = true;
   if (toastOn) { clearTimeout(toastT); $('toast').hidden = true; toastOn = false; }
   const el = $('perm'); el.className = q.type;
@@ -812,7 +814,7 @@ ui.on('perm-ask', q => {
   }
   el.hidden = false;
   requestAnimationFrame(permFit);
-});
+}
 $('perm').addEventListener('click', e => {
   const c = e.target.closest('[data-pc]'); if (c) { permAnswer(c.dataset.pc); return; }
   const p = e.target.closest('[data-pick]'); if (p) permAnswer('allow', p.dataset.pick);

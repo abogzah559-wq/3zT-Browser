@@ -68,9 +68,13 @@ n = await tabs(); await right(c, '#pic'); await pick('Open image in new tab'); a
 n = await tabs(); await right(c, '#low'); await pick('View page source'); await sleep(900); const src = (await b.targets()).filter(t => t.url.startsWith('view-source:')).length; ok('"View page source"', await tabs() === n + 1 && src === 1, `${src} pages of source`);
 await bar(`ui.send('tab', 'close', S.activeId), 1`); await sleep(600);
 c.close(); c = await open('/page-en'); await right(c, '#low'); await pick('Back'); await sleep(900); ok('"Back"', !(await S('url')).includes('/page-en') || await S('canGoForward'), await S('url')); c.close(); c = await open('/whole');
-await c.ev(`document.documentElement.requestFullscreen(), 1`, true); await poll(() => c.ev(`innerHeight === screen.height || !!document.fullscreenElement`)); await sleep(1500);
-await poll(async () => bar(`document.body && S.alone`), 5000); m = await right(c, 'html'); ok('over a page on the whole screen it opens without the bar', !!m && await bar(`$('strip').hidden`), JSON.stringify(m && m.at));
+await c.ev(`document.documentElement.requestFullscreen(), 1`, true); await poll(() => c.ev(`innerHeight === screen.height || !!document.fullscreenElement`)); let was = ''; await poll(async () => { const now = await c.ev(`innerWidth + 'x' + innerHeight + ' ' + ${!!(await bar(`!!S.alone`))}`), same = now === was && now.endsWith('true'); was = now; return same; }, 12000, 700);   // (it has its size)
+ m = await right(c, 'html'); ok('over a page on the whole screen it opens without the bar', !!m && await bar(`$('strip').hidden`), JSON.stringify(m && m.at));
 await press(tb, 'Escape'); ok('Escape closes only the menu then', !(await menu()) && await c.ev(`!!document.fullscreenElement && document.hasFocus()`), `${JSON.stringify(await menu())} ${await c.ev(`!!document.fullscreenElement + ' ' + document.hasFocus()`)}`); await c.ev(`document.exitFullscreen(), 1`); await sleep(1500); ok('and the bar is there again after it', !(await bar(`$('strip').hidden`)));
+
+// (the list under the address field is the same piece of the bar)
+await right(c, '#low'); await press(c, 'Escape'); await bar(`(a => { a.focus(); a.value = 'whole'; a.dispatchEvent(new Event('input', { bubbles: true })); })($('addr')), 1`); await poll(() => bar(`openKind === 'sug'`), 4000); await sleep(400);
+ok('after a menu, the suggestions open under the address field as before', await bar(`(d => !d.classList.contains('ctx') && Math.abs(d.getBoundingClientRect().width - $('omni').getBoundingClientRect().width) < 2 && d.getBoundingClientRect().top >= $('omni').getBoundingClientRect().bottom)($('drop'))`)); await bar(`$('addr').blur(), closeDrop(), 1`); await sleep(300);
 
 /* a tab's */
 const TAB = ['New tab next to it', '-', 'Reload', 'Duplicate', 'Pin tab', 'Mute site', 'Move to new window', '-', 'Close', 'Close other tabs', 'Close tabs to the right'];
