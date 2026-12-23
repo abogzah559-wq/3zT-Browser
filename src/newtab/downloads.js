@@ -31,7 +31,7 @@ function status(r) {
   }
   if (r.state === 'completed') return [size(r.total || r.received), 'ok'];
   if (r.state === 'cancelled') return [L('انلغى', 'Cancelled'), 'bad'];
-  if (r.state === 'interrupted') return [L('توقف التنزيل', 'Download stopped') + (r.received ? ` · ${size(r.received)}${r.total ? ' ' + L('من', 'of') + ' ' + size(r.total) : ''}` : ''), 'bad'];
+  if (r.state === 'interrupted') return [(r.error === 'proxy' ? L('ما يكمل مع هذا البروكسي، يبدأ من الصفر', 'Cannot go on through this proxy, only start over') : L('توقف التنزيل', 'Download stopped')) + (r.received ? ` · ${size(r.received)}${r.total ? ' ' + L('من', 'of') + ' ' + size(r.total) : ''}` : ''), 'bad'];
   return ['', ''];
 }
 function buttons(r) {

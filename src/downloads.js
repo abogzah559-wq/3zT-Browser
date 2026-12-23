@@ -212,7 +212,8 @@ class DownloadManager {
     Object.assign(rec, { state: 'progressing', paused: false, error: '', torn: rec.torn || UNWRITTEN(0, rec.error) });
     const own = { id: rec.id, part: rec.part }, stopped = () => rec.state !== 'progressing' || !this.get(rec.id); this.beginning.add(own);
     try {
-      const proxy = await this.wayOut(ses, rec.ariaUrl || rec.url); if (proxy === null) { this.dropPart(rec); this.remove(rec.id); return void this.fetchAgain(ses, rec.url); }   // (begun by a version that went past the proxy: Chromium gets it, from the start)
+      const proxy = await this.wayOut(ses, rec.ariaUrl || rec.url); if (stopped()) return this.dropPart(rec);
+      if (proxy === null) throw new Error('proxy');   // (begun without it: what is there stays, and the list says that only "Retry" gets it through this proxy, from the start)
       await this.aria.start();
       const cookie = await this.cookieFor(ses, rec.ariaUrl || rec.url); if (stopped()) return this.dropPart(rec);
       try { if (!fs.statSync(own.part + '.aria2').size) rec.torn = true; } catch (e) {}

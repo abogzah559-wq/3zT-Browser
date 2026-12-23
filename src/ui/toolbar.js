@@ -511,8 +511,8 @@ async function renderMenu(kind) {
         st = x.exists ? size(x.total || x.received) : L('الملف انحذف أو انتقل', 'File moved or deleted');
         if (x.exists) acts = `<button class="ab" data-dla="show" title="${L('عرض في المجلد', 'Show in folder')}">${ICO.folder}</button>`;
       } else {
-        st = x.state === 'cancelled' ? L('انلغى', 'Cancelled') : L('توقف التنزيل', 'Download stopped');
-        acts = `<button class="ab" data-dla="${x.state === 'interrupted' && x.canResume && x.received ? 'resume' : 'retry'}" title="${L('إعادة المحاولة', 'Retry')}">${ICO.retry}</button>`;
+        st = x.state === 'cancelled' ? L('انلغى', 'Cancelled') : x.error ? L('ما يكمل مع هذا البروكسي، يبدأ من الصفر', 'Cannot go on through this proxy, only start over') : L('توقف التنزيل', 'Download stopped');
+        acts = `<button class="ab" data-dla="${x.state === 'interrupted' && x.canResume && x.received && !x.error ? 'resume' : 'retry'}" title="${L('إعادة المحاولة', 'Retry')}">${ICO.retry}</button>`;
       }
       const openable = x.state === 'completed' && x.exists;
       h += `<div class="mi dli${openable ? ' ok' : ''}${x.state === 'completed' && !x.exists ? ' gone' : ''}" data-dlid="${esc(x.id)}"${openable ? ` draggable="true" title="${L('اضغط للفتح، أو اسحبه إلى موقع أو مجلد', 'Click to open, or drag it onto a website or a folder')}"` : ''}>

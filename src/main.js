@@ -550,7 +550,7 @@ function makeView(tab, fromOpener) {
   wc.on('leave-html-full-screen', () => { const w = tab.win; w.htmlFs = false; w.win.setFullScreen(false); w.layout(); w.pushState(); });
   wc.on('render-process-gone', (e, d) => { if (d.reason !== 'clean-exit') { tab.title = T('تعطلت الصفحة، حدّثها', 'Page crashed, reload it'); upd(); } });
   wc.on('did-fail-load', (e, code, desc, url, isMain) => {
-    if (!isMain || code === -3) return;
+    if (!isMain || code === -3 || !desc) return;   // (without a description: the page is there, only the rest of it did not come)
     tab.failed = true; tab.title = T('تعذّر فتح الصفحة', 'Could not open page'); upd(); require('./failed')(wc, code, desc, url);
   });
   tab.view = view;
@@ -1430,7 +1430,7 @@ function setupDownloadIpc() {
     const part = uiWin(e).private ? uiWin(e).partition : null;
     return Promise.all(dl.sessionList().filter(r => samePart(r, part)).slice(0, 30).map(async r => ({
       id: r.id, name: r.name, state: r.state, paused: !!r.paused, received: r.received || 0, total: r.total || 0, speed: r.speed || 0,
-      canResume: r.canResume !== false, exists: r.state === 'completed' && r.path ? fs.existsSync(r.path) : true, icon: await fileIcon(r)
+      canResume: r.canResume !== false, error: r.error === 'proxy' ? r.error : '', exists: r.state === 'completed' && r.path ? fs.existsSync(r.path) : true, icon: await fileIcon(r)
     })));
   });
   ipcMain.on('dl:uiAct', (e, id, cmd) => {

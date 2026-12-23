@@ -27,7 +27,7 @@ function draw(p) {
   add(box, 'h1', p.why[0]); add(box, 'p', p.why[1]); add(box, 'p', p.url, 'url').dir = 'ltr';
   const b = add(box, 'button', p.again); add(box, 'small', p.desc).dir = 'ltr';
   if (p.offline) addEventListener('online', again);
-  if (/^https?:/i.test(p.url)) b.onclick = again; else return new Promise(done => { b.onclick = () => done(true); });   // (this page may not open a file: the browser does)
+  if (!/^file:/i.test(p.url)) b.onclick = again; else return new Promise(done => { b.onclick = () => done(true); });   // (this page may not open a file: the browser does)
 }
 module.exports = (wc, code, desc, url) => {
   css = css || ['tokens', 'failed'].map(n => fs.readFileSync(path.join(__dirname, 'ui', n + '.css'), 'utf8')).join('\n');
