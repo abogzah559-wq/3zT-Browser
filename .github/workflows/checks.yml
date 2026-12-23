@@ -180,6 +180,14 @@ jobs:
           E2E_ONLY: ${{ matrix.group }}
           TZT_PROFILE: ${{ runner.temp }}\profile
         run: node tests/e2e.mjs electron-bin/electron.exe . --store
+      - name: The engine of the big downloads, everything it has to do
+        if: always() && contains(matrix.group, 'downloads')
+        shell: pwsh
+        env: { SMALL_DISK: 'S:\' }
+        run: |
+          @("create vdisk file=`"$env:RUNNER_TEMP\small.vhd`" maximum=40 type=fixed", 'attach vdisk', 'create partition primary', 'format fs=ntfs quick label=small', 'assign letter=S') | Set-Content "$env:RUNNER_TEMP\small.txt" -Encoding ascii
+          diskpart /s "$env:RUNNER_TEMP\small.txt" | Out-Null
+          node tests/engine.mjs tools-cache/aria2c.exe
       - name: Nothing outside the test profile was touched
         if: always() && steps.plant.outcome == 'success'
         run: node tests/lib/untouched.mjs verify

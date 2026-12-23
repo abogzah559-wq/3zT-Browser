@@ -19,7 +19,7 @@ const item = name => { let p = ''; const on = {}; return { on: (k, f) => { on[k]
   getMimeType: () => '', getTotalBytes: () => 9, getReceivedBytes: () => 0, getState: () => 'progressing', isPaused: () => false, canResume: () => true, getETag: () => '', getLastModifiedTime: () => '', getStartTime: () => 1, setSavePath: v => { p = v; }, getSavePath: () => p, cancel() {}, pause() {}, resume() {} }; };
 const start = name => { const i = item(name), rec = dl.handle(i); return { i, rec, name: path.basename(i.getSavePath()) }; };
 /* a download aria2 has: Chromium's own one is gone */
-const big = name => { const s = start(name), r = Object.assign(s.rec, { engine: 'aria2', path: s.i.getSavePath(), part: s.i.getSavePath() + '.part' }); dl.live.delete(r.id); dl.ariaLive.set(r.id, { gid: r.id, rec: r }); fs.writeFileSync(r.part, r.id); fs.writeFileSync(r.part + '.aria2', ''); return r; };
+const big = name => { const s = start(name), r = Object.assign(s.rec, { engine: 'aria2', path: s.i.getSavePath(), part: s.i.getSavePath() + '.part' }); dl.live.delete(r.id); dl.ariaLive.set(r.id, { gid: r.id, rec: r }); fs.writeFileSync(r.part, r.id); fs.writeFileSync(r.part + '.aria2', 'what is left'); return r; };
 const stops = r => { dl.ariaLive.delete(r.id); Object.assign(r, { state: 'interrupted', canResume: true }); return r; };
 
 const one = start('film.zip'), two = start('film.zip'), dots = start('a.tar.gz'), dots2 = start('a.tar.gz'), bare = start('README'), bare2 = start('README');

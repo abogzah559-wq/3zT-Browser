@@ -364,10 +364,10 @@ async function renderTabSearch(d) {
     if (closed.length) h.push(`<div class="hd">${L('مقفولة مؤخراً', 'Recently closed')}</div>`);
     for (const x of closed) row(x);
     if (!rows.length) h.push(`<div class="note">${L('ما لقيت تبويب بهذا الاسم.', 'No tab matches.')}</div>`);
-    // while it opens, a few rows with each picture of the screen, in the room they will all need: a long list does not hold it up
-    cancelAnimationFrame(later); box.textContent = '';
-    const more = k => { box.insertAdjacentHTML('beforeend', h.splice(0, k).join('')); box.style.minHeight = h.length ? rows.length * 44 + 'px' : ''; if (h.length) later = requestAnimationFrame(() => more(k)); };
-    if (opening) later = requestAnimationFrame(() => { later = requestAnimationFrame(() => more(8)); }); else more(h.length);   // (the next picture is busy: the bar's layer grows over the page)
+    // while it opens, a few rows at a time, in the room they will all need: a long list does not hold it up
+    clearTimeout(later); box.textContent = '';
+    const more = k => { box.insertAdjacentHTML('beforeend', h.splice(0, k).join('')); box.style.minHeight = h.length ? rows.length * 44 + 'px' : ''; if (h.length) later = setTimeout(more, 20, k); };
+    if (opening) later = setTimeout(more, 20, 8); else more(h.length);   // (the next picture is busy: the bar's layer grows over the page)
   };
   const mark = n => { sel = n; box.querySelectorAll('.mi.sel').forEach(x => x.classList.remove('sel')); const b = box.querySelector(`[data-n="${n}"]`); if (b) b.classList.add('sel'); return b; };
   const go = n => { const r = rows[n]; if (!r) return; closeDrop(); ui.send('tabs:go', r.kind === 'closed' ? { closed: r.x.closed, url: r.x.url } : { win: r.x.win, id: r.x.id }); };

@@ -147,6 +147,14 @@ jobs:
           E2E_LANG: ${{ matrix.lang }}
           E2E_PROFILE: ${{ matrix.profile }}
         run: node tests/e2e.mjs "${{ steps.app.outputs.exe }}" --store
+      - name: The engine of the big downloads, everything it has to do
+        if: matrix.profile == 'heavy'
+        shell: pwsh
+        env: { SMALL_DISK: 'S:\' }
+        run: |
+          @("create vdisk file=`"$env:RUNNER_TEMP\small.vhd`" maximum=40 type=fixed", 'attach vdisk', 'create partition primary', 'format fs=ntfs quick label=small', 'assign letter=S') | Set-Content "$env:RUNNER_TEMP\small.txt" -Encoding ascii
+          diskpart /s "$env:RUNNER_TEMP\small.txt" | Out-Null
+          node tests/engine.mjs "$env:LOCALAPPDATA\Programs\3zT\resources\tools\aria2c.exe"
       - name: Opening with a link, 20 times
         if: matrix.profile == 'clean'
         env:

@@ -62,4 +62,4 @@ async function unzip(b, dir) {
   await Promise.all(Array.from({ length: 8 }, async () => { for (let j; (j = jobs.shift());) await j(); }));
 }
 
-module.exports = { parseCrx, unzip };
+module.exports = { parseCrx, unzip, idOfKey };
