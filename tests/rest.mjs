@@ -17,7 +17,7 @@ const open = async s => {
 const THEMES = ['anime', 'space', 'galaxy', 'matrix', 'fireflies', 'aurora', 'sunset', 'ocean', 'black', 'custom'];
 const theme = (c, t) => c.ev(`S.theme = '${t}', apply(), 1`);
 /* is anything on the page moving? the video's clock, the canvas and the background's own animation, one second apart */
-const now = c => c.ev(`JSON.stringify([bgv.currentTime, cv.toDataURL().length + cv.toDataURL().slice(-400), document.getAnimations().filter(a => a.playState === 'running').map(a => Math.round(a.currentTime))])`);
+const now = c => c.ev(`JSON.stringify([bgv.getAttribute('src') ? bgv.currentTime : stood, cv.toDataURL().length + cv.toDataURL().slice(-400), document.getAnimations().filter(a => a.playState === 'running').map(a => Math.round(a.currentTime))])`);
 const moves = async c => { const a = await now(c); await sleep(1000); return a !== await now(c); };
 
 const { br, c } = await open(sides[0]);
@@ -26,8 +26,11 @@ ok('someone is there: every moving background moves', Object.values(first).every
 await theme(c, 'anime'); await probe('idle&s=57'); await c.ev('present(), 1'); await sleep(5000);
 const still = {}; for (const t of THEMES.slice(0, 8)) { await theme(c, t); await sleep(300); still[t] = await moves(c); }
 ok('nobody for a minute: every one of them stands still', !Object.values(still).some(Boolean), JSON.stringify(still));
-await theme(c, 'anime'); await sleep(500); const stood = +await c.ev('bgv.currentTime');
-await c.ev(`new Promise(r => { window.__at = 0; const w = () => { if (!bgv.paused) __at = performance.timeOrigin + performance.now(); else setTimeout(w, 5); }; w(); r(1); })`);
+await probe('idle&s=0'); await theme(c, 'anime'); await poll(() => c.ev('!bgv.paused && bgv.currentTime > .5'), 8000, 30); await probe('idle&s=57'); await c.ev('present(), 1'); await poll(() => c.ev('bgv.paused'), 8000, 50);
+const shot = async () => pixels(Buffer.from((await c.send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64')), differ = (a, b, by) => { let n = 0; for (let y = 0; y < a.height; y++) for (let x = 0; x < a.width; x++) if (a.at(x, y).some((v, i) => Math.abs(v - b.at(x, y)[i]) > by)) n++; return 100 * n / (a.width * a.height); };
+const standing = await shot(), stood = +await c.ev('bgv.currentTime'); await poll(() => c.ev(`!bgv.getAttribute('src')`), 15000, 100); await sleep(300);
+const part = differ(standing, await shot(), 8); ok('the video is let go a while later, and its picture stays', await c.ev(`!bgv.getAttribute('src') && !!bgv.poster`) && part <= 1, `${part.toFixed(2)} % of the points differ`);
+await c.ev(`new Promise(r => { window.__at = 0; const w = () => { if (bgv.getAttribute('src') && bgv.readyState > 2 && bgv.currentTime > ${stood} + .01) __at = performance.timeOrigin + performance.now(); else setTimeout(w, 5); }; w(); r(1); })`);
 const touched = Date.now(); await probe('idle&s=0'); const at = await poll(() => c.ev('__at'), 5000, 20);
 ok('it goes on with the first touch, in this program or another', at && at - touched <= 300, `${Math.round(at - touched)} ms`);
 await sleep(300); const after = +await c.ev('bgv.currentTime'); ok('from where it stood', after > stood && after - stood < 1.5, `${stood} → ${after} s`);
@@ -51,9 +54,7 @@ if (sides[1]) {
   await probe('idle&s=0'); const mine = await shots(c); await br.quit();
   const old = await open(sides[1]), theirs = await shots(old.c); await old.br.quit();
   for (const t of THEMES) {
-    const a = mine[t], b = theirs[t]; let n = 0; const same = a.width === b.width && a.height === b.height;
-    if (same) for (let y = 0; y < a.height; y++) for (let x = 0; x < a.width; x++) if (a.at(x, y).some((v, i) => Math.abs(v - b.at(x, y)[i]) > 8)) n++;
-    const part = 100 * n / (a.width * a.height); ok(`${t}: the page looks as it did before`, same && part <= 1, same ? `${part.toFixed(2)} % of the points differ` : `${a.width}×${a.height}, ${b.width}×${b.height}`);
+    const a = mine[t], b = theirs[t]; const same = a.width === b.width && a.height === b.height, part = same ? differ(a, b, 8) : 100; ok(`${t}: the page looks as it did before`, same && part <= 1, same ? `${part.toFixed(2)} % of the points differ` : `${a.width}×${a.height}, ${b.width}×${b.height}`);
   }
 } else await br.quit();
 process.exit(report('rest'));

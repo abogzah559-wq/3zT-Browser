@@ -318,7 +318,8 @@ async function get(key){const d=await idb();return new Promise(r=>{const q=d.tra
 const bgi=$('bgi'),bgv=$('bgv'),box=$('tiles');
 box.addEventListener('wheel',e=>{box.scrollLeft-=e.deltaY;},{passive:true});
 let shownMedia=null,mediaURL,lastSrc=null;
-function playVideo(src){ bgi.style.display='none'; bgv.src=src; bgv.style.display='block'; if(!away&&!document.hidden) bgv.play().catch(()=>{}); }
+let film='', stood=0;   // the video's address, and where it stood when it was put away (rest)
+function playVideo(src){ film=src; stood=0; bgv.removeAttribute('poster'); bgi.style.display='none'; bgv.src=src; bgv.style.display='block'; if(!away&&!document.hidden) bgv.play().catch(()=>{}); }
 const painted=new Promise(r=>requestAnimationFrame(()=>setTimeout(r)));   // the clock and search box are on screen first
 async function showMedia(kind){
   await painted; if(shownMedia!==kind) return;
@@ -326,7 +327,7 @@ async function showMedia(kind){
   const b=await get('bg'); if(!b) return;
   if(mediaURL) URL.revokeObjectURL(mediaURL); mediaURL=URL.createObjectURL(b);
   if(b.type.startsWith('video')) playVideo(mediaURL);
-  else{bgv.pause();bgv.removeAttribute('src');bgv.style.display='none';bgi.src=mediaURL;bgi.style.display='block';}
+  else{film='';bgv.pause();bgv.removeAttribute('src');bgv.style.display='none';bgi.src=mediaURL;bgi.style.display='block';}
 }
 
 /* ---- fonts ---- */
@@ -467,7 +468,7 @@ function extraApply(){
   const kind=S.theme==='media'?'media':S.theme==='anime'?'anime':null;
   $('bgm').style.display=kind?'block':'none';
   if(kind&&shownMedia!==kind){ shownMedia=kind; showMedia(kind); }
-  if(!kind&&shownMedia){ shownMedia=null; bgv.pause(); }
+  if(!kind&&shownMedia){ shownMedia=null; film=''; bgv.removeAttribute('src'); bgv.load(); }
   if(S.src!==lastSrc){ lastSrc=S.src; loadTiles(); }
 }
 /* sliders: only touch what changed (one update per frame, save a moment later) instead of rebuilding the whole page */
@@ -546,15 +547,26 @@ async function takeImport(){
 takeImport();
 /* a new tab nobody looks at stops its video and its moving background: it is hidden, or for a minute nobody has touched
    the mouse or the keyboard, in this program or another. With the first touch they go on from where they were */
-const AWAY=60; let asking=0;
+const AWAY=60; let asking=0, storing=0;
 function rest(){
   cancelAnimationFrame(raf); raf=0; try{ bgv.pause(); }catch(e){} document.documentElement.classList.add('rest');
+  clearTimeout(storing); storing=setTimeout(putAway,8000);
+}
+/* a video that stands still keeps some 100 MB of pictures ready: a while later it is let go, with the picture it stood at in its place */
+async function putAway(){
+  if(!film||!bgv.getAttribute('src')||bgv.readyState<2) return;
+  const src=film, at=bgv.currentTime, c=new OffscreenCanvas(bgv.videoWidth,bgv.videoHeight), i=new Image(); c.getContext('2d').drawImage(bgv,0,0);
+  i.src=URL.createObjectURL(await c.convertToBlob()); try{ await i.decode(); }catch(e){}
+  if(film!==src||!bgv.paused||!(away||document.hidden)){ URL.revokeObjectURL(i.src); return; }
+  if(bgv.poster) URL.revokeObjectURL(bgv.poster); stood=at; bgv.poster=i.src; bgv.removeAttribute('src'); bgv.load();
 }
 function goOn(touched){
   clearTimeout(asking); if(document.hidden) return; away=false; tick(); document.documentElement.classList.remove('rest');
   if(touched) asking=setTimeout(present,AWAY*1000); else present();
   if(CANVAS.includes(S.theme)){ cancelAnimationFrame(raf); frame(); }
-  if(bgv.style.display==='block'&&bgv.src) bgv.play().catch(()=>{});
+  clearTimeout(storing); if(!film) return;
+  if(!bgv.getAttribute('src')){ bgv.src=film; bgv.currentTime=stood; }
+  bgv.play().catch(()=>{});
 }
 async function present(){
   clearTimeout(asking); const s=await tzt.idle(); clearTimeout(asking); if(document.hidden||away) return;
