@@ -2,6 +2,29 @@
 
 All notable changes to 3zT, newest first. Release notes are generated from this file.
 
+## 0.25.0
+
+### Added
+- A page that did not open says why in plain words (no internet, no such website, no answer, a certificate that cannot
+  be trusted), with a button to try again. When the internet comes back it opens by itself.
+
+### Changed
+- One look for every interface: the colours, corners, shadows, sizes of text and times of movement come from one file.
+  Every button shows when it is pointed at, pressed, reached with the keyboard or cannot be used, is at least 28 pixels
+  to press, and every text stands out enough from what is behind it.
+- The right-click menus of pages and tabs, and the questions of the browser, are its own and no longer Windows': the
+  same look, the side the language reads from, and the keyboard.
+- Movement is short, and there is none where Windows is set to show less of it (the background of the new tab page goes
+  on: it is a picture somebody chose).
+- The bar does less for the same: going to another tab touches two tabs, not all of them, and a menu is laid out once.
+- Downloads of 256 MB and more fetch their parts in an order that leaves no connection without work. On seven test
+  networks, 1 GB took between the same time and 39% less.
+
+### Fixed
+- Large downloads went past the proxy that is set in Windows. They take the way the pages take.
+- A large download that stopped because the disk was full failed again every time it was told to go on.
+- Titles and addresses written in the other direction lost their beginning when there was no room, not their end.
+
 ## 0.24.0
 
 ### Added

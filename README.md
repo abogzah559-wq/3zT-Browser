@@ -359,6 +359,8 @@ src/
                        crx.js opens a downloaded package)
   darkmode.js          which websites are dark by themselves (found out in preload-newtab.js)
   striptint.js         the current site's colour for the toolbar
+  menus.js             the right-click menus and the browser's questions, drawn by the toolbar (ui/ask.js)
+  failed.js            the page for a website that did not open (ui/failed.css)
   autoconsent.js       cookie popups: DuckDuckGo's Autoconsent and the rules a page needs
   default-browser.js   3zT as a browser of Windows
   pip.js               picture in picture: the tab's page moves into a small framed window showing only
@@ -387,13 +389,14 @@ src/
   passwords.js         encrypted password store
   consent-rules.json   the browser's own cookie-popup rules (Autoconsent format)
   legacy.js            names used before 0.22.0, read only to migrate existing installs
-  ui/                  toolbar and tab strip
+  ui/                  toolbar and tab strip; tokens.css has the colours, corners, shadows, sizes and times of every interface
   newtab/              internal pages (new tab, settings, history, downloads, passwords, task manager,
                        downloader window, reader view)
   inject/              scripts injected into Twitch (third-party) and TikTok / Instagram
   vendor/              Readability, tldts, Chrome Web Store support; Autoconsent (added at build time)
 scripts/               build_win.py, fetch_tools.mjs, fetch_autoconsent.mjs, make_app_bundle.py, sign-update.mjs, latest-json.mjs, check-commits.mjs
 tests/                 e2e.mjs, songid.mjs, social.mjs, social-layout.mjs, history.mjs, ytrules.mjs, update-test.mjs, upgrade.mjs, contract.mjs, startup.mjs, adblock.mjs, crx.mjs, dark.mjs, looks.mjs,
+                       style.mjs, faces.mjs, menus.mjs, frames.mjs, engine.mjs, downloads.mjs,
                        kill.mjs, leaks.mjs, dragging.mjs, rest.mjs, soak.mjs, media-tools.mjs, media-real.mjs, bench.mjs, speed.mjs, resources.mjs, dark-sites.mjs, site-check.mjs, site-report.mjs, fp-check.mjs; lib/ starts and stops browsers for them
 installer/             Inno Setup script, wizard images, in-app release notes (Arabic)
 ```
@@ -591,6 +594,8 @@ node tests/e2e.mjs node_modules\electron\dist\electron.exe .
 [`tests/adblock.mjs`](tests/adblock.mjs) checks the ad blocker's decisions on 200,000 addresses against a plain reading
 of the same lists, and [`tests/crx.mjs`](tests/crx.mjs) opens extension packages, damaged and hostile ones too.
 [`tests/downloads.mjs`](tests/downloads.mjs) starts downloads of the same name in every order.
+[`tests/style.mjs`](tests/style.mjs) finds any colour, corner, shadow, text size or time that does not come from
+[`src/ui/tokens.css`](src/ui/tokens.css) (stylelint).
 
 Every push to a release branch runs the browser from source on Windows
 ([`checks.yml`](.github/workflows/checks.yml)); `E2E_ONLY` picks parts of the test.
@@ -634,8 +639,15 @@ folder with an Arabic name. It
     pictures and the toolbar's colour;
 15. measures the window buttons, the clock, the date and the AI list from pictures, with every font, three window sizes
     and three display scales ([`tests/looks.mjs`](tests/looks.mjs));
-16. uninstalls and verifies removal, then runs the memory, speed and resource benchmarks;
-17. after publishing, installs older releases from GitHub and checks that they get the new one
+16. opens every interface in both languages, three window sizes and three scales, and looks for text cut off, parts
+    outside the window or over each other, buttons too small to press and text that is hard to read
+    ([`tests/faces.mjs`](tests/faces.mjs), contrast by axe-core); uses the menus and questions with the mouse and the
+    keyboard ([`tests/menus.mjs`](tests/menus.mjs)); and times the toolbar's frames with 30 tabs on a processor made four
+    times slower ([`tests/frames.mjs`](tests/frames.mjs));
+17. puts the engine of the large downloads through what it has to do: going on after a pause, a crash and a restart,
+    cookies, redirects, awkward servers, Arabic names, a full disk, a proxy ([`tests/engine.mjs`](tests/engine.mjs));
+18. uninstalls and verifies removal, then runs the memory, speed and resource benchmarks;
+19. after publishing, installs older releases from GitHub and checks that they get the new one
     ([`tests/after-release.mjs`](tests/after-release.mjs)).
 
 [`tests/media-real.mjs`](tests/media-real.mjs) runs the downloader engine against real YouTube and

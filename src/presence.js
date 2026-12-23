@@ -15,5 +15,5 @@ module.exports = ({ internalPage }) => {
     for (const come of waiting.splice(0)) come(true);
   }
   ipcMain.handle('user:idle', e => (internalPage(e) ? idle() : 0));
-  ipcMain.handle('user:back', e => internalPage(e) && new Promise(come => { waiting.push(come); if (!timer) timer = setInterval(look, 200); }));
+  ipcMain.handle('user:back', e => internalPage(e) && new Promise(come => { waiting.push(come); if (!timer) timer = setInterval(look, 100); }));
 };

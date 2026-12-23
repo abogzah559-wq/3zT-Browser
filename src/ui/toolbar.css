@@ -60,7 +60,10 @@ body.full #tabs{opacity:1;transform:none;pointer-events:auto}
 #drop .tsq svg{width:16px;height:16px;color:var(--dim);flex:none}
 #drop .tsq input{flex:1;min-width:0;height:28px;border:0;background:transparent;color:var(--text);font:inherit}
 #drop .tsl{padding:6px}
-#drop .tsl .mi{content-visibility:auto;contain-intrinsic-size:auto 46px}   /* (those further down are laid out when they come into view) */
+/* rows further down are laid out when they can be seen: a menu opens in a bar of 96 pixels, which has its size only a
+   picture later (not the first ones: one that is seen at once would be looked at twice) */
+#drop:not(.ctx) .mi:nth-child(n+8){content-visibility:auto;contain-intrinsic-height:auto 26px}
+#drop .tsl .mi:nth-child(n+6){content-visibility:auto;contain-intrinsic-height:auto 38px}
 #drop .tsw{flex:none;font-size:var(--f1);padding:1px 8px;border-radius:var(--round);background:var(--fill);color:var(--dim);white-space:nowrap}
 #drop .tsw.here{background:var(--soft);color:var(--text)}
 #drop .mi .u{display:block;font-size:var(--f1);color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:ltr;text-align:start}
@@ -118,7 +121,7 @@ body.loading #load::after{content:"";position:absolute;top:0;bottom:0;left:0;wid
 /* ---------- menus, lists, questions and notes: one look for all that lies over the page ---------- */
 #backdrop{position:fixed;inset:0;background:transparent}
 #drop,#toast,#perm{position:fixed;background:var(--panel);border:1px solid var(--line);border-radius:var(--r3);box-shadow:var(--s3);color-scheme:dark}
-#drop{--w:340px;contain:layout style;top:calc(var(--strip) - 4px);width:var(--w);max-height:calc(100vh - 70px);overflow:auto;padding:6px;scrollbar-width:thin;scrollbar-color:var(--press) transparent}
+#drop{--w:340px;contain:content;top:calc(var(--strip) - 4px);width:var(--w);max-height:calc(100vh - 70px);overflow:auto;padding:6px;scrollbar-width:thin;scrollbar-color:var(--press) transparent}
 #drop.wide{--w:400px}
 #drop.ctx{width:auto;min-width:230px;max-width:360px}
 #drop.ctx .mi{min-height:32px}

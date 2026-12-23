@@ -1,5 +1,5 @@
 /* ================= passwords ================= */
-(function ({ ipcRenderer }) {
+(function ({ ipcRenderer }, { look, en }) {
   const isPw = el => el instanceof HTMLInputElement && el.type === 'password';
   const isUserish = el => el instanceof HTMLInputElement && /^(text|email|tel|)$/i.test(el.type || 'text');
   const visible = el => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
@@ -34,19 +34,19 @@
     const r = field.getBoundingClientRect();
     const rtl = getComputedStyle(field).direction === 'rtl';
     shadow.innerHTML = `<style>
-      .m{position:fixed;min-width:240px;max-width:360px;background:#202127;color:#eee;border:1px solid rgba(255,255,255,.14);border-radius:12px;
-        box-shadow:0 12px 32px rgba(0,0,0,.45);padding:6px;font:13px "Segoe UI",Tahoma,sans-serif}
-      .h{padding:4px 8px 6px;font-size:11px;opacity:.6}
-      .i{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;cursor:pointer}
-      .i:hover{background:rgba(255,255,255,.1)}
-      .k{width:26px;height:26px;border-radius:50%;background:#2f3a52;display:grid;place-items:center;font-size:12px;flex:none}
-      .u{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.d{font-size:11px;opacity:.55}</style>
+      .m{${look}position:fixed;min-width:240px;max-width:360px;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:var(--r3);
+        box-shadow:var(--s3);padding:6px;font:var(--f2)/1.5 var(--face)}
+      .h{padding:4px 10px 6px;font-size:var(--f1);color:var(--dim)}
+      .i{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:var(--r2);cursor:pointer}
+      .i:hover{background:var(--hover)}.i:active{background:var(--press)}
+      .k{width:28px;height:28px;border-radius:var(--round);background:var(--soft);display:grid;place-items:center;font-size:var(--f1);flex:none}
+      .u{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.d{font-size:var(--f1);color:var(--dim)}</style>
       <div class="m" dir="auto" style="top:${Math.round(r.bottom + 4)}px;${rtl ? 'right:' + Math.round(innerWidth - r.right) : 'left:' + Math.round(r.left)}px">
-        <div class="h">3zT · كلمات السر المحفوظة</div>
+        <div class="h">3zT · ${en ? 'Saved passwords' : 'كلمات السر المحفوظة'}</div>
         ${list.map(a => `<div class="i" data-id="${a.id}"><span class="k">🔑</span><span><div class="u"></div><div class="d"></div></span></div>`).join('')}
       </div>`;
     shadow.querySelectorAll('.i').forEach((el, n) => {
-      el.querySelector('.u').textContent = list[n].username || '(بدون اسم مستخدم)';
+      el.querySelector('.u').textContent = list[n].username || (en ? '(no user name)' : '(بدون اسم مستخدم)');
       el.querySelector('.d').textContent = list[n].host + ' · ••••••••';
       el.addEventListener('mousedown', async ev => {
         ev.preventDefault(); ev.stopPropagation();

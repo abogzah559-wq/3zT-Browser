@@ -133,9 +133,13 @@ ipcMain.on('ahead:click', (e, own) => {
   ownLinks.set(k, Math.max(0, (ownLinks.get(k) || 0) + (own ? 1 : -1)));
 });
 
+/* the look of 3zT's own things inside a page: what ui/tokens.css says */
+let tokens = '';
+const look = () => tokens || (tokens = /:root\{([^}]*)\}/.exec(fs.readFileSync(path.join(__dirname, 'ui', 'tokens.css'), 'utf8'))[1].replace(/\/\*[^*]*\*\/|\n */g, ''));
+
 /* the parts a page asks for later, with what they need to know */
 const PARTS = {
-  passwords: () => ({}), translate: () => ({}), ahead: () => ({ wait: host.fast ? 65 : 100 }),
+  passwords: () => ({ look: look(), en: settings.data.lang === 'en' }), translate: () => ({}), ahead: () => ({ wait: host.fast ? 65 : 100 }),
   'empty-slots': (h, top) => ({ collapse: top && settings.data.adblock !== false && !allowed(h) }),
   'after-load': h => ({ reader: settings.data.reader !== false, cookies: settings.data.cookiePopups !== false && !allowed(h) })
 };

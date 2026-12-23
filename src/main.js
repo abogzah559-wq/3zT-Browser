@@ -717,7 +717,7 @@ function openExtPopup(w, id, rect) {
   const t = w.active(); if (t && t.view) t.view.webContents.focus();
   const pop = new BrowserWindow({
     parent: w.win, frame: false, focusable: false, skipTaskbar: true, resizable: false, show: false,
-    width: 360, height: 500, backgroundColor: '#202124', roundedCorners: true,
+    width: 360, height: 500, backgroundColor: '#18181f', roundedCorners: true,
     webPreferences: { contextIsolation: true, sandbox: true }
   });
   extPopup = pop;
