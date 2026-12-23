@@ -7,7 +7,8 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
 ### Added
 - The next page of a website is loaded ahead when the mouse rests on its link, one at a time, and opened from memory
   when it is clicked. Links that do something (signing out, a cart, a vote, a file) are never asked for without a click,
-  and nothing is loaded ahead on battery, with data saving on, or on websites that open their links themselves.
+  and nothing is loaded ahead on battery in the normal mode, with data saving on, or on websites that open their links
+  themselves.
 
 ### Changed
 - A web page waits for one short answer of the browser instead of two or more; what a page does not use at once
@@ -33,7 +34,7 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
 ### Fixed
 - TikTok: the buttons, the caption and the eye button jumped or flickered while the window changed size, and could be
   put in place and taken away again over and over. They are placed once, when the page has settled, and stay at their
-  distance from the window's edges meanwhile. A window smaller than 900 × 560 keeps TikTok's own layout.
+  distance from the window's edges meanwhile. A page smaller than 900 × 430 keeps TikTok's own layout.
 - A tab dragged to an edge of the screen left an invisible window behind.
 
 ## 0.23.0

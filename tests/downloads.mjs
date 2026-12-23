@@ -91,4 +91,12 @@ const last = big('end.zip'); put('end.zip', 'mine'); let third; jobs.set(last.id
 dl.ariaWatch(); for (let i = 0; i < 60 && !third; i++) await new Promise(r => setTimeout(r, 100));
 ok('three of a name at the last moment: three files', last.state === 'completed' && last.name === 'end (1).zip' && fs.readFileSync(last.path, 'utf8') === last.id && fs.readFileSync(at('end.zip'), 'utf8') === 'mine' && third.name === 'end (2).zip', `${last.name}, ${third && third.name}`);
 
+/* aria2 is about to end because everything is paused, and one of them is told to go on in that moment */
+{ const call = aria.call, end = aria.shutdown, timer = globalThis.setTimeout; let ended = 0; aria.shutdown = async () => { ended++; }; for (const r of dl.list()) r.paused = true;
+  const r = big('sleepy.zip'); globalThis.setTimeout = (f, ms, ...a) => timer(f, ms === 45000 ? 60 : ms, ...a);
+  aria.call = async (m, ...a) => { if (m === 'unpause') await new Promise(y => timer(y, 150)); return call(m, ...a); };
+  await dl.ariaAction(r, 'pause'); for (const x of dl.ariaLive.values()) x.rec.paused = true; dl.ariaRest(); await dl.ariaAction(r, 'resume', ses);
+  ok('told to go on just as aria2 is about to end: it stays, and goes on', !ended && !r.paused && dl.ariaLive.has(r.id), `ended ${ended} times`);
+  await dl.ariaAction(r, 'pause'); aria.call = async (m, ...a) => { if (m === 'unpause') throw new Error('no answer'); return call(m, ...a); }; await dl.ariaAction(r, 'resume', ses); await new Promise(y => timer(y, 200));
+  ok('and ends all the same when it did not go on', ended === 1 && r.paused, `ended ${ended} times`); globalThis.setTimeout = timer; Object.assign(aria, { call, shutdown: end }); }
 clearInterval(dl.ariaTimer); fs.rmSync(dir, { recursive: true, force: true }); process.exit(report('downloads'));

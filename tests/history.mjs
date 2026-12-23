@@ -7,8 +7,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { ok, report } from './lib/report.mjs';
 
+let shown = true; const waits = [];   // (has the browser shown a window?)
 const require = createRequire(import.meta.url), dir = fs.mkdtempSync(path.join(os.tmpdir(), '3zt-history-')), load = Module._load;
-Module._load = (name, ...a) => (name === 'electron' ? { app: { getPath: () => dir } } : load(name, ...a));
+Module._load = (name, ...a) => (name === 'electron' ? { app: { getPath: () => dir, once: (n, f) => (shown ? f() : waits.push(f)) } } : load(name, ...a));
 const { History } = require('../src/history.js'), file = path.join(dir, 'history.ndjson'), old = path.join(dir, 'history.json');
 const sleep = ms => new Promise(r => setTimeout(r, ms)), urls = async () => { const h = new History(); await h.ready; return h.list.map(x => `${x.url.slice(8)} ${x.title}`).join(', '); };
 const lines = () => fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).length, fresh = () => { for (const f of fs.readdirSync(dir)) fs.rmSync(path.join(dir, f)); };
@@ -28,7 +29,7 @@ for (let i = 0; i < 12100; i++) h.add('https://w/' + (i % 2), String(i)); await 
 ok('a long time without closing: the file is made short again', lines() === 8000 && h.list.length === 8000, `${lines()} lines`); h.end();
 
 fresh(); fs.writeFileSync(old, JSON.stringify([{ url: 'https://w/o1', title: 'O1', t: 1 }, { url: 'https://w/o2', title: 'O2', t: 2 }]));
-let free = held('rename', old); h = new History(); await h.ready; ok('the old file cannot be moved away: what is in it is there', h.list.length === 2 && fs.existsSync(old));
+let free = held('rename', old); h = new History(); await h.ready; await h.moved; ok('the old file cannot be moved away: what is in it is there', h.list.length === 2 && fs.existsSync(old));
 const free2 = held('rm', old); await h.clear(); free(); free2(); h.end(); ok('cleared then: it does not come back', await urls() === '' && !fs.existsSync(old), await urls());
 
 fresh(); fs.writeFileSync(file, Array.from({ length: 500 }, (_, i) => JSON.stringify({ url: 'https://w/' + i, title: '', t: i })).join('\n') + '\n');
@@ -38,4 +39,12 @@ free = held('readFile', file, 7); h = new History(); await h.ready; await h.remo
 
 fresh(); h = new History(); await h.ready; h.add('https://w/a', 'A'); await h.flush(); free = held('rename', file + '.tmp', 1); await h.keep(h.list); h.add('https://w/b', 'B'); await sleep(5600); free(); await h.writing; h.end();
 ok('a visit while the file is tried again is in it once', await urls() === 'w/a A, w/b B', await urls());
+const three = JSON.stringify([1, 2, 3].map(t => ({ url: 'https://w/o' + t, title: '', t })));
+fresh(); fs.writeFileSync(old, three); shown = false; h = new History(); await h.ready; h.add('https://w/a', 'A'); await h.flush(); await sleep(50);
+ok('no window yet (a version that may not start): the file of the version before is as it was', h.list.length === 4 && fs.readFileSync(old, 'utf8') === three && lines() === 1);
+shown = true; for (const f of waits.splice(0)) f(); await h.moved; ok('with the first window it is taken over', lines() === 4 && !fs.existsSync(old) && fs.existsSync(old + '.bak')); h.end();
+for (const busy of [false, true]) {
+  fresh(); fs.writeFileSync(old, three); h = new History(); await h.ready; await h.moved; if (busy) { h.add('https://w/a', 'A'); h.flush(); } h.clear(); await Promise.resolve(); await Promise.resolve(); h.end(); await sleep(100);
+  ok(`cleared${busy ? ' while a visit was written' : ''}, and the browser closes in the same moment: nothing comes back`, await urls() === '', await urls());
+}
 console.error = log; fs.rmSync(dir, { recursive: true, force: true }); process.exit(report('history'));

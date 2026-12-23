@@ -658,6 +658,7 @@ async function nextPage() {
   let seen = [];
   const srv = http.createServer((q, r) => {
     if (q.url !== '/favicon.ico') seen.push(`${q.url} ${q.headers['sec-purpose'] ? 'ahead' : 'asked'}`);
+    if (q.url === '/script') { r.setHeader('Access-Control-Allow-Origin', '*'); return r.end('1'); }
     if (q.url === '/moved') { r.writeHead(302, { Location: 'http://localhost:8793/elsewhere' }); return r.end(); }
     // (as many websites: nothing stored, and no scripts but its own)
     r.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store', 'Content-Security-Policy': "script-src 'nonce-x'; require-trusted-types-for 'script'" });
@@ -680,6 +681,9 @@ async function nextPage() {
     ok('loading ahead: the page of the link under the mouse is there when it is clicked, asked for once', /prefetch/.test(there || '') && ms < 400 && JSON.stringify(seen) === '["/other?x ahead","/next ahead"]', `${ms} ms (the website takes 500), ${JSON.stringify(seen)}`);
     await click(await over(5)); await sleep(400); await click(await over(5)); await sleep(500); seen = []; await over(4);
     ok('loading ahead: stops on a website that opens its links itself', !seen.length && await c.ev(`location.pathname`) === '/in-place', JSON.stringify(seen));
+    // what a page loads ahead for itself (scripts of its next page, often from a server of their own) is its own business
+    seen = []; const own = await c.ev(`new Promise(r => { const l = document.createElement('link'); l.rel = 'prefetch'; l.href = 'http://localhost:8793/script'; l.onload = () => r('loaded'); l.onerror = () => r('stopped'); document.head.append(l); setTimeout(() => r('nothing'), 4000); })`);
+    ok('loading ahead: what a website loads ahead for itself from another server arrives', own === 'loaded' && seen.join() === '/script ahead', `${own}, ${seen.join()}`);
     c.close();
   } finally { srv.close(); }
 }

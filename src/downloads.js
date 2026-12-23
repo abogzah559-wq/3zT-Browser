@@ -253,7 +253,7 @@ class DownloadManager {
     switch (cmd) {
       case 'pause': if (gid) { try { await this.aria.call('forcePause', gid); rec.paused = true; rec.speed = 0; } catch (e) {} } break;
       case 'resume':
-        if (gid) { try { await this.aria.call('unpause', gid); rec.paused = false; this.ariaWatch(); } catch (e) {} }
+        if (gid) { clearTimeout(this.resting); try { await this.aria.call('unpause', gid); rec.paused = false; this.ariaWatch(); } catch (e) { this.ariaRest(); } }
         else if (rec.state === 'interrupted' || rec.paused) await this.ariaRestart(rec, ses);
         break;
       case 'cancel': case 'remove': case 'delete':
