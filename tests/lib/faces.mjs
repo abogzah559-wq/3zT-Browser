@@ -19,7 +19,7 @@ export const SITE = `http://127.0.0.1:${srv.address().port}`;
 
 /* a browser with a long history, its settings in one language */
 export async function open(exe, app, { lang, port = 9461, dir }) {
-  await makeProfile('heavy', { dir, tabs: 1, settings: { lang, bounds: { x: 20, y: 20, width: 1366, height: 768 } } });
+  await makeProfile('heavy', { dir, tabs: 1, settings: { lang, dlAsk: false, bounds: { x: 20, y: 20, width: 1366, height: 768 } } });
   const b = launch({ exe, app, profile: dir, port, args: JSON.parse(process.env.E2E_ARGS || '[]'), env: { TZT_E2E: '1' } }); await b.firstPage(); await sleep(3000);
   return b;
 }
@@ -73,7 +73,7 @@ export const FACES = [
   ['downloads', own('downloads'), 'downloads.html'],
   ['task manager', own('tasks'), 'tasks.html'],
   ['passwords, none kept', own('passwords'), 'passwords.html'],
-  ['reader', async b => { await site(b, '/article'); await sleep(1500); await bar(b, `ui.send('reader:toggle'), 1`); await sleep(2500); }, 'reader.html'],
+  ['reader', async b => { await site(b, '/article'); await poll(async () => !(await bar(b, `$('readerBtn').hidden`)), 8000, 100); await bar(b, `ui.send('reader:toggle'), 1`); await sleep(2500); }, 'reader.html'],
   ['a page that did not open', async b => { await b.go('http://127.0.0.1:9/', false); await sleep(2500); }, 'failed'],
   ['downloader', async b => { await own('downloads')(b); await inPage(b, 'downloads.html', `tzt.mediaWindow(), 1`); await sleep(2500); }, 'media.html', async b => { const t = await b.find('media.html', 2); if (t) { const c = await connect(t); await c.ev(`document.getElementById('wClose').click(), 1`); c.close(); await sleep(800); } }],
   ['private window', async b => { await bar(b, `ui.send('tab', 'incognito'), 1`); await poll(async () => (await bars(b)).length > 1, 9000, 200); await sleep(1500); }, 'toolbar 2', async b => { const t = (await bars(b))[0]; const c = await connect(t); if (await c.ev(`S.private`)) await c.ev(`document.getElementById('wClose').click(), 1`); c.close(); await sleep(800); }]

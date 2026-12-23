@@ -44,4 +44,4 @@ for (const lang of LANGS) {
   }
   await b.quit();
 }
-done(); report('faces');
+done(); process.exit(report('faces'));

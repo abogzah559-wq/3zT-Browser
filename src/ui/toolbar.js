@@ -367,7 +367,7 @@ async function renderTabSearch(d) {
     // while it opens, a few rows at a time, in the room they will all need: a long list does not hold it up
     clearTimeout(later); box.textContent = '';
     const more = k => { box.insertAdjacentHTML('beforeend', h.splice(0, k).join('')); box.style.minHeight = h.length ? rows.length * 44 + 'px' : ''; if (h.length) later = setTimeout(more, 20, k); };
-    if (opening && !document.hidden) later = setTimeout(more, 20, 8); else more(h.length);   // (the next picture is busy: the bar's layer grows over the page)
+    if (opening && !document.hidden) later = setTimeout(more, 20, 4); else more(h.length);   // (the next picture is busy: the bar's layer grows over the page)
   };
   const mark = n => { sel = n; box.querySelectorAll('.mi.sel').forEach(x => x.classList.remove('sel')); const b = box.querySelector(`[data-n="${n}"]`); if (b) b.classList.add('sel'); return b; };
   const go = n => { const r = rows[n]; if (!r) return; closeDrop(); ui.send('tabs:go', r.kind === 'closed' ? { closed: r.x.closed, url: r.x.url } : { win: r.x.win, id: r.x.id }); };
@@ -401,7 +401,7 @@ let dropAt = null, wide = innerWidth;
 function place(anchor) {
   if (openKind === 'ctx') return;
   dropAt = anchor;
-  const s = $('drop').style, sug = openKind === 'sug', r = (sug ? $('omni') : anchor).getBoundingClientRect();
+  const s = $('drop').style, sug = openKind === 'sug', r = (sug ? $('omni') : anchor.hidden ? $('menuBtn') : anchor).getBoundingClientRect();
   s.width = sug ? r.width + 'px' : '';
   // under its button, inside the window; its width is what toolbar.css says (--w), so nothing has to be laid out to know it
   s.left = sug ? r.left + 'px' : `clamp(8px,${en() ? `${r.right}px - var(--w)` : r.left + 'px'},100vw - var(--w) - 8px)`;
@@ -808,7 +808,7 @@ function askPerm(q) {
       <div class="pf"><button data-pc="ignore">${L('إلغاء', 'Cancel')}</button></div>`;
   } else if (q.type === 'screen') {
     const screens = q.sources.filter(x => x.screen), winds = q.sources.filter(x => !x.screen);
-    const grid = arr => arr.map(x => `<button class="ps" data-pick="${esc(x.id)}" title="${esc(x.name)}">${x.thumb ? `<img src="${esc(x.thumb)}" alt="">` : '<span class="pe"></span>'}<span>${esc(x.name)}</span></button>`).join('');
+    const grid = arr => arr.map(x => `<button class="ps" data-pick="${esc(x.id)}" title="${esc(x.name)}">${x.thumb ? `<img src="${esc(x.thumb)}" alt="">` : '<span class="pe"></span>'}<span class="cut-off">${esc(x.name)}</span></button>`).join('');
     el.innerHTML = `<div class="ph">${pIco('screen')}<span><b>${esc(q.host)}</b> ${L('يبي يشوف شاشتك. اختر وش تشارك:', 'wants to see your screen. Choose what to share:')}</span></div>
       ${screens.length ? `<div class="pg-t">${L('الشاشة كاملة', 'Entire screen')}${q.audio ? ` <small>${L('(مع صوت الجهاز)', '(with computer sound)')}</small>` : ''}</div><div class="pg">${grid(screens)}</div>` : ''}
       ${winds.length ? `<div class="pg-t">${L('نافذة', 'A window')}</div><div class="pg">${grid(winds)}</div>` : ''}

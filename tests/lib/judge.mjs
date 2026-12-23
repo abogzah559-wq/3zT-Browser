@@ -19,7 +19,7 @@ async function judge(o) {
   const RANGE = document.createRange();
   for (const e of all) {
     const own = [...e.childNodes].filter(n => n.nodeType === 3 && n.data.trim()); if (!own.length) continue;
-    const s = css(e), dots = s.textOverflow === 'ellipsis' || s.webkitLineClamp !== 'none', theirs = e.closest('[dir=auto],[dir=ltr],.ltr,.cut-off,.tt,a,.host,.path,[data-sg],.tc,[data-ext],[data-dlid]');
+    const s = css(e), dots = s.textOverflow === 'ellipsis' || s.webkitLineClamp !== 'none', theirs = e.closest('[dir=auto],[dir=ltr]:not(html,body),.ltr,.cut-off,.tt,a,.host,.path,[data-sg],.tc,[data-ext],[data-dlid]');
     if (s.overflowX !== 'visible' && e.scrollWidth > e.clientWidth + 1 && !/auto|scroll/.test(s.overflowX) && !(dots && theirs && (e.clientWidth > 60 || e.closest('.tab')))) faults.push(`cut ${say(e)} ${e.scrollWidth} > ${e.clientWidth}`);   // (of a title at least a word or two must be left; tabs get as narrow as there are many)
     if (dots && s.overflowX !== 'visible' && s.whiteSpace.startsWith('nowrap')) { const n = own[0], at = n.data.search(/\S/), b = box(e); RANGE.setStart(n, at); RANGE.setEnd(n, at + 1); const r = RANGE.getBoundingClientRect(); if (r.width && (r.right < b.left + 1 || r.left > b.right - 1)) faults.push(`cut the beginning of ${say(e)}`); }
     for (const n of own) { RANGE.selectNodeContents(n); const r = RANGE.getBoundingClientRect(), v = view(e); if (!r.width) continue;
