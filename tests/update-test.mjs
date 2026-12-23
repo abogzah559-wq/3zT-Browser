@@ -5,13 +5,14 @@
 //             closed; opened again meanwhile, the browser waits for it and opens by itself
 //   held      another program is using the app folder: the version there stays and opens, the update goes in later
 //   light     the app folder alone (same Electron): swapped when the browser closes
+//   open      the setup started by a person while the browser is open: the browser is closed, and the version goes in
 //   broken    a light update that cannot start: after two tries the version before it is back, with its data, and
 //             the broken one is not downloaded again
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import { sleep, poll } from './lib/browser.mjs';
 import { ok, report, results } from './lib/report.mjs';
-import { PROFILE, UPDATE, DIR, json, version, updateFile, appLog, running, start, ev, opened, close, stopAll, bundle, release, pending } from './lib/installed.mjs';
+import { PROFILE, UPDATE, DIR, json, version, updateFile, appLog, running, start, ev, opened, close, setup, stopAll, bundle, release, pending } from './lib/installed.mjs';
 
 const [appJson, nextSetup, nextVer] = process.argv.slice(2);
 const bump = n => nextVer.replace(/\d+$/, x => +x + n);
@@ -114,6 +115,13 @@ async function broken(name, v, main) {
   rel.close();
 }
 
+async function open() {
+  start(9340); ok('open: the browser is open', !!await opened(9340));
+  const at = Date.now(); setup(nextSetup);
+  ok('open: the setup closed it and is done', !running().length && version() === nextVer, `${version()}, ${running().length} processes, ${Math.round((Date.now() - at) / 1000)} s`);
+  start(9341); ok('open: it opens again', !!await opened(9341) && await close(), appLog(4));
+}
+
 const finish = async () => { await stopAll(); process.exit(report('update', results.every(r => r.pass) ? '' : '--- app log ---\n' + appLog())); };
 setTimeout(() => { ok('finished in time', false, '20 minutes'); finish(); }, 20 * 60000).unref();
 try {
@@ -121,5 +129,6 @@ try {
   await light();
   await broken('broken', bump(2), `throw new Error('broken on purpose');`);
   await broken('crashing', bump(3), 'process.crash();');
+  await open();
 } catch (e) { ok('no crash in the test', false, e && e.stack || e); }
 await finish();
