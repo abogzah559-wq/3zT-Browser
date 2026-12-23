@@ -80,7 +80,9 @@ ok('nor does one that is paused when the window closes', !has('waits.zip.part') 
   ok('a cancelled download stays cancelled when aria2\'s answer comes late', r.state === 'cancelled' && !has('late.zip.part'), r.state); }
 /* the browser closes */
 { const mine = big('mine.zip'), shut = big('shut.zip'), whole = big('whole.zip'); for (const r of [shut, whole]) Object.defineProperty(r, 'partition', { value: 'p6' }); Object.assign(whole, { total: 9, received: 9 }); await dl.stopAll();
-  ok('closing the browser: a private window\'s unfinished download leaves nothing, the others stay to go on', has('mine.zip.part') && has('whole.zip.part') && !has('shut.zip.part')); for (const r of [mine, shut, whole]) dl.ariaLive.delete(r.id); }
+  ok('closing the browser: a private window\'s unfinished download leaves nothing, the others stay to go on', has('mine.zip.part') && has('whole.zip.part') && !has('shut.zip.part')); for (const r of [mine, shut, whole]) dl.ariaLive.delete(r.id);
+  const last = big('last.zip'); last.paused = true; Object.defineProperty(last, 'partition', { value: 'p7' }); dl.forgetPartition('p7'); await dl.stopAll();   // (its window was the last one: the browser closes at once)
+  ok('nor does one that was paused in the last window', !has('last.zip.part') && !has('last.zip.part.aria2') && !dl.dropping.size); }
 const kept = stops(big('kept.zip')); kept.state = 'completed'; dl.clear();
 ok('a finished download\'s neighbour of that name is not touched', has('kept.zip.part'));
 

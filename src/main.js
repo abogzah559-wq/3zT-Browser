@@ -2214,7 +2214,7 @@ let ariaClosing = false;
 app.on('before-quit', e => {
   saveAll();
   MEDIA.close();
-  // aria2 first closes cleanly (a few hundred ms), then the browser quits
+  // aria2 first writes down where it stopped (about 100 ms), then the browser quits
   if (dl && dl.ariaRunning() && !ariaClosing) { ariaClosing = true; e.preventDefault(); dl.stopAll().finally(() => app.quit()); }
 });
 // a downloaded update is installed silently once the browser has closed
