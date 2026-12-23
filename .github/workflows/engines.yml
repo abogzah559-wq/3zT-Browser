@@ -1,0 +1,28 @@
+name: Download engines
+
+# aria2 against Mister Download Manager (GPL-3.0, a program of its own): fetched here, never part of the source.
+on:
+  push: { branches: ['check/engines*'] }
+permissions: { contents: read }
+jobs:
+  look:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: What there is
+        shell: pwsh
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          foreach ($r in 'anefzaoui/misterdownloadmanager', 'aria2/aria2', 'Shopify/toxiproxy') {
+            "== $r"; gh api "repos/$r" --jq '[.license.spdx_id, .stargazers_count, .pushed_at, .created_at] | @tsv'
+            gh api "repos/$r/releases?per_page=4" --jq '.[] | [.tag_name, .prerelease, .published_at] | @tsv'
+            gh api "repos/$r/releases/latest" --jq '.assets[] | [.name, .size, .digest] | @tsv'
+          }
+          gh release download -R anefzaoui/misterdownloadmanager -p '*' -D mdm
+          Get-ChildItem mdm | Format-Table Name, Length
+          Get-ChildItem mdm -Filter *.zip | ForEach-Object { Expand-Archive $_.FullName "x\$($_.BaseName)" -Force }
+          Get-ChildItem x -Recurse -File | Format-Table FullName, Length
+          $cli = Get-ChildItem x -Recurse -Filter '*cli*.exe' | Select-Object -First 1 -ExpandProperty FullName
+          "CLI $cli"
+          if ($cli) { & $cli --version; & $cli --help; foreach ($c in 'get', 'resume', 'config') { "== $c"; & $cli $c --help } }
+          exit 0
