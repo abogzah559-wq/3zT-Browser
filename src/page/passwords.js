@@ -1,5 +1,5 @@
 /* ================= passwords ================= */
-(function ({ ipcRenderer }, cfg, first) {
+(function ({ ipcRenderer }) {
   const isPw = el => el instanceof HTMLInputElement && el.type === 'password';
   const isUserish = el => el instanceof HTMLInputElement && /^(text|email|tel|)$/i.test(el.type || 'text');
   const visible = el => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
@@ -67,7 +67,7 @@
     if (accounts.length && document.activeElement === el) showMenu(el, accounts);
   };
   document.addEventListener('focusin', e => into(e.target), true);
-  if (first) into(first);   // (the box you were in when this was asked for)
+  into(document.activeElement);   // (the box you were in when this came)
   document.addEventListener('focusout', () => setTimeout(hideMenu, 150), true);
   document.addEventListener('keydown', e => { if (e.key === 'Escape') hideMenu(); }, true);
   addEventListener('scroll', hideMenu, true);

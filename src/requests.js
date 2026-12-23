@@ -8,6 +8,7 @@
 const { app, webContents } = require('electron');
 const { settings } = require('./settings');
 const { hostOf } = require('./urls');
+const { site } = require('./domains');
 const Kept = require('./kept');
 
 const FIREFOX_UA = process.platform === 'win32'
@@ -97,14 +98,17 @@ async function askHints(wc) {
 const hintsFor = url => { const v = hints(); return v && /^(https:|http:\/\/(127\.0\.0\.1|localhost|\[::1\])[:/])/i.test(url) ? { 'sec-ch-ua': v.ua, 'sec-ch-ua-mobile': v.mobile, 'sec-ch-ua-platform': v.platform } : {}; };
 /* Electron allows one listener with one filter: pages and frames. For a while it is every request:
      while a sign-in page is open: what it loads has to come from the same browser as the page itself
-     when the browser itself asks for a download: such requests have no type of their own to filter by */
-const states = new WeakMap();   // session -> { every, signIn: the clock that looks whether one is still open, download }
+     while a download or a service worker is asked for: these come without hints too, and there is no filter for them */
+const states = new WeakMap();   // session -> { every, signIn: the clock that looks whether one is still open, bare: ids of the requests that have none }
+const bare = d => d.resourceType === 'other' || (d.resourceType === 'script' && d.webContentsId === undefined);
 function listen(ses) {
-  const s = states.get(ses), every = !!s.signIn || !!s.download;
+  const s = states.get(ses), every = !!s.signIn || s.bare.size > 0;
   if (s.every === every) return;
   s.every = every;
   ses.webRequest.onBeforeSendHeaders(every ? { urls: WEB } : { urls: WEB, types: ['mainFrame', 'subFrame'] }, (d, cb) => {
     const h = d.requestHeaders;
+    if (s.bare.delete(d.id)) listen(ses);
+    if (h['Sec-Purpose'] && leaves(d, h)) return cb({ cancel: true });
     if (SIGNIN_HOST.test(hostOf(d.url))) {
       h['User-Agent'] = FIREFOX_UA;
       for (const k of Object.keys(h)) if (/^sec-ch-ua/i.test(k)) delete h[k];   // Firefox sends no client hints
@@ -116,15 +120,19 @@ function listen(ses) {
     cb({ requestHeaders: Object.assign(h, hintsFor(d.url)) });
   });
 }
+/* a page loaded ahead stays on its website: an address there that only sends on to another one is followed when it is clicked */
+const leaves = (d, h) => {   // (what a page's own rules ask for says so in its tags; where that sends on to has none)
+  const at = pages.get(d.webContentsId); return !!at && !!at.url && !('Sec-Speculation-Tags' in h) && site(hostOf(d.url)) !== site(hostOf(at.url)); };
 const signInOpen = ses => webContents.getAllWebContents().some(wc => !wc.isDestroyed() && wc.session === ses && wc.mainFrame.framesInSubtree.some(f => SIGNIN_HOST.test(hostOf(f.url))));
 
 return {
   FIREFOX_UA, SIGNIN_HOST, posted, askHints, hintsFor,
-  /* before the browser asks for a download itself */
-  download(ses) { const s = states.get(ses); if (!s) return; clearTimeout(s.download); s.download = setTimeout(() => { s.download = null; listen(ses); }, 10000); listen(ses); },
   watch(ses) {
-    states.set(ses, { every: null, signIn: null }); listen(ses);
-    ses.webRequest.onBeforeRequest({ urls: [...WEB, 'ws://*/*', 'wss://*/*'] }, before);
+    const s = { every: null, signIn: null, bare: new Kept(50) }; states.set(ses, s); listen(ses);
+    ses.webRequest.onBeforeRequest({ urls: [...WEB, 'ws://*/*', 'wss://*/*'] }, (d, cb) => {
+      if (bare(d)) { s.bare.set(d.id, 1); listen(ses); setTimeout(() => { if (s.bare.delete(d.id)) listen(ses); }, 5000); }   // (one that is stopped never gets to its headers)
+      before(d, cb);
+    });
   },
   /* before the browser closes */
   flush() { if (saving) { clearTimeout(saving); saving = null; settings.save(); } }

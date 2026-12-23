@@ -25,9 +25,9 @@ const EXT = require('./extensions');
 
 module.exports = host => {
 /* the files of src/page/, kept in memory; the comment at their top stays here */
-const files = new Map();
+const files = new Map(), at = name => path.join(__dirname, 'page', name), bare = text => text.replace(/^\/\*[\s\S]*?\*\/\s*/, '').trimEnd();
 function file(name) {
-  if (!files.has(name)) files.set(name, fs.readFileSync(path.join(__dirname, 'page', name), 'utf8').replace(/^\/\*[\s\S]*?\*\/\s*/, '').trimEnd());
+  if (!files.has(name)) files.set(name, bare(fs.readFileSync(at(name), 'utf8')));
   return files.get(name);
 }
 const code = (name, ...values) => `try{(${file(name + '.js')}\n)(${values.map(v => JSON.stringify(v)).join()})}catch(e){}\n`;
@@ -156,8 +156,8 @@ ipcMain.handle('sb:get', (e, id) => (isYT(senderHost(e)) && settings.data.sponso
 
 return {
   senderHost, isYTAny, darkOf,
-  /* the files are read while nothing waits */
-  warm() { for (const n of ['click', 'fingerprint', 'chrome', 'passkeys', 'passwords', 'empty-slots', 'after-load']) file(n + '.js'); },
+  /* what every page needs is read while nothing waits */
+  warm() { for (const n of ['click.js', 'fingerprint.js', 'chrome.js', 'passkeys.js', 'empty-slots.js', 'after-load.js', 'ahead.js']) fs.readFile(at(n), 'utf8', (e, text) => { if (!e && !files.has(n)) files.set(n, bare(text)); }); },
   /* tell open YouTube tabs about changed switches */
   push(tabs) { for (const t of tabs) if (t.view && !t.view.webContents.isDestroyed() && isYT(hostname(t.url))) t.view.webContents.send('site:update', ytCfg()); }
 };

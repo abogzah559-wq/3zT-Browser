@@ -14,11 +14,11 @@ const path = require('path');
 const { makeStore } = require('./store');
 
 class DownloadManager {
-  constructor({ app, settings, notify, aria = null, log = () => {}, asking = () => {} }) {
+  constructor({ app, settings, notify, aria = null, log = () => {}, headers = () => ({}) }) {
     this.app = app;
     this.aria = aria;                 // Aria2 (src/aria2.js), or null
     this.log = log;
-    this.asking = asking;             // (session) => void   just before the browser itself asks for a file
+    this.headers = headers;           // (address) => what a request for a file that no page asks for has to carry (requests.js)
     this.ariaLive = new Map();        // id -> { gid, rec } of a download aria2 is doing (rec kept: a private window's list may be gone)
     this.ariaTimer = null;
     this.ariaAsked = 0;      // downloads being given to aria2 right now
@@ -283,13 +283,12 @@ class DownloadManager {
     this.store.save();
     return true;
   }
-  fetchAgain(ses, url) { this.asking(ses); ses.downloadURL(url); }
+  fetchAgain(ses, url) { ses.downloadURL(url, { headers: this.headers(url) }); }
   // continue a download that stopped (also after restarting the browser)
   resumeLater(rec, ses) {
     let offset = 0; try { offset = fs.statSync(rec.path).size; } catch (e) {}
     if (!rec.path || !offset || !rec.urlChain || !rec.urlChain.length) { this.fetchAgain(ses, rec.url); this.remove(rec.id); return; }
     this.pendingResume = rec.id;
-    this.asking(ses);
     ses.createInterruptedDownload({
       path: rec.path, urlChain: rec.urlChain, mimeType: rec.mime || '', offset, length: rec.total || 0,
       lastModified: rec.lastModified || '', eTag: rec.etag || '', startTime: rec.startTime || 0

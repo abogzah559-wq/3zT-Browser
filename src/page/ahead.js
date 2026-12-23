@@ -5,14 +5,23 @@
 (function ({ webFrame, ipcRenderer }, { wait }, first) {
   const WORLD = 1203;   // (with a policy of its own: many websites allow no script element but theirs)
   webFrame.setIsolatedWorldInfo(WORLD, { name: 'ahead', securityOrigin: location.origin, csp: "script-src 'unsafe-inline'" });
-  // asking for these does something, or they are files: never without a click
-  const DOES = /(^|[^a-z])((log|sign)[-_]?(in|out|off|on|up)|delete|remove|unsubscribe|subscribe|cart|basket|checkout|buy|order|pay|vote|like|follow|report|flag|hide|fave|favou?rite|save|add|edit|confirm|cancel|accept|approve|reject|activate|verify|join|leave|download|export|print|share|action|do|cmd|op|auth|token|csrf|nonce)([^a-z]|$)/i;
+  /* Asking for some addresses does something: never without a click. What gives them away: a word anywhere in them, also
+     inside another ("logoutUser"), or a word that says nothing in the name of an article ("how-to-buy-a-used-car") but
+     does in a short one ("mark-read/9") */
+  const DOES = /(log|sign)[-_ ]?(in|out|off|on|up)|delet|remov|subscri|add[-_ ]?to|cart|basket|token|csrf|nonce/i;
+  const SHORT = /^((buy|order|pay|vote|like|unlike|flag|hide|save|add|edit|new|create|update|set|reset|clear|del|undo|mark|join|leave|print|share|send|reply|actions?|do|cmd|op|auth|oauth|sso|session|switch|toggle|on|off|start|stop|run|close|dismiss|block|mute|pin|rate|lang|language|locale|currency|theme|out|go|goto|away|exit|link|url|redir|r|click|track)$|(up|down)vote|checkout|purchas|favou?rit|bookmark|(un)?follow|report$|confirm|cancel|accept|approv|reject|(de)?activat|enabl|disabl|verif|download|export|(un)?install|upload|reboot|restart|shutdown|redirect)/;
+  const ARABIC = /خروج|دخول|تسجيل|حذف|إزالة|ازالة|إلغاء|الغاء|إضافة|اضافة|سلة|شراء|متابعة|إعجاب|اعجاب|تصويت|تأكيد|تاكيد|إبلاغ|تحميل|تنزيل|اللغة/;
   const FILE = /\.(zip|exe|msi|rar|7z|gz|dmg|apk|pdf|docx?|xlsx?|pptx?|mp3|mp4|mkv|iso|csv|xml|json|jpe?g|png|gif|webp|svg)$/i;
+  const does = text => DOES.test(text) || text.split(/[/?&=;]/).some(part => {
+    const words = part.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(/[^\p{L}]+/u).filter(Boolean); return words.length < 5 && (words.some(w => SHORT.test(w)) || ARABIC.test(part)); });
+  // the same page in another language: many websites keep the one that was asked for last
+  const TONGUE = /^\/(ar|en|fr|de|es|it|pt|ru|tr|fa|ur|hi|zh|ja|ko|nl|sv|pl|id|ms|he|el|uk|cs|ro|hu|da|fi|no|vi|th|bn)([-_][a-z]{2,4})?(?=\/|$)/i, tongue = path => (path.match(TONGUE) || [''])[0].toLowerCase();
   const here = () => location.href.split('#')[0];
   function good(a) {
     let u, words; try { u = new URL(a.href); words = decodeURIComponent(u.pathname + u.search); } catch (e) { return ''; }
-    if (u.origin !== location.origin || DOES.test(words) || FILE.test(u.pathname)) return '';
-    if ((a.target && a.target !== '_self') || a.hasAttribute('download') || a.hasAttribute('onclick') || a.getAttribute('role') === 'button' || a.dataset.method || a.dataset.confirm) return '';
+    if (u.origin !== location.origin || FILE.test(u.pathname) || does(words) || tongue(u.pathname) !== tongue(location.pathname)) return '';
+    if ((a.target && a.target !== '_self') || a.hasAttribute('download') || a.hasAttribute('onclick') || a.hasAttribute('hreflang') || a.relList.contains('nofollow') || a.getAttribute('role') === 'button' || a.dataset.method || a.dataset.confirm) return '';
+    const says = (a.textContent.trim() || a.title || a.getAttribute('aria-label') || '').slice(0, 60); if (says.length < 30 && does(says)) return '';
     u.hash = ''; return u.href === here() ? '' : u.href;
   }
   let now = '', timer = 0, off = false, owns = 0;

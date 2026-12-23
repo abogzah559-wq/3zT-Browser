@@ -41,6 +41,7 @@ jobs:
       - run: node tests/songid.mjs
       - run: node tests/adblock.mjs
       - run: node tests/crx.mjs
+      - run: node tests/history.mjs
       - run: node tests/media-tools.mjs
 
   startup:

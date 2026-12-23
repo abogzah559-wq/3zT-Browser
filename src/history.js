@@ -4,15 +4,15 @@
  * after every page: with 8,000 visits in it, 900 KB each time.)
  *   {"url":…,"title":…,"t":…}             a visit
  *   {"url":…,"title":…,"t":…,"again":1}   its title or time changed since
- * A line that was cut short by a crash is passed over. The file is written anew when the browser opens and it has grown
- * past MANY lines, and when something is deleted from it.
+ * A line that was cut short by a crash is passed over. The file is written anew when it has grown past MANY lines, and
+ * when something is deleted from it.
  */
 const fs = require('fs');
 const path = require('path');
 const { app } = require('electron');
 const { Writer } = require('./store');
 
-const KEEP = 8000, MANY = 10000, SOON = 250;
+const KEEP = 8000, MANY = 12000, SOON = 250, LATER = 3000;
 
 /* one line's meaning */
 function put(list, x) {
@@ -35,16 +35,24 @@ class History {
     this.file = path.join(dir, 'history.ndjson'); this.before = path.join(dir, 'history.json');
     this.list = null; this.early = [];   // (what happens before the file has been read)
     this.lines = ''; this.timer = null; this.writing = Promise.resolve();
-    this.whole = new Writer(this.file, () => this.list.map(x => line(x)).join(''));
+    this.changed = null;                 // the visit whose title or time changed since it was written
+    this.long = 0;                       // lines in the file
+    this.blind = false;                  // the file is there and could not be read: it is not written anew then
+    this.whole = new Writer(this.file, () => this.list.map(x => line(x)).join(''), { again: () => this.rewrite() });
     this.ready = this.load().catch(e => { console.error('history', e.message); this.list = this.list || []; });
   }
+  /* both files; one that is held by another program for a moment is asked for again */
+  async read() {
+    const one = async f => { for (let i = 0; ; i++) try { return await fs.promises.readFile(f, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return ''; if (i === 5) throw e; await new Promise(r => setTimeout(r, 300)); } };
+    const [text, old] = await Promise.all([one(this.file), one(this.before)]), { list, lines } = parse(text);
+    return { list: old ? this.merge(list, old) : list, lines, old, cut: !!text && !text.endsWith('\n') };
+  }
   async load() {
-    const read = f => fs.promises.readFile(f, 'utf8').catch(() => ''), [text, old] = await Promise.all([read(this.file), read(this.before)]);
-    const { list, lines } = parse(text);
-    if (text && !text.endsWith('\n')) this.lines = '\n' + this.lines;
-    this.list = old ? this.merge(list, old) : list;
+    const { list, lines, old, cut } = await this.read().catch(e => { this.blind = true; console.error('history', e.message); return { list: [], lines: 0 }; });
+    this.list = list; this.long = lines; if (cut) this.lines = '\n' + this.lines;
     for (const f of this.early.splice(0)) f();
     this.cut();
+    if (this.blind) return;
     if (old) { await this.rewrite(); if (!this.whole.changed) await fs.promises.rename(this.before, this.before + '.bak').catch(e => console.error('history', e.message)); }
     else if (lines > MANY) await this.rewrite();
   }
@@ -63,36 +71,54 @@ class History {
   }
   visit(url, title, t) {
     const last = this.list.at(-1), again = !!last && last.url === url;
-    if (again) last.t = t; else this.list.push({ url, title: title || '', t });
-    this.cut(); this.append(line(this.list.at(-1), again));
+    if (again) { last.t = t; this.change(last); return; }
+    this.list.push({ url, title: title || '', t }); this.cut(); this.append(line(this.list.at(-1)));
   }
   /* the title of the page that was opened last */
   retitle(url, title) {
     if (!this.list) { this.early.push(() => this.retitle(url, title)); return; }
     const last = this.list.at(-1); if (!last || last.url !== url || last.title === title) return;
-    last.title = title; this.append(line(last, true));
+    last.title = title; this.change(last);
   }
-  async remove(url) { await this.ready; await this.keep(this.list.filter(x => x.url !== url)); }
+  /* one line for all that changed in a while: some titles blink */
+  change(x) { this.changed = x; if (!this.timer) this.timer = setTimeout(() => this.flush(), LATER); }
+  async remove(url) {
+    await this.ready;
+    if (this.blind) try { await this.flush(); this.list = (await this.read()).list; } catch (e) { console.error('history', e.message); return; }
+    await this.keep(this.list.filter(x => x.url !== url));
+  }
   async clear() { await this.ready; await this.keep([]); }
-  /* (what is deleted is not left in the old file either) */
-  async keep(list) { this.list = list; await Promise.all([this.rewrite(), fs.promises.rm(this.before + '.bak', { force: true }).catch(() => {})]); }
+  async keep(list) {
+    this.list = list; this.blind = false; await this.rewrite();
+    this.old = [this.before, this.before + '.bak']; await this.forget();
+  }
+  /* what is deleted is not left in the files of the versions before this one either; one that is held: again when the browser closes */
+  async forget() { for (const f of [...this.old]) try { await fs.promises.rm(f, { force: true }); this.old = this.old.filter(x => x !== f); } catch (e) { console.error('history', e.message); } }
 
-  append(text) { this.lines += text; if (!this.timer) this.timer = setTimeout(() => this.flush(), SOON); }
+  /* what is not in the file yet */
+  rest() { const text = this.lines + (this.changed ? line(this.changed, true) : ''); this.lines = ''; this.changed = null; return text; }
+  append(text) {
+    this.lines = this.rest() + text; this.long++;
+    clearTimeout(this.timer); this.timer = setTimeout(() => this.flush(), SOON);
+  }
   flush() {
     clearTimeout(this.timer); this.timer = null;
     return (this.writing = this.writing.then(async () => {
-      const text = this.lines; if (!text) return; this.lines = '';
+      if (this.changed) this.long++;
+      const text = this.rest(); if (!text) return;
       try { await fs.promises.appendFile(this.file, text); } catch (e) { console.error('save failed history', e.message); this.lines = text + this.lines; }
-    }));
+    })).then(() => (this.long > MANY && !this.blind ? this.rewrite() : undefined));
   }
   rewrite() {
-    return (this.writing = this.writing.then(() => { this.lines = ''; this.whole.save(); return this.whole.flush(); }));
+    return (this.writing = this.writing.then(() => { this.rest(); this.long = this.list.length; this.whole.save(); return this.whole.flush(); }));
   }
   /* the moment the browser closes */
   end() {
     clearTimeout(this.timer); this.timer = null;
-    if (this.whole.changed || this.whole.writing) { this.lines = ''; this.whole.end(); return; }
-    if (this.lines) try { fs.appendFileSync(this.file, this.lines); this.lines = ''; } catch (e) { console.error('save failed history', e.message); }
+    const text = this.rest();
+    if (this.whole.changed || this.whole.writing) this.whole.end();
+    else if (text) try { fs.appendFileSync(this.file, text); } catch (e) { console.error('save failed history', e.message); }
+    for (const f of this.old || []) try { fs.rmSync(f, { force: true }); } catch (e) {}
   }
 }
 module.exports = { History };

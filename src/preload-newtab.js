@@ -148,7 +148,7 @@ if (WEB && !(SUB && CAPTCHA_FRAME)) {
   /* What the browser answers for this page: the only thing it waits for. A frame of the same site as the page around it
      has the same answer, and takes it from there (this script's own world in that page: no page can read it) */
   let page = null;
-  if (SUB) try { page = parent.origin === origin ? parent.forFrames : null; } catch (e) {}   // (another site's page: not allowed)
+  if (SUB) try { page = parent.origin === origin && Object.hasOwn(parent, 'forFrames') ? parent.forFrames : null; } catch (e) {}   // (another site's page: not allowed; and not an element of that name)
   if (!page) try { page = ipcRenderer.sendSync('page:boot', location.hostname) || {}; } catch (e) { page = {}; }
   const { all = [], own = [] } = page;
   globalThis.forFrames = { all, dark: SUB ? page.dark : page.dark === 'light' ? 'light' : page.dark === 'off' ? '' : 'new' };
@@ -283,8 +283,8 @@ function website(page, fold) {
   setTimeout(fold, 1000);   // (a page that takes long to come)
   // passwords: once you are in a box to type in, or click in a page that has one for a password
   const passwords = need('passwords');
-  document.addEventListener('focusin', e => { if (e.target instanceof HTMLInputElement) passwords(e.target); }, true);
-  document.addEventListener('pointerdown', () => { if (document.querySelector('input[type=password]')) passwords(null); }, true);
+  document.addEventListener('focusin', e => { if (e.target instanceof HTMLInputElement) passwords(); }, true);
+  document.addEventListener('pointerdown', () => { if (document.querySelector('input[type=password]')) passwords(); }, true);
   // translation
   const translate = need('translate'); let language = '';
   ipcRenderer.on('tr:start', (e, l) => { language = l; translate(() => language); });

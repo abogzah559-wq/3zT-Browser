@@ -67,6 +67,7 @@
     let started = false;
     const look = () => { if (started || !document.documentElement) return; try { if (document.querySelector(SIGNS)) { started = true; go(); } } catch (e) {} };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', look, { once: true }); else look();
-    window.addEventListener('load', () => { look(); setTimeout(look, 2500); }, { once: true });
+    const loaded = () => { look(); setTimeout(look, 2500); };
+    if (document.readyState === 'complete') loaded(); else window.addEventListener('load', loaded, { once: true });
   }
 })

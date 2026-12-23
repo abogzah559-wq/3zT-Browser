@@ -1017,7 +1017,7 @@ function contextMenu(tab, p) {
     for (const s of (p.dictionarySuggestions || []).slice(0, 5)) items.push({ label: s, click: () => wc.replaceMisspelling(s) });
     if (items.length) items.push({ type: 'separator' });
   }
-  const save = url => { REQ.download(wc.session); wc.downloadURL(url); };
+  const save = url => wc.downloadURL(url);
   if (p.linkURL) {
     items.push({ label: T('فتح الرابط في تبويب جديد', 'Open link in new tab'), click: () => w.createTab(p.linkURL, { activate: false, after: tab.id }) });
     items.push({ label: T('فتح الرابط في نافذة جديدة', 'Open link in new window'), click: () => newWindow({ url: p.linkURL }) });
@@ -2282,11 +2282,12 @@ function forgetAmbient() {
 
 /* what the first website needs to find in place */
 async function prepareForWeb() {
+  SITES.warm();
   // big downloads go to aria2, shipped next to the video tools (resources/tools)
   const toolsDir = app.isPackaged ? path.join(process.resourcesPath, 'tools') : path.join(SRC, '..', 'tools-cache');
   const dlLog = (...a) => console.log('[3zT downloads]', ...a);
   const aria = new (require('./aria2').Aria2)({ exe: path.join(toolsDir, process.platform === 'win32' ? 'aria2c.exe' : 'aria2c'), log: dlLog });
-  dl = new (require('./downloads').DownloadManager)({ app, settings, asking: REQ.download, notify: dlNotify, aria, log: dlLog });
+  dl = new (require('./downloads').DownloadManager)({ app, settings, headers: REQ.hintsFor, notify: dlNotify, aria, log: dlLog });
   linkCleaner = new (require('./cleanlinks').LinkCleaner)(userDir('clean-links'), log);
   socialLayout = new (require('./sociallayout').SocialLayout)(userDir('social-layout'), log);
   const windowOf = wc => { const t = wc && tabOfWc(wc); return t && !t.win.win.isDestroyed() ? t.win.win : undefined; };

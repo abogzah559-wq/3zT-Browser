@@ -13,9 +13,10 @@ const { app } = require('electron');
 
 /* one file, written whole. text: what belongs in it now
      save    soon                 flush      now; settles when it is on the disk
-     end     on the spot, for the moment the browser closes: nothing written before it can come after it */
+     end     on the spot, for the moment the browser closes: nothing written before it can come after it
+   again: how it is tried again when it failed */
 class Writer {
-  constructor(file, text, { wait = 800, sure = true } = {}) { Object.assign(this, { file, text, wait, sure, timer: null, changed: false, writing: null, turn: 0 }); }
+  constructor(file, text, { wait = 800, sure = true, again } = {}) { Object.assign(this, { file, text, wait, sure, again: again || (() => this.flush()), timer: null, changed: false, writing: null, turn: 0 }); }
   save() { this.changed = true; if (!this.timer) this.timer = setTimeout(() => this.flush(), this.wait); }
   flush() {
     clearTimeout(this.timer); this.timer = null;
@@ -32,14 +33,14 @@ class Writer {
   }
   failed(e) {
     console.error('save failed', path.basename(this.file), e.message);
-    this.changed = true; if (!this.timer) this.timer = setTimeout(() => this.flush(), 5000);   // held for a moment by another program: again, and at the latest when the browser closes
+    this.changed = true; if (!this.timer) this.timer = setTimeout(this.again, 5000);   // held for a moment by another program: again, and at the latest when the browser closes
   }
   end() {
     clearTimeout(this.timer); this.timer = null;
     if (!this.changed && !this.writing) return;
     this.turn++; this.changed = false;
     try {
-      if (this.writing) fs.rmSync(this.file + '.tmp', { force: true });
+      if (this.writing) try { fs.rmSync(this.file + '.tmp', { force: true }); } catch (e) {}
       fs.writeFileSync(this.file + '.end', this.text()); fs.renameSync(this.file + '.end', this.file);
     } catch (e) { this.failed(e); }
   }
