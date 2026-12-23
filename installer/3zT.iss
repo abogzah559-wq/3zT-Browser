@@ -44,8 +44,11 @@ WizardStyle=modern dark
 WizardSizePercent=100
 WizardImageFile=wizard.png
 WizardSmallImageFile=wizard-small.png
-; close a running 3zT before updating it
+; close a running 3zT before updating it. Windows is asked who uses a file only when a program of ours is running
+; (RegisterExtraCloseApplicationsResources below): asked about every file just after the browser has closed, it
+; sometimes never answers, and the update stays half way (seen on Windows Server 2022 and 2025)
 CloseApplications=yes
+CloseApplicationsFilter=-
 RestartApplications=no
 ; one setup at a time: a second one, for example downloaded while a silent update runs, waits or ends
 SetupMutex=3zTBrowserSetup
@@ -122,6 +125,50 @@ var
 function UpdFile(Name: String): String;
 begin
   Result := ExpandConstant('{userappdata}\3zT Browser\update\') + Name;
+end;
+
+{ a program that is running cannot be opened for writing }
+function InUse(Name: String): Boolean;
+var
+  F: TFileStream;
+begin
+  Result := False;
+  if not FileExists(Name) then Exit;
+  try
+    F := TFileStream.Create(Name, fmOpenReadWrite or fmShareDenyNone);
+    F.Free;
+  except
+    Result := True;
+  end;
+end;
+
+{ the browser that started a silent update is still closing: it gets 15 seconds. What still runs then is closed }
+procedure RegisterExtraCloseApplicationsResources();
+var
+  Names: TStringList;
+  Tool: TFindRec;
+  Dir: String;
+  I, Tries, Running: Integer;
+begin
+  Names := TStringList.Create;
+  Names.Add(ExpandConstant('{app}\{#AppExe}'));
+  Dir := ExpandConstant('{app}\resources\tools\');
+  if FindFirst(Dir + '*.exe', Tool) then
+  begin
+    repeat Names.Add(Dir + Tool.Name); until not FindNext(Tool);
+    FindClose(Tool);
+  end;
+  for Tries := 0 to 75 do
+  begin
+    Running := 0;
+    for I := 0 to Names.Count - 1 do if InUse(Names[I]) then Running := Running + 1;
+    if (Running = 0) or not WizardSilent then Break;
+    Sleep(200);
+  end;
+  Log(Format('Programs of 3zT still running: %d', [Running]));
+  if Running > 0 then for I := 0 to Names.Count - 1 do
+    if InUse(Names[I]) then RegisterExtraCloseApplicationsResource(False, Names[I]);
+  Names.Free;
 end;
 
 { a folder can be held for a moment by a copy of the browser that is closing, or by an antivirus }
