@@ -5,14 +5,15 @@
 //             closed; opened again meanwhile, the browser waits for it and opens by itself
 //   held      another program is using the app folder: the version there stays and opens, the update goes in later
 //   light     the app folder alone (same Electron): swapped when the browser closes
-//   open      the setup started by a person while the browser is open: the browser is closed, and the version goes in
+//   open      the setup over an open browser: a silent one changes nothing, one run by hand asks for it to be closed
 //   broken    a light update that cannot start: after two tries the version before it is back, with its data, and
 //             the broken one is not downloaded again
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import { sleep, poll } from './lib/browser.mjs';
+import { fileURLToPath } from 'node:url';
+import { OUT, sleep, poll } from './lib/browser.mjs';
 import { ok, report, results } from './lib/report.mjs';
-import { PROFILE, UPDATE, DIR, json, version, updateFile, appLog, running, start, ev, opened, close, setup, stopAll, bundle, release, pending } from './lib/installed.mjs';
+import { PROFILE, UPDATE, DIR, TEMP, json, version, updateFile, appLog, running, main, start, ev, opened, close, setup, stopAll, bundle, release, pending } from './lib/installed.mjs';
 
 const [appJson, nextSetup, nextVer] = process.argv.slice(2);
 const bump = n => nextVer.replace(/\d+$/, x => +x + n);
@@ -115,11 +116,28 @@ async function broken(name, v, main) {
   rel.close();
 }
 
+/* the setup over an open browser */
 async function open() {
+  const was = version();
   start(9340); ok('open: the browser is open', !!await opened(9340));
-  const at = Date.now(); setup(nextSetup);
-  ok('open: the setup closed it and is done', !running().length && version() === nextVer, `${version()}, ${running().length} processes, ${Math.round((Date.now() - at) / 1000)} s`);
-  start(9341); ok('open: it opens again', !!await opened(9341) && await close(), appLog(4));
+  let code = 0; try { setup(nextSetup); } catch (e) { code = e.status; }
+  ok('open: a silent setup leaves the open browser and its files alone', code !== 0 && version() === was && !fs.existsSync(DIR + '/resources/app.setup') && !lock() && !!await opened(9340, 5000), `exit code ${code}, ${version()}`);
+
+  // a person runs it: it asks for the browser to be closed, and goes on when it is
+  const log = OUT + '/by-hand.log', said = () => { try { return fs.readFileSync(log, 'utf8'); } catch (e) { return ''; } }, asked = () => said().split('3zT is still running').length - 1;
+  const press = name => { const r = JSON.parse(execFileSync('python', [fileURLToPath(new URL('lib/press.py', import.meta.url)), '3zt-browser-setup', name]).toString()); if (r.pressed) console.log('pressed', name); return r; };
+  let last;
+  const copy = `${TEMP}/3zT-Browser-Setup.exe`; fs.copyFileSync(nextSetup, copy);   // (the name people download)
+  const hand = spawn(copy, ['/SP-', '/LANG=en', '/LOG=' + log], { stdio: 'ignore' });
+  await poll(() => { if (!asked()) for (const b of ['Next', 'Install']) if ((last = press(b)).pressed) break; return asked(); }, 60000, 1500);
+  ok('by hand: the setup asks for the open browser to be closed', asked() === 1, JSON.stringify(press('?')).slice(0, 600));
+  press('OK'); await sleep(3000);
+  ok('by hand: OK while it is still open asks again, and nothing was changed', asked() === 2 && version() === was && !!await opened(9340, 5000), `asked ${asked()} times`);
+  await close(); press('OK');
+  ok('by hand: the browser closed, it goes on', await poll(() => version() === nextVer && /Installation process succeeded/.test(said()), 120000), version());
+  await poll(() => press('Finish').pressed, 20000, 1000);
+  ok('by hand: the browser opens at the end', !!await poll(() => main(), 20000) && await poll(() => hand.exitCode !== null, 20000), JSON.stringify(last).slice(0, 300));
+  await sleep(3000); await close();
 }
 
 const finish = async () => { await stopAll(); process.exit(report('update', results.every(r => r.pass) ? '' : '--- app log ---\n' + appLog())); };
