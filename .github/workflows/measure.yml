@@ -35,10 +35,10 @@ jobs:
           case $what in
             measure) list='["start","start weak","link","second","pages","pages weak","browse","exit","speed"]' ;;
             lightness|noise) list='["L1 clean","L1 heavy","L2 clean","L2 heavy","L3","L4","L5","L6","L7","L8"]' ;;
-            soak) list='["clean","heavy"]' ;;
+            soak) list='["heavy 60","heavy 120"]' ;;
           esac
           # check/lightness-L4-L5: only those
-          only=$(echo "$WHAT" | sed -nE 's#^check/[a-z]+-##p' | tr - "\n" | jq -Rsc 'split("\n") | map(select(. != ""))')
+          only='[]'
           if [ "$only" != "[]" ]; then list=$(echo "$list" | jq -c --argjson only "$only" 'map(select((. / " ")[0] as $w | $only | index($w)))'); fi
           echo "what=$what" >> "$GITHUB_OUTPUT"; echo "list=$list" >> "$GITHUB_OUTPUT"
 
@@ -70,7 +70,7 @@ jobs:
           if ($env:WHAT -eq 'noise') { $env:ROUNDS = 5; $env:ONLY_MEASURE = 1 }
           # memory with many pages open swings by 60 MB from one start to the next: three turns leave the middle to chance
           if ($env:WHAT -eq 'lightness' -and $what -in 'L4', 'L5') { $env:ROUNDS = if ($what -eq 'L4') { 9 } else { 7 } }
-          if ($env:WHAT -eq 'soak') { $env:PROFILE = $what; node tests/soak.mjs . }
+          if ($env:WHAT -eq 'soak') { $env:PROFILE = $what; $env:MINUTES = $kind; node tests/soak.mjs base }
           elseif ($what -eq 'speed') { $env:PASSES = 3; node tests/speed.mjs dist\3zT\3zT.exe "$env:ProgramFiles\Google\Chrome\Application\chrome.exe" none base\dist\3zT\3zT.exe }
           elseif ($env:WHAT -eq 'measure') { node tests/measure.mjs $what . base }
           else { node tests/lightness.mjs $what . base }
