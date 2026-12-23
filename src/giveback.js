@@ -20,8 +20,8 @@ module.exports = ({ bars }) => {
     gone = 0;
     if (!clean) { v8.setFlagsFromString('--expose-gc'); clean = vm.runInNewContext('gc'); v8.setFlagsFromString('--no-expose-gc'); }
     clean(); setTimeout(clean, 1000);   // (what the first one frees lets go of more)
-    for (const { debugger: d } of bars()) {
-      try { d.attach('1.3'); try { await d.sendCommand('HeapProfiler.collectGarbage'); } finally { d.detach(); } } catch (e) {}   // (its window is closing, or somebody looks into it)
+    for (const wc of bars()) {
+      try { const d = wc.debugger; d.attach('1.3'); try { await d.sendCommand('HeapProfiler.collectGarbage'); } finally { d.detach(); } } catch (e) {}   // (its window is closing, or somebody looks into it)
     }
   }
   app.on('web-contents-created', (e, wc) => wc.once('destroyed', () => { if (++gone >= MANY) soon(); }));
