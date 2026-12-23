@@ -40,8 +40,8 @@ const settings = { extensions: [ext], extPatchLevel: 4, extImported: true, bookm
 const session = { windows: [{ bounds: { x: 60, y: 40, width: 1200, height: 700 }, active: 7, tabs: Array.from({ length: 8 }, (_, i) => ({ url: `http://site.test/tab${i}`, title: 'Tab ' + i })) }] };
 await freshProfile({ 'settings.json': settings, 'session.json': session });
 fs.mkdirSync(ext, { recursive: true });
-fs.writeFileSync(path.join(ext, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: 'Marker', version: '1.0', content_scripts: [{ matches: ['http://*/*'], js: ['mark.js'], run_at: 'document_start' }] }));
-fs.writeFileSync(path.join(ext, 'mark.js'), 'document.documentElement.dataset.marker = "here";');
+fs.writeFileSync(path.join(ext, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: 'Marker', version: '1.0', action: { default_popup: 'own.html' }, content_scripts: [{ matches: ['http://*/*'], js: ['mark.js'], run_at: 'document_start' }] }));
+fs.writeFileSync(path.join(ext, 'mark.js'), 'document.documentElement.dataset.marker = "here";'); fs.writeFileSync(path.join(ext, 'own.html'), '<!doctype html><title>own</title><p>own page</p>');
 const lists = new AdBlocker(path.join(dir, 'adblock')); await lists.load();
 await lists.refresh(async () => new Response(Array.from({ length: 12000 }, (_, i) => `||host${i}.example^`).join('\n') + '\n||only-in-the-list.test^\n'), true);
 
@@ -80,6 +80,21 @@ for (const [what, url, link] of [['the last page', 'http://site.test:99999/'], [
   const works = bar && await poll(() => seen.told['/good'], 10000, 100), after = bar && await poll(() => bar.ev('S.tabs.length === ' + (n + 1)), 5000, 200);
   if (bar) bar.close(); await b.quit();
   ok(`an address that is not one, ${what} (${url || link}): the window opens with its tabs, and websites load`, n >= 2 && works && after, `window ${!!bar}, tabs ${n}, a website ${!!works}, its tab ${!!after}`);
+}
+/* an extension's own page closes itself, also after it has gone on inside itself: its small window, and a tab */
+{
+  fs.writeFileSync(path.join(dir, 'session.json'), JSON.stringify({ windows: [{ ...session.windows[0], active: 0, tabs: [{ url: 'http://site.test/tab0', title: 'Tab 0' }] }] }));
+  const b = launch({ exe, app: app[0], port: 9448, args: [...JSON.parse(process.env.E2E_ARGS || '[]'), '--no-proxy-server', `--host-resolver-rules=MAP *.test 127.0.0.1:${srv.address().port}`] });
+  const bar = await connect(await b.find('ui/toolbar.html', 40)), own = u => /^chrome-extension:.*own\.html/.test(u), done = [];
+  const id = await poll(() => bar.ev(`ui.invoke('ext:list').then(l => (l.find(x => x.name === 'Marker') || {}).id)`), 10000, 200);
+  for (const [open, on] of [['small', ''], ['small', `location.hash = '#two'`], ['small', `history.pushState(1, '', '#three')`], ['tab', `location.hash = '#two'`]]) {
+    await bar.ev(open === 'small' ? `ui.send('ext:popup', { id: '${id}', rect: { x: 300, y: 10, w: 30, h: 30 } }), 1` : `ui.send('tab', 'go', { text: 'chrome-extension://${id}/own.html', newTab: true }), 1`);
+    const t = await b.find(own, 20); if (!t) { done.push(open + ' never opened'); continue; }
+    const c = await connect(t); await sleep(500); await c.ev(on || '1', true); await sleep(300); await c.ev('window.close(), 1'); c.close();
+    done.push(await poll(async () => !(await b.targets()).some(x => own(x.url)), 4000) ? '' : `${open} after "${on}" stays`);
+  }
+  await poll(() => bar.ev('S.tabs.length === 1'), 4000, 100); const tabs = await bar.ev('S.tabs.length'), which = await bar.ev('S.tabs.map(t => t.url).join(" ")'); bar.close(); await b.quit();
+  ok("an extension's own page can close itself: its small window, and a tab", !!id && !done.some(Boolean) && tabs === 1, done.filter(Boolean).join(', ') || `${tabs} tab(s) left: ${which}`);
 }
 srv.close();
 const all = (what, name) => ok(name, fine[what] === ROUNDS, `${fine[what]} of ${ROUNDS}`);

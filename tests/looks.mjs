@@ -51,6 +51,8 @@ async function buttons() {
     await set('lang', lang); await set('winSide', side); await set('winY', y); await sleep(450);
     const want = side === 'auto' ? (lang === 'en' ? 'right' : 'left') : side;
     for (const [name, t] of windows) { const c = await connect(t);
+      // (a window that is covered shows no pictures, and its opening movement, 3 px, stands still: measured where it comes to rest)
+      await c.ev(`document.getAnimations().forEach(a => a.effect.getTiming().iterations !== Infinity && a.finish()), 1`);
       for (const wh of y ? SIZES.slice(0, 1) : SIZES) for (const s of y ? [1] : SCALES) {
         await size(c, wh, s); await sleep(y || s > 1 ? 40 : 330);
         const r = JSON.parse(await c.ev(RECTS)), at = `${name} ${lang} ${side} ${y} ${wh[0]}×${s}: ${JSON.stringify(r)}`;

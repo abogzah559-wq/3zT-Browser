@@ -52,7 +52,8 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
   put in place and taken away again over and over. They are placed once, when the page has settled, and stay at their
   distance from the window's edges meanwhile. A page smaller than 900 × 430 keeps TikTok's own layout.
 - A page that closed itself (`window.close()`, as pages for signing in and paying do) left a dead tab behind, and the
-  toolbar stopped following the tabs. Its tab closes with it.
+  toolbar stopped following the tabs. Its tab closes with it. A website still cannot close a tab you opened yourself and went
+  on in; the pages of extensions can close themselves, as in Chrome. A page that had the whole screen gives it back.
 - A tab dragged to an edge of the screen left an invisible window behind.
 - A large download that stopped because the disk was full could be gone on with and end "complete" with parts missing
   inside, or stop again every time. What it had is taken away at once, and it begins again.

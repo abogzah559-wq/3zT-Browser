@@ -13,6 +13,8 @@ const WEB = /^https?:$/.test(location.protocol);
 // they check the page for any change, and a changed one fails its check after showing the green tick
 const CAPTCHA_FRAME = /^(challenges\.cloudflare\.com|([a-z0-9-]+\.)?hcaptcha\.com|www\.recaptcha\.net)$/i.test(location.hostname) ||
   (/^www\.google\.com$/i.test(location.hostname) && /^\/recaptcha\//.test(location.pathname));
+// an extension's own page in a tab may always close itself, as in Chrome (preload-ext.js does it for the small window)
+if (location.protocol === 'chrome-extension:' && window === top) try { contextBridge.executeInMainWorld({ func: close => { window.close = () => close(); }, args: [() => ipcRenderer.send('ext:closeSelf')] }); } catch (e) {}
 const inMainWorld = code => { try { contextBridge.executeInMainWorld({ func: new Function(code) }); } catch (e) { try { webFrame.executeJavaScript(code); } catch (x) {} } };
 const SOCIAL_WORLD = 1202;   // the TikTok / Instagram layout has a world of its own: it sees the page's elements, and has none of this script's powers
 /* a part from src/page/: a function that is given what it needs of here, and what the browser says about this page */

@@ -373,6 +373,7 @@ src/
   page/                those parts: YouTube, TikTok/Instagram quality, passkeys, fingerprinting, passwords, translation,
                        reader view, cookie popups, empty ad slots, loading the next page ahead
   preload-ui.js        allow-listed bridge for the toolbar
+  preload-ext.js       lets the small window of an extension close itself
   features.js          SponsorBlock, Return YouTube Dislike, Clean YouTube, Twitch
   adblock.js           EasyList / EasyPrivacy host matcher with resource types
   cleanlinks.js        link cleaning with ClearURLs' rules

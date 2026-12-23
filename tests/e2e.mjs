@@ -896,7 +896,8 @@ async function privacy() {
   const used = await poll(async () => { try { if (/\[3zT\] yt rules injected www\.youtube\.com/.test(fs.readFileSync(logf, 'utf8'))) return true; } catch (e) {}
     return yt.ev(`String(setTimeout).indexOf('function setTimeout') !== 0`); }, 20000);
   const player = await poll(() => yt.ev(`!!document.querySelector('#movie_player video')`), 30000);
-  ok('YouTube: the scripts run on YouTube and the player still loads', !!used && !!player, `used ${!!used}, player ${!!player}`);
+  const shows = used && player ? '' : ', the page: ' + await yt.ev(`JSON.stringify([location.href.slice(0, 90), document.readyState, document.title, (document.body ? document.body.innerText : '').replace(/\\s+/g, ' ').slice(0, 160)])`);
+  ok('YouTube: the scripts run on YouTube and the player still loads', !!used && !!player, `used ${!!used}, player ${!!player}${shows}`);
   // YouTube's ad check script loads (blocking it makes the player wait), and no "ad blockers are not allowed"
   const st = await poll(async () => { const v = JSON.parse(await yt.ev(`JSON.stringify({ s: window.google_ad_status, e: document.querySelectorAll('ytd-enforcement-message-view-model').length })`)); return v.s === 1 ? v : null; }, 15000)
     || JSON.parse(await yt.ev(`JSON.stringify({ s: window.google_ad_status, e: document.querySelectorAll('ytd-enforcement-message-view-model').length })`));

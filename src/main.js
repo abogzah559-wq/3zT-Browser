@@ -481,6 +481,7 @@ function makeView(tab, fromOpener) {
     const w = tab.win; view.ended = true; tab.view = null; if (quitting) return;
     setImmediate(() => { if (w.win.isDestroyed()) return; try { w.win.contentView.removeChildView(view); } catch (e) {} w.closeTab(tab.id); });
   });
+  wc.ipc.on('ext:closeSelf', () => { if (tab.view === view && /^chrome-extension:/.test(wc.getURL())) tab.win.closeTab(tab.id); });   // (preload-newtab.js)
   // links for other programs (mailto:, discord://, steam://...) go to Windows, like in Chrome
   wc.on('will-frame-navigate', d => {
     if (isExternalUrl(d.url)) { d.preventDefault(); openExternalAsk(tab, d.url); }
@@ -729,9 +730,9 @@ function openExtPopup(w, id, rect) {
   const pop = new BrowserWindow({
     parent: w.win, frame: false, focusable: false, skipTaskbar: true, resizable: false, show: false,
     width: 360, height: 500, backgroundColor: '#18181f', roundedCorners: true,
-    webPreferences: { contextIsolation: true, sandbox: true }
+    webPreferences: { preload: path.join(SRC, 'preload-ext.js'), contextIsolation: true, sandbox: true }
   });
-  extPopup = pop;
+  extPopup = pop; pop.webContents.ipc.on('ext:closeSelf', () => { if (extPopup === pop) closeExtPopup(); });
   const place = (pw, ph) => {
     const cb = w.win.getContentBounds();
     const rtl = settings.data.lang !== 'en';
