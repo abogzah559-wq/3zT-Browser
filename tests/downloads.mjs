@@ -68,7 +68,17 @@ ok('nor does one that is paused when the window closes', !has('waits.zip.part') 
 /* a stopped download whose name another one's file has now */
 { const asks = [], s = { downloadURL: u => asks.push('again'), createInterruptedDownload: () => asks.push('inside it') }, stop = start('report.pdf').rec; Object.assign(stop, { state: 'interrupted', path: at('report.pdf') }); dl.live.delete(stop.id);
   put('report.pdf', 'half'); dl.resumeLater(stop, s); dl.takeResume(); dl.addFile({ name: 'report.pdf', path: at('report.pdf'), url: '' }); if (!dl.get(stop.id)) dl.store.data.unshift(stop); dl.resumeLater(stop, s);
-  ok('going on with a stopped download never writes into another one\'s finished file', asks.join() === 'inside it,again', asks.join()); }
+  ok('going on with a stopped download never writes into another one\'s finished file', asks.join() === 'inside it,again', asks.join());
+  /* finished once, its file deleted by hand, downloaded again and broken off half way */
+  asks.length = 0; dl.addFile({ name: 'again.pdf', path: at('again.pdf'), url: '' }); const half = start('again.pdf').rec; Object.assign(half, { state: 'interrupted', path: at('again.pdf') }); dl.live.delete(half.id); put('again.pdf', 'half'); dl.resumeLater(half, s); dl.takeResume();
+  ok('an older entry of that name does not make it start from the beginning', asks.join() === 'inside it', asks.join()); }
+/* aria2 says that a download broke off, just after it was cancelled */
+{ const call = aria.call, r = big('late.zip'); let answer; aria.call = async (m, a) => { if (m === 'tellStatus' && a === r.id) return new Promise(y => { answer = () => y({ status: 'error', totalLength: '9', completedLength: '3' }); }); return call(m, a); };
+  dl.ariaWatch(); while (!answer) await new Promise(y => setTimeout(y, 50)); await dl.ariaAction(r, 'cancel'); answer(); await new Promise(y => setTimeout(y, 100)); aria.call = call;
+  ok('a cancelled download stays cancelled when aria2\'s answer comes late', r.state === 'cancelled' && !has('late.zip.part'), r.state); }
+/* the browser closes */
+{ const mine = big('mine.zip'), shut = big('shut.zip'), whole = big('whole.zip'); for (const r of [shut, whole]) Object.defineProperty(r, 'partition', { value: 'p6' }); Object.assign(whole, { total: 9, received: 9 }); await dl.stopAll();
+  ok('closing the browser: a private window\'s unfinished download leaves nothing, the others stay to go on', has('mine.zip.part') && has('whole.zip.part') && !has('shut.zip.part')); for (const r of [mine, shut, whole]) dl.ariaLive.delete(r.id); }
 const kept = stops(big('kept.zip')); kept.state = 'completed'; dl.clear();
 ok('a finished download\'s neighbour of that name is not touched', has('kept.zip.part'));
 
