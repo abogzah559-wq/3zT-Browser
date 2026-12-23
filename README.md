@@ -438,10 +438,10 @@ of 10 on one GitHub-hosted Windows runner, 22 December 2026. *Cold*: the program
 
 | | 0.22.1 | 0.23.0 | Google Chrome |
 |---|---|---|---|
-| Cold, new profile | 976 ms | **675 ms** | 1543 ms |
-| Warm, new profile | 329 ms | **137 ms** | 258 ms |
-| Cold, used profile | 1367 ms | **730 ms** | — |
-| Warm, used profile | 560 ms | **136 ms** | — |
+| Cold, new profile | 1235 ms | **823 ms** | 1122 ms |
+| Warm, new profile | 375 ms | **150 ms** | 295 ms |
+| Cold, used profile | 1800 ms | **940 ms** | — |
+| Warm, used profile | 662 ms | **160 ms** | — |
 
 **Page load** ([`tests/speed.mjs`](tests/speed.mjs)) — six sites, empty and warm cache, medians of two
 passes. All three browsers share the Chromium engine and load pages in about the same time; the ranking
