@@ -5,28 +5,37 @@ on:
   push: { branches: ['check/engines*'] }
 permissions: { contents: read }
 jobs:
-  look:
+  measure:
+    name: ${{ matrix.net }}
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 180
+    strategy: { fail-fast: false, matrix: { net: [n1, n2, n3, n4, n5, n6, n7] } }
     steps:
       - uses: actions/checkout@v4
-      - name: What there is
-        shell: pwsh
-        env: { GH_TOKEN: '${{ github.token }}', PYTHONIOENCODING: utf8 }
+      - name: The programs
+        shell: bash
+        env: { GH_TOKEN: '${{ github.token }}' }
         run: |
-          $PSNativeCommandUseErrorActionPreference = $false; $ErrorActionPreference = 'Continue'
-          gh release download v0.6.1 -R anefzaoui/misterdownloadmanager -p 'MisterDownloadManager-0.6.1-x64.zip' -p SHA256SUMS.txt -D mdm
-          (Get-FileHash mdm\*.zip).Hash.ToLower(); Select-String 'x64.zip' mdm\SHA256SUMS.txt | ForEach-Object Line
-          Expand-Archive mdm\*.zip x
-          Get-ChildItem x -Recurse -File | Where-Object { $_.FullName -notmatch 'extension' } | ForEach-Object { "$($_.Length) $($_.FullName.Substring($PWD.Path.Length))" }
-          $cli = Get-ChildItem x -Recurse -Filter '*cli*.exe' | Select-Object -First 1 -ExpandProperty FullName
-          "CLI $cli"; & $cli --version; & $cli --help
-          foreach ($c in 'get', 'resume', 'pause', 'settings', 'config') { "== $c"; & $cli $c --help }
-          "== a try"
-          mkdir t | Out-Null; $b = [byte[]]::new(30MB); [Random]::new(1).NextBytes($b); [IO.File]::WriteAllBytes("$PWD\t\file.bin", $b)
-          $s = Start-Process node -ArgumentList '-e', '"const h=require(''http''),f=require(''fs'').readFileSync(''t/file.bin'');h.createServer((q,r)=>{const m=/bytes=(\d+)-(\d*)/.exec(q.headers.range||'''');console.log(q.method,q.url,JSON.stringify(q.headers));const a=m?+m[1]:0,b=m&&m[2]?+m[2]:f.length-1;r.writeHead(m?206:200,{''Accept-Ranges'':''bytes'',''Content-Length'':b-a+1,...(m?{''Content-Range'':`bytes ${a}-${b}/${f.length}`}:{})});r.end(q.method===''HEAD''?undefined:f.subarray(a,b+1))}).listen(8820)"' -PassThru -NoNewWindow -RedirectStandardOutput t\server.txt
-          Start-Sleep 2; mkdir t\in | Out-Null; Push-Location t\in
-          & $cli --json get http://127.0.0.1:8820/file.bin; "exit $LASTEXITCODE"; Pop-Location
-          Get-ChildItem t\in -Recurse | ForEach-Object { "$($_.Length) $($_.FullName)" }; Get-ChildItem "$env:USERPROFILE\Downloads", $env:APPDATA, $env:LOCALAPPDATA -Recurse -File -ErrorAction SilentlyContinue | Where-Object LastWriteTime -gt (Get-Date).AddMinutes(-2) | Select-Object -First 20 | ForEach-Object { "$($_.Length) $($_.FullName)" }
-          Get-Content t\server.txt | Select-Object -First 12; Stop-Process $s
-          exit 0
+          mkdir -p tools && cd tools
+          gh release download v0.6.1 -R anefzaoui/misterdownloadmanager -p 'MisterDownloadManager-0.6.1-x64.zip'
+          gh release download release-1.37.0 -R aria2/aria2 -p 'aria2-1.37.0-win-64bit-build1.zip'
+          gh release download v2.13.0 -R Shopify/toxiproxy -p 'toxiproxy-server-windows-amd64.exe'
+          sha256sum -c <<'S'
+          c9e0355962ec1cce19c3f9cb16e202f67f5c6806c0ef8baa6ab377a2d7c677d1  MisterDownloadManager-0.6.1-x64.zip
+          67d015301eef0b612191212d564c5bb0a14b5b9c4796b76454276a4d28d9b288  aria2-1.37.0-win-64bit-build1.zip
+          04b710eefd7690c89f7cc67289e3e14618f1ff3c26e4a5f752a34a879b895bab  toxiproxy-server-windows-amd64.exe
+          S
+          for z in *.zip; do unzip -q "$z"; done; mv MisterDownloadManager-0.6.1-x64 mdm; mv aria2-*/aria2c.exe .
+      - name: Its command line without the rest of it
+        if: matrix.net == 'n1'
+        shell: bash
+        run: |
+          mkdir alone && cp tools/mdm/misterdownloadmanager-cli.exe alone/ && cd alone && (./misterdownloadmanager-cli.exe --version; ./misterdownloadmanager-cli.exe get https://github.com/robots.txt; echo "exit $?"; ls -la) || true
+      - name: Measure
+        run: node tests/engines.mjs ${{ matrix.net }} tools/aria2c.exe tools/mdm/misterdownloadmanager-cli.exe tools/toxiproxy-server-windows-amd64.exe
+      - name: aria2 with other settings
+        run: node tests/engines.mjs ${{ matrix.net }} tools/aria2c.exe none tools/toxiproxy-server-windows-amd64.exe
+        env: { ROUNDS: 3, ENGINES: 'aria2 16,aria2 8,aria2 4,aria2 4M parts,aria2 20M parts,aria2 geom,aria2 inorder,aria2 cache 64M,aria2 retry 1', OUT_NAME: settings }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'engines-${{ matrix.net }}', path: tests/out/*.json }
