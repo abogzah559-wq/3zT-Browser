@@ -5,6 +5,10 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
 ## 0.25.0
 
 ### Added
+- The next page of a website is loaded ahead when the mouse rests on its link, one at a time, and opened from memory
+  when it is clicked. Links that do something (signing out, a cart, a vote, a file) are never asked for without a click,
+  and nothing is loaded ahead on battery in the normal mode, with data saving on, or on websites that open their links
+  themselves.
 - A page that did not open says why in plain words (no internet, no such website, no answer, a certificate that cannot
   be trusted), with a button to try again. When the internet comes back it opens by itself.
 
@@ -17,35 +21,14 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
   too, and an English version.
 - Movement is short, and there is none where Windows is set to show less of it (the background of the new tab page goes
   on: it is a picture somebody chose).
-- The bar does less for the same: going to another tab touches two tabs, not all of them, and a menu is laid out once.
-- The ad blocker keeps of its lists only the lines it reads: 2.4 MB instead of 3.6. It decides the same, checked on
-  200,000 addresses.
-- Downloads of 256 MB and more fetch their parts in an order that leaves no connection without work. On seven test
-  networks, 1 GB took between the same time and 39% less.
-
-### Fixed
-- Large downloads went past the proxy that is set in Windows. They take the way the pages take.
-- `history.json.bak`, the history file 0.24.0 put aside when it took it over, is removed.
-- A video download whose temporary folder was deleted by something else, or that began on a full disk, stayed "running"
-  for ever. It ends with an error.
-- Titles and addresses written in the other direction lost their beginning when there was no room, not their end.
-
-## 0.24.0
-
-### Added
-- The next page of a website is loaded ahead when the mouse rests on its link, one at a time, and opened from memory
-  when it is clicked. Links that do something (signing out, a cart, a vote, a file) are never asked for without a click,
-  and nothing is loaded ahead on battery in the normal mode, with data saving on, or on websites that open their links
-  themselves.
-
-### Changed
 - A web page waits for one short answer of the browser instead of two or more; what a page does not use at once
   (passwords, translation, empty ad slots, reader view, cookie popups) reaches it when it is needed. What 3zT puts into
   a page is a quarter of what it was, and frames of the page's own website ask nothing.
 - The browser looks at a network request once, not twice, except for pages and frames, and while one of Google's sign-in
   frames is open (YouTube has one).
 - The toolbar is told what changed, not everything again: with 30 tabs, about 2% of what was sent before while a page
-  loads. A tab keeps its element, so nothing in the strip is made anew.
+  loads. A tab keeps its element, so nothing in the strip is made anew; going to another tab touches two tabs, not all
+  of them, and a menu is laid out once.
 - Files are saved while the browser goes on (only closing it waits for them), always beside the file and then renamed
   over it. History is one line added for each page instead of a file of up to 1 MB written whole. The history of the
   versions before is taken over; its old file stays beside it, as `history.json.bak`, for one version.
@@ -54,10 +37,13 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
 - The new tab page stands still when nobody has touched the computer for a minute, when its window is minimised or when
   another window covers it, and goes on from the same picture at the first touch. Its video gives back the memory it
   holds while it stands still.
+- Downloads of 256 MB and more fetch their parts in an order that leaves no connection without work. On seven test
+  networks, 1 GB took between the same time and 39% less.
 - The program that downloads large files ends 45 seconds after the last download, not with the browser. Closing the
-  browser while it runs takes about a tenth of a second instead of two and a half, and the download goes on later from
-  exactly where it was.
-- AdGuard's YouTube rules are read while they arrive, not kept whole in memory first.
+  browser while it runs takes about a third of a second instead of two and a half, up to three where the disk stands
+  still, and the download goes on later from exactly where it was.
+- The ad blocker keeps of its lists only the lines it reads: 2.4 MB instead of 3.6. It decides the same, checked on
+  200,000 addresses. AdGuard's YouTube rules are read while they arrive, not kept whole in memory first.
 - Everything 3zT remembers while it runs has a limit.
 - Memory that closed tabs leave behind in 3zT itself is given back once nobody has touched the computer for 20 seconds.
 
@@ -68,6 +54,12 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
 - A tab dragged to an edge of the screen left an invisible window behind.
 - A large download that stopped because the disk was full could be gone on with and end "complete" with parts missing
   inside, or stop again every time. What it had is taken away at once, and it begins again.
+- Large downloads went past the proxy that is set in Windows. They take the way the pages take.
+- A video download whose temporary folder was deleted by something else, or that began on a full disk, stayed "running"
+  for ever. It ends with an error.
+- When the process that draws the toolbar ended by itself, the window stayed without one. The toolbar comes back, with
+  its tabs.
+- Titles and addresses written in the other direction lost their beginning when there was no room, not their end.
 
 ## 0.23.0
 

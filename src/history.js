@@ -59,10 +59,7 @@ class History {
       this.rewrite();
       return (this.writing = this.writing.then(() => { if (!this.whole.changed) return fs.promises.rename(this.before, this.before + '.bak'); }).catch(e => { if (e.code !== 'ENOENT') console.error('history', e.message); }));
     });
-    else {   // (what an earlier start put aside: every visit in it is in this file since then)
-      if (list.length) this.moved = this.shown.then(() => fs.promises.rm(this.before + '.bak', { force: true })).catch(() => {});
-      if (lines > MANY) await this.rewrite();
-    }
+    else if (lines > MANY) await this.rewrite();
   }
   /* the file of the versions before this one: once, and again after a version from then was used in between */
   merge(list, old) {

@@ -43,9 +43,7 @@ const three = JSON.stringify([1, 2, 3].map(t => ({ url: 'https://w/o' + t, title
 fresh(); fs.writeFileSync(old, three); shown = false; h = new History(); await h.ready; h.add('https://w/a', 'A'); await h.flush(); await sleep(50);
 ok('no window yet (a version that may not start): the file of the version before is as it was', h.list.length === 4 && fs.readFileSync(old, 'utf8') === three && lines() === 1);
 shown = true; for (const f of waits.splice(0)) f(); await h.moved; ok('with the first window it is taken over', lines() === 4 && !fs.existsSync(old) && fs.existsSync(old + '.bak')); h.end();
-shown = false; h = new History(); await h.ready; await sleep(50); const kept = fs.existsSync(old + '.bak'); shown = true; for (const f of waits.splice(0)) f(); await h.moved; h.end();
-ok('and the one put aside goes the next time, once there is a window', kept && !fs.existsSync(old + '.bak') && lines() === 4);
-fs.writeFileSync(old + '.bak', three); fs.writeFileSync(file, Buffer.alloc(300)); h = new History(); await h.ready; await h.moved; await sleep(100); h.end(); ok('it stays while nothing of the new file can be read (a damaged disk)', fs.existsSync(old + '.bak')); fs.rmSync(old + '.bak');
+shown = false; h = new History(); await h.ready; shown = true; for (const f of waits.splice(0)) f(); await h.moved; await sleep(50); h.end(); ok('what was put aside stays for this version', fs.existsSync(old + '.bak') && lines() === 4);
 for (const when of ['after the first try', 'during the first try', '']) {
   const all = !when; fresh(); fs.writeFileSync(old, three); free = held('writeFile', file + '.tmp'); const sync = fs.writeFileSync; fs.writeFileSync = (f, ...a) => { if (f === file + '.end') throw new Error('ENOSPC'); return sync(f, ...a); };
   h = new History(); await h.ready; if (when !== 'during the first try') await h.moved; if (all) await h.clear(); else await h.remove('https://w/o2'); await h.moved; h.end(); free(); fs.writeFileSync = sync; const is = await urls();

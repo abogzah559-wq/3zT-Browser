@@ -50,7 +50,7 @@ const settings = await c.ev(`JSON.stringify(S)`);
 
 // what a version changed on purpose, by the one before it: in that one comparison these pieces have to be
 // where they were, and the page with them close to what it was. All the rest is compared more strictly then
-const RESTYLED = { '0.24.0': '#clock,#date,#search,#gear' };
+const RESTYLED = { '0.23.0': '#clock,#date,#search,#gear' };
 if (sides[1]) {
   const changed = RESTYLED[JSON.parse(fs.readFileSync(path.join(sides[1].dir, 'package.json'), 'utf8')).version]; if (changed) console.log('changed on purpose:', changed); const boxes = [];
   const shots = async c => {
