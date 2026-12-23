@@ -293,7 +293,9 @@ jobs:
             Start-Process "$env:RUNNER_TEMP\$tag\3zT-Browser-Setup.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=$dir" -Wait
             New-Item -ItemType Directory -Force "releases\$tag" | Out-Null
             Copy-Item -Recurse "$dir\resources\app\*" "releases\$tag"
-            Remove-Item -Recurse -Force $dir, "$env:RUNNER_TEMP\$tag"
+            # (room for the next one; Windows may still be looking at a program that was just installed)
+            for ($i = 0; $i -lt 20 -and (Test-Path $dir); $i++) { Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue; if (Test-Path $dir) { Start-Sleep 3 } }
+            Remove-Item -Recurse -Force "$env:RUNNER_TEMP\$tag"
           }
           (Get-ChildItem releases).Name -join ' '
       - name: Releases with updates that have no setup on GitHub any more (their source)

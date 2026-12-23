@@ -68,6 +68,8 @@ jobs:
           # a weaker computer: two processor cores (programs started from here get the same two)
           if ($kind -eq 'weak') { [Diagnostics.Process]::GetCurrentProcess().ProcessorAffinity = 3 } elseif ($kind) { $env:PROFILES = $kind }
           if ($env:WHAT -eq 'noise') { $env:ROUNDS = 5; $env:ONLY_MEASURE = 1 }
+          # memory with many pages open swings by 60 MB from one start to the next: three turns leave the middle to chance
+          if ($env:WHAT -eq 'lightness' -and $what -in 'L4', 'L5') { $env:ROUNDS = if ($what -eq 'L4') { 9 } else { 7 } }
           if ($env:WHAT -eq 'soak') { $env:PROFILE = $what; node tests/soak.mjs . }
           elseif ($what -eq 'speed') { $env:PASSES = 3; node tests/speed.mjs dist\3zT\3zT.exe "$env:ProgramFiles\Google\Chrome\Application\chrome.exe" none base\dist\3zT\3zT.exe }
           elseif ($env:WHAT -eq 'measure') { node tests/measure.mjs $what . base }
