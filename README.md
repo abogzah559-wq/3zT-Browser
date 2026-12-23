@@ -590,6 +590,7 @@ node tests/e2e.mjs node_modules\electron\dist\electron.exe .
 
 [`tests/adblock.mjs`](tests/adblock.mjs) checks the ad blocker's decisions on 200,000 addresses against a plain reading
 of the same lists, and [`tests/crx.mjs`](tests/crx.mjs) opens extension packages, damaged and hostile ones too.
+[`tests/downloads.mjs`](tests/downloads.mjs) starts downloads of the same name in every order.
 
 Every push to a release branch runs the browser from source on Windows
 ([`checks.yml`](.github/workflows/checks.yml)); `E2E_ONLY` picks parts of the test.

@@ -47,6 +47,7 @@ class DownloadManager {
   running(p, id) {
     const at = [...this.live].map(([k, item]) => { try { return [k, item.getSavePath()]; } catch (e) { return [k, '']; } });
     for (const { rec } of this.ariaLive.values()) at.push([rec.id, rec.path]);
+    for (const r of this.store.data) if (r.handing) at.push([r.id, r.part]);
     return at.some(([k, q]) => k !== id && q && q.toLowerCase() === p.toLowerCase());
   }
   /* aria2 writes beside the file: until it is done, a name can be promised without being on disk */
@@ -80,7 +81,7 @@ class DownloadManager {
     }
     if (!resumed) this.store.data.unshift(rec);
     this.session = [rec.id, ...this.session.filter(x => x !== rec.id)];
-    if (this.store.data.length > 300) this.store.data.length = 300;
+    this.store.data.splice(300).forEach(r => this.dropPart(r));
     this.live.set(rec.id, item);
     this.speed.set(rec.id, { t: Date.now(), b: rec.received, v: 0 });
 
@@ -223,10 +224,10 @@ class DownloadManager {
             if (leaving > Date.now() && fs.existsSync(rec.path)) continue;
             this.ariaLive.delete(id);
             if (fs.existsSync(rec.path) || this.running(rec.path, id)) { rec.path = this.free(rec.path, id); rec.name = path.basename(rec.path); }
-            try { await this.aria.call('removeDownloadResult', gid); } catch (e) {}
             try { fs.renameSync(rec.part, rec.path); rec.state = 'completed'; }
             catch (e) { rec.state = 'interrupted'; rec.error = e.message; }
             try { fs.unlinkSync(rec.part + '.aria2'); } catch (e) {}
+            try { await this.aria.call('removeDownloadResult', gid); } catch (e) {}
             Object.assign(rec, { speed: 0, paused: false, end: Date.now() });
             this.store.save(); this.notify(rec, 'done');
           } else if (s.status === 'error' || s.status === 'removed') {
@@ -321,22 +322,29 @@ class DownloadManager {
     if (partition) Object.defineProperties(rec, { partition: { value: partition }, toJSON: { value: () => null } });
     this.store.data.unshift(rec);
     this.session = [rec.id, ...this.session];
-    if (this.store.data.length > 300) this.store.data.length = 300;
+    this.store.data.splice(300).forEach(r => this.dropPart(r));
     this.store.save();
     return rec;
   }
   forgetPartition(part) {
     const gone = new Set(this.store.data.filter(r => r.partition === part).map(r => r.id));
     if (!gone.size) return;
+    for (const r of this.store.data.filter(r => gone.has(r.id))) {
+      if (r.engine === 'aria2' && r.paused && this.going(r)) this.ariaAction(r, 'cancel'); else this.dropPart(r);   // (nothing can continue a paused one now)
+    }
     this.store.data = this.store.data.filter(r => !gone.has(r.id));
     this.session = this.session.filter(id => !gone.has(id));
   }
   remove(id) { const i = this.store.data.findIndex(r => r.id === id); if (i >= 0) this.store.data.splice(i, 1); this.store.save(); }
-  // what is still running stays; what had stopped goes with the part it left, as when it is removed by itself
+  going(r) { return this.live.has(r.id) || this.ariaLive.has(r.id) || r.state === 'progressing'; }
   clear() {
-    const runs = r => this.live.has(r.id) || this.ariaLive.has(r.id) || r.state === 'progressing';
-    for (const r of this.store.data) if (!runs(r) && r.part && r.state !== 'completed') for (const f of [r.part, r.part + '.aria2']) { try { fs.unlinkSync(f); } catch (e) {} }
-    this.store.data = this.store.data.filter(runs); this.store.save();
+    for (const r of this.store.data) if (!this.going(r)) this.dropPart(r);
+    this.store.data = this.store.data.filter(r => this.going(r)); this.store.save();
+  }
+  /* a download that stopped half way leaves the list: what aria2 had of it goes too, nothing can continue it any more */
+  dropPart(r) {
+    if (r.engine !== 'aria2' || !r.part || r.state === 'completed' || this.going(r)) return;
+    for (const f of [r.part, r.part + '.aria2']) { try { fs.unlinkSync(f); } catch (e) {} }
   }
   T(ar, en) { return this.settings.data.lang === 'en' ? en : ar; }
 }

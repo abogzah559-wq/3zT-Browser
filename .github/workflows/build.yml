@@ -116,6 +116,8 @@ jobs:
         run: node tests/adblock.mjs
       - name: Extension packages (opened whole, damaged and hostile ones refused)
         run: node tests/crx.mjs
+      - name: Downloads (names, and what they leave behind)
+        run: node tests/downloads.mjs
 
   e2e:
     name: Installed browser (${{ matrix.lang }}, ${{ matrix.profile }} profile${{ matrix.folder && ', Arabic folder name' }}, ${{ matrix.os }})

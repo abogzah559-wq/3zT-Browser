@@ -39,6 +39,7 @@ jobs:
       - run: node tests/ytrules.mjs
       - run: node tests/social.mjs
       - run: node tests/limits.mjs
+      - run: node tests/downloads.mjs
       - run: node tests/songid.mjs
       - run: node tests/adblock.mjs
       - run: node tests/crx.mjs
