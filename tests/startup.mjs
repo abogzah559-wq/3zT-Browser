@@ -87,14 +87,15 @@ for (const [what, url, link] of [['the last page', 'http://site.test:99999/'], [
   const b = launch({ exe, app: app[0], port: 9448, args: [...JSON.parse(process.env.E2E_ARGS || '[]'), '--no-proxy-server', `--host-resolver-rules=MAP *.test 127.0.0.1:${srv.address().port}`] });
   const bar = await connect(await b.find('ui/toolbar.html', 40)), own = u => /^chrome-extension:.*own\.html/.test(u), done = [];
   const id = await poll(() => bar.ev(`ui.invoke('ext:list').then(l => (l.find(x => x.name === 'Marker') || {}).id)`), 10000, 200);
-  for (const [open, on] of [['small', ''], ['small', `location.hash = '#two'`], ['small', `history.pushState(1, '', '#three')`], ['tab', `location.hash = '#two'`]]) {
-    await bar.ev(open === 'small' ? `ui.send('ext:popup', { id: '${id}', rect: { x: 300, y: 10, w: 30, h: 30 } }), 1` : `ui.send('tab', 'go', { text: 'chrome-extension://${id}/own.html', newTab: true }), 1`);
-    const t = await b.find(own, 20); if (!t) { done.push(open + ' never opened'); continue; }
+  for (const [open, on] of [['small', ''], ['small', `location.hash = '#two'`], ['small', `history.pushState(1, '', '#three')`], ['window', ''], ['tab', `location.hash = '#two'`]]) {
+    if (open === 'window') { await bar.ev(`ui.send('tab', 'go', { text: 'chrome-extension://${id}/own.html', newTab: true }), 1`); const from = await connect(await b.find(own, 20)); await sleep(500); await from.ev(`window.open('own.html?window', '', 'width=300,height=300'), 1`, true); from.close(); }
+    else if (open === 'small') await bar.ev(`ui.send('ext:popup', { id: '${id}', rect: { x: 300, y: 10, w: 30, h: 30 } }), 1`);   // ('tab': the one that opened the window)
+    const mine = u => own(u) && u.includes('?window') === (open === 'window'), t = await b.find(mine, 20); if (!t) { done.push(open + ' never opened'); continue; }
     const c = await connect(t); await sleep(500); await c.ev(on || '1', true); await sleep(300); await c.ev('window.close(), 1'); c.close();
-    done.push(await poll(async () => !(await b.targets()).some(x => own(x.url)), 4000) ? '' : `${open} after "${on}" stays`);
+    done.push(await poll(async () => !(await b.targets()).some(x => mine(x.url)), 4000) ? '' : `${open} after "${on}" stays`);
   }
   await poll(() => bar.ev('S.tabs.length === 1'), 4000, 100); const tabs = await bar.ev('S.tabs.length'), which = await bar.ev('S.tabs.map(t => t.url).join(" ")'); bar.close(); await b.quit();
-  ok("an extension's own page can close itself: its small window, and a tab", !!id && !done.some(Boolean) && tabs === 1, done.filter(Boolean).join(', ') || `${tabs} tab(s) left: ${which}`);
+  ok("an extension's own page can close itself: its small window, a window it has opened, and a tab", !!id && !done.some(Boolean) && tabs === 1, done.filter(Boolean).join(', ') || `${tabs} tab(s) left: ${which}`);
 }
 srv.close();
 const all = (what, name) => ok(name, fine[what] === ROUNDS, `${fine[what]} of ${ROUNDS}`);
