@@ -120,6 +120,8 @@ const DO = {
   },
   // how long nobody has touched the computer, as the browser is told: s seconds ago, and counting
   idle: q => { const from = Date.now() - 1000 * q.get('s'); electron.powerMonitor.getSystemIdleTime = () => Math.floor((Date.now() - from) / 1000); return {}; },
+  // where the mouse is, as the browser is told
+  cursor: q => { const p = { x: +q.get('x'), y: +q.get('y') }; electron.screen.getCursorScreenPoint = () => p; return { ...p, area: electron.screen.getDisplayNearestPoint(p).workArea, all: electron.screen.getDisplayNearestPoint(p).bounds }; },
   heap: q => { global.gc && global.gc(); return { file: v8.writeHeapSnapshot(q.get('file')) }; },
   windows: () => ({ windows: BaseWindow.getAllWindows().map(w => ({ visible: w.isVisible(), bounds: w.getBounds(), title: w.getTitle() })), contents: webContents.getAllWebContents().map(w => ({ type: w.getType(), pid: w.getOSProcessId(), url: w.getURL().slice(0, 160) })) }),
   size: q => { const w = BaseWindow.getAllWindows().find(x => x.isVisible()); w.setSize(+q.get('w'), +q.get('h')); return w.getBounds(); }
