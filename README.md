@@ -229,8 +229,8 @@ delete it.
 - **Video-first layout** (on by default, *Settings → General*): on TikTok the action buttons (like, comment, save,
   share), the caption and the eye button sit in the bottom-right corner just above the video bar, in the same
   place for every video, wide or tall; buttons and caption stay hidden until the eye button is pressed. The feed
-  arrows are fixed at the left edge of the screen on both sites. TikTok's side menu is collapsed to its icons when
-  the page opens. Instagram uses a black background in dark mode. On TikTok the parts are
+  arrows are fixed at the left edge of the screen on both sites. TikTok's side menu is collapsed to its icons once,
+  when it is wide. Instagram uses a black background in dark mode. On TikTok the parts are
   found by the names listed in [`src/social-layout.json`](src/social-layout.json), newest first, then by what they
   contain (TikTok's own test ids for the like / comment / share buttons, the author link, the arrow buttons), and
   the playing video by its position on screen. The styles apply only to the browser's own marks on those parts, and

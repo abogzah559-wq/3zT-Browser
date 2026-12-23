@@ -129,15 +129,15 @@
     marked[part] = el;
     if (el) el.setAttribute('data-tzt-part', part);
   }
-  // would a part land at the window's edges? (not inside a box with a transform). Tried with a box of our own beside it
+  // would a part land at the window's edges? (not inside a box with a transform; "no" counts for a second). Tried with a box of our own
   const tried = new WeakMap();
   function lands(el) {
     const box = el.parentElement, size = root.clientWidth + 'x' + window.innerHeight, was = tried.get(box);
-    if (was && was.size === size) return was.yes;
+    if (was && was.size === size && (was.yes || performance.now() - was.at < 1000)) return was.yes;
     const t = document.createElement('i'); t.style.cssText = 'position:fixed;inset:0;visibility:hidden;pointer-events:none';
     box.append(t); const r = t.getBoundingClientRect(); t.remove();
-    const yes = Math.abs(r.left) + Math.abs(r.top) + Math.abs(r.right - root.clientWidth) + Math.abs(r.bottom - window.innerHeight) < 8;
-    tried.set(box, { size, yes }); return yes;
+    const yes = Math.abs(r.left) + Math.abs(r.top) + Math.abs(r.right - root.clientWidth) + Math.abs(r.bottom - window.innerHeight) < 40;   // (scroll bars)
+    tried.set(box, { size, yes, at: performance.now() }); return yes;
   }
 
   // ------------------------------------------------------------- Instagram
@@ -221,15 +221,14 @@
 
   // ------------------------------------------------------ placement
   const TOGGLE_SIZE = 40, EDGE = 12, NAV_LEFT = 28;   // the up/down arrows: fixed at the screen's left edge (social-view.css)
-  const LEAST = [900, 560];   // a smaller window keeps TikTok's own layout, until it is 40 px larger than this again
+  const LEAST = [900, 430];   // a smaller window keeps TikTok's own layout, until it is 40 px larger than this again
 
-  const px = (n) => `${Math.round(n)}px`;
-  const shown = () => root.classList.contains('tzt-show-actions');
+  const px = (n) => `${Math.round(n)}px`, shown = () => root.classList.contains('tzt-show-actions');
   let small = false, failed = [];
   const roomy = () => !(small = root.clientWidth < LEAST[0] + small * 40 || window.innerHeight < LEAST[1] + small * 40);
 
-  // TikTok's side menu is collapsed to its icons once, when the page opens (with TikTok's own button), so the video
-  // gets the room. Opened again by hand, it is left open.
+  // TikTok's side menu is collapsed to its icons once, when it is wide (with TikTok's own button), so the video gets
+  // the room. Opened again by hand, it is left open.
   let sidebarDone = false;
   document.addEventListener('click', (e) => { if (e.isTrusted && SITE === 'tt' && all(TT.sidebarToggle).some((b) => b.contains(e.target))) sidebarDone = true; }, true);
   function collapseSidebar() {
@@ -240,7 +239,7 @@
     if (menu && menu.getBoundingClientRect().width > 150) { sidebarDone = true; tg.click(); }   // (in a small window it is narrow by itself)
   }
 
-  // where everything goes, or null: the site's own layout stays. Nothing is written here.
+  // where everything goes, or null: the site's own layout stays. No part is moved here.
   function planTikTok() {
     if (!roomy()) return null;
     collapseSidebar();
@@ -272,7 +271,7 @@
     } };
   }
   // a part that is not where it was put all the same: TikTok's own layout for this state of the page
-  const off = (el, side, want) => el && Math.abs(el.getBoundingClientRect()[side] - want) > 24;
+  const off = (el, side, want) => el && el.getClientRects().length && Math.abs(el.getBoundingClientRect()[side] - want) > 24;
   const astray = ({ parts, right }) => off(parts.nav, 'left', NAV_LEFT) || [parts.actions, parts.caption].some((el) => off(el, 'right', root.clientWidth - right));
 
   function planInstagram() {
@@ -311,6 +310,7 @@
   const plan = () => { try { return SITE === 'tt' ? planTikTok() : planInstagram(); } catch (e) { return null; } };   // (never leave the site half moved)
 
   let on = false;
+  const remark = (p) => { for (const k in p && p.parts) mark(k, p.parts[k]); };
   function write(p) {
     for (const k of ['actions', 'caption', 'nav']) mark(k, (p && p.parts && p.parts[k]) || null);
     for (const [k, n] of Object.entries(p ? p.vars : {})) if (root.style.getPropertyValue('--tzt-' + k) !== px(n)) root.style.setProperty('--tzt-' + k, px(n));
@@ -319,16 +319,16 @@
     changes.takeRecords();   // what is written here is nothing new
   }
 
-  // Waits until the page has stood still (longer without a video: the next one is on its way), then writes the layout.
-  // Parts TikTok made anew are marked at once: they would show in its own place.
-  let pending = false, seen = '', since = 0, written = '';
+  // TikTok: waits until the page has stood still (longer without a video: the next one is on its way), then writes the
+  // layout. Instagram: the eye goes with the video at every frame.
+  const STILL = SITE === 'tt' ? [150, 400] : [0, 0]; let pending = false, seen = '', since = 0, written = '';
   function look() {
     pending = false;
     let p = plan();
     const now = JSON.stringify(p && Object.values(p.vars).map(Math.round)), t = performance.now();
     if (now !== seen) { seen = now; since = t; }
-    if (on && p && p.parts) for (const k in p.parts) mark(k, p.parts[k]);
-    if (written && t - since < (p ? 150 : 400)) { pending = true; setTimeout(look, 50); return; }
+    if (on) remark(p);
+    if (written && t - since < STILL[p ? 0 : 1]) { pending = true; setTimeout(look, 50); return; }
     if (on && p && p.parts && t - since > 400 && astray(p)) { failed = p.at; p = null; }
     write(p);
     if (p && now !== written) { written = now; setTimeout(schedule, 450); }   // (once more, to see where the parts landed)
@@ -353,6 +353,7 @@
   const real = (muts) => muts.some((m) => (m.type === 'attributes' ? m.target !== root : [...m.addedNodes, ...m.removedNodes].some((n) => n.nodeType === 1)));
   const changes = new MutationObserver((muts) => {
     if (!real(muts)) return;
+    if (on && ['actions', 'caption', 'nav'].some((k) => marked[k] && !marked[k].isConnected)) remark(plan());   // (parts made anew, before they are drawn)
     if (SITE === 'tt') return schedule();
     clearTimeout(debounce);
     debounce = setTimeout(() => { updateInstagram(); schedule(); }, 120);

@@ -1,0 +1,41 @@
+name: Long use
+
+# What a browser that stays open for days needs: nothing is left behind by tabs and windows that were closed, nothing
+# runs when nobody looks, and a browser ended by force opens whole again. Part of the quick checks and of every release.
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  long:
+    name: Tabs, dragging, resting
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/electron
+      - name: A tab dragged out, to the edges and back
+        env:
+          TZT_PROFILE: ${{ runner.temp }}\profile
+        run: node tests/dragging.mjs .
+      - name: The new tab page rests when nobody looks at it
+        if: always()
+        env:
+          TZT_PROFILE: ${{ runner.temp }}\profile
+        run: node tests/rest.mjs .
+      - name: 200 tabs and 50 windows, opened and closed
+        if: always()
+        env:
+          TZT_PROFILE: ${{ runner.temp }}\profile
+        run: node tests/leaks.mjs .
+      - name: Ended by force, again and again
+        if: always()
+        env:
+          TZT_PROFILE: ${{ runner.temp }}\profile
+        run: node tests/kill.mjs electron-bin/electron.exe .
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: long, path: tests/out/ }

@@ -344,6 +344,15 @@ async function downloads() {
     await page.ev(`bigDl('/twice'), 1`, true);
     const both = await poll(async () => { const l = (await list()).filter(x => /^twice/.test(x.name)); return l.length === 2 && l.every(x => !['progressing', 'paused'].includes(x.state)) ? l : null; }, 60000);
     ok('two big downloads of the same name at once: both files are there, whole', !!one && !!both && both[0].path !== both[1].path && both.every(x => sameFile(x, SLOWBIG) && noParts(x)), JSON.stringify(((both || (await list()).filter(x => /^twice/.test(x.name)))).map(x => [x.name, x.state])));
+    // paused and left alone: aria2 ends, and is there again when the download goes on
+    { const engines = () => processes().filter(p => /aria2c/i.test(p.path) || /^\S*node\S* \S*mock-aria2c/.test(p.cmd)).length, before = engines();
+      await page.ev(`bigDl('/bigslow'), 1`, true);
+      const p1 = await poll(async () => { const x = (await list()).find(y => /^bigslow/.test(y.name) && y.state === 'progressing'), f = x && await full(x.id); return f && f.engine === 'aria2' && f.received > 0 ? f : null; }, 30000);
+      if (p1) await dp.ev(`tzt.dlAct(${JSON.stringify(p1.id)}, 'pause')`);
+      const gone = p1 && await poll(() => !engines(), 70000, 1000), p2 = p1 && await full(p1.id);
+      if (p1) await dp.ev(`tzt.dlAct(${JSON.stringify(p1.id)}, 'resume')`);
+      const end = p1 && await poll(async () => { const f = await full(p1.id); return f && !f.paused && f.state !== 'progressing' ? f : null; }, 60000);
+      ok('a paused big download: its engine ends, and going on later the file is whole', before === 1 && gone && p2.paused && p2.received > 0 && end && end.state === 'completed' && sameFile(end, SLOWBIG) && noParts(end), JSON.stringify([before, !!gone, p2 && [p2.paused, p2.received], end && [end.state, end.error]])); }
     await page.ev('slowDl(), 1', true);
     const slow = await poll(async () => (await list()).find(x => x.name === 'slow.bin' && x.state === 'progressing'), 15000);
     if (slow) await dp.ev(`tzt.dlAct(${JSON.stringify(slow.id)}, 'cancel')`);

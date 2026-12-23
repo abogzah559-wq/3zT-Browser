@@ -15,7 +15,7 @@ import { TT_PAGE } from './lib/tiktok-page.mjs';
 
 const [exe, app] = process.argv.slice(2), STEP = +process.env.STEP || 40, SITE = process.env.SITE || 'http://tt.localhost:8804/';
 // a picture drawn on a canvas stands in for the video, so the page needs no file
-const PAGE = TT_PAGE.replace('src="/clip.mp4"', '') + `<script>const c = document.createElement('canvas'); c.width = 360; c.height = 640; const x = c.getContext('2d'); setInterval(() => { x.fillStyle = 'hsl(' + Date.now() % 360 + ' 50% 50%)'; x.fillRect(0, 0, 360, 640); }, 100); v.srcObject = c.captureStream(10); v.play();
+const PAGE = TT_PAGE.replace('src="/clip.mp4"', '') + `<style>[data-e2e="anchoring-player-column"], video, canvas{height:100vh!important}</style><script>const c = document.createElement('canvas'); c.width = 360; c.height = 640; const x = c.getContext('2d'); setInterval(() => { x.fillStyle = 'hsl(' + Date.now() % 360 + ' 50% 50%)'; x.fillRect(0, 0, 360, 640); }, 100); v.srcObject = c.captureStream(10); v.play();
 document.querySelector('[data-e2e="anchoring-player-column"]').style.width = '100%';</script>`;
 const RESTLESS = `<style>[data-e2e="anchoring-player-column"]{transition:width .12s}[data-e2e="anchoring-description-layer"]{transition:all .2s}</style><script>{
   const col = document.querySelector('[data-e2e="anchoring-player-column"]'), host = document.querySelector('[data-e2e="anchoring-chrome-host"]'), parts = host.innerHTML; let t = 0;
@@ -55,6 +55,15 @@ for (const scale of (process.env.SCALES || '1,1.25,1.5').split(',')) for (const 
     await sleep(1000); await take(c); await sleep(10000); const rest = await take(c);
     ok(`${name}, buttons ${shown ? 'shown' : 'hidden'}: nothing changes while nothing happens`, rest.batches === 0, JSON.stringify(rest));
   }
+  // a low window (a laptop with large text): the layout is there down to 430, and comes back at 470
+  { const height = h => c.send('Emulation.setDeviceMetricsOverride', { width: 1456, height: h, deviceScaleFactor: 0, mobile: false }), seen = []; let more = 0, flips = 0;
+    await height(760); await sleep(900); await take(c);
+    for (const h of [680, 600, 540, 500, 470, 440, 410, 380, 410, 440, 480, 540, 600, 680, 760]) {
+      await height(h); await sleep(900); const n = await take(c); flips += n.placed; if (n.placed > 1 || n.moves > 1) more++;
+      seen.push([h, await c.ev(`(() => { const r = [...document.querySelectorAll('[data-tzt-part="actions"], [data-tzt-part="caption"]')].map(e => Math.round(e.getBoundingClientRect().top)); return document.documentElement.classList.contains('tzt-placed') ? r.join('/') : 'own'; })()`)]);
+    }
+    const own = seen.filter(x => x[1] === 'own').map(x => x[0]);
+    ok(`${name}: a low window keeps the layout down to 430 high`, !more && flips === 2 && own.join() === '410,380,410,440', `${flips} times, ${more} with more than one change; top of the buttons/caption: ${seen.map(x => x.join(':')).join(' ')}`); await height(760); await sleep(900); }
   if (process.env.SITE) {
     console.log('ms after each change of the window in which the page still moved:', await c.ev('JSON.stringify(__late)')); fs.mkdirSync(OUT, { recursive: true });
     // which of the names 3zT looks for are on the page, and what is in the head of its side menu

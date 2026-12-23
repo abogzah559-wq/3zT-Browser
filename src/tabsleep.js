@@ -40,6 +40,7 @@ module.exports = ({ tabs, destroy, fast, isNewtab, newtab }) => {
   function wake(t, wc, load) {
     const p = t.pages, now = p && p.entries[p.index]; t.pages = null;
     if (!now || now.url !== t.url) return load();
+    if (now.title && /^https?:/i.test(now.url)) t.title = now.title;   // (it can still say that the page had crashed)
     wc.navigationHistory.restore(p).catch(() => {});   // (a page that came from a form is asked for plainly, never sent again)
   }
 
@@ -52,9 +53,9 @@ module.exports = ({ tabs, destroy, fast, isNewtab, newtab }) => {
     if (!p || p.entries.length < 2) return null;
     const list = []; let at = 0;
     p.entries.forEach(({ url, title }, i) => {
-      if (Math.abs(i - p.index) > NEAR || !(isNewtab(url) || /^https?:/i.test(url)) && i !== p.index) return;
+      if (Math.abs(i - p.index) > NEAR || i !== p.index && (url.length > 4096 || !(isNewtab(url) || /^https?:/i.test(url)))) return;
       if (i === p.index) at = list.length;
-      list.push({ url: isNewtab(url) ? '' : url.slice(0, 4096), title: String(title || '').slice(0, 200) });
+      list.push({ url: isNewtab(url) ? '' : url, title: String(title || '').slice(0, 200) });
     });
     return list.length > 1 ? { list, at } : null;
   }
@@ -64,12 +65,18 @@ module.exports = ({ tabs, destroy, fast, isNewtab, newtab }) => {
     if (entries.length === trail.list.length) { t.pages = { entries, index: trail.at }; t.trail = trail; }
   }
 
-  /* the history was cleared: a tab keeps the page it is on, as in Chrome */
-  function forget() {
-    for (const t of tabs()) {
-      if (t.view && !t.view.webContents.isDestroyed()) t.view.webContents.navigationHistory.clear();
-      if (t.pages) t.pages = { entries: [t.pages.entries[t.pages.index]], index: 0 };
-      t.trail = null; t.win.pushState();
+  /* the history was cleared, or one page of it (`url`): a tab keeps the page it is on, as in Chrome. (Private windows
+     are not part of the history) */
+  function forget(url) {
+    const goes = (x, i, at) => i !== at && (!url || x.url === url);
+    for (const t of tabs()) if (!t.win.private) {
+      const h = t.view && !t.view.webContents.isDestroyed() && t.view.webContents.navigationHistory;
+      if (h) for (let i = h.length() - 1; i >= 0; i--) if (goes(h.getEntryAtIndex(i), i, h.getActiveIndex())) h.removeEntryAtIndex(i);
+      if (t.pages) {
+        const { entries, index } = t.pages, now = entries[index], left = entries.filter((x, i) => !goes(x, i, index));
+        t.pages = { entries: left, index: left.indexOf(now) }; t.trail = short(t.pages);
+      } else t.trail = undefined;
+      t.win.pushState();
     }
   }
 

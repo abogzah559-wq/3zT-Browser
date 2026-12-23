@@ -237,7 +237,7 @@ class DownloadManager {
         }
         if (Date.now() - lastSave > 3000) { lastSave = Date.now(); this.store.save(); }
       } finally { this.ariaBusy = false; }
-      if (!this.ariaLive.size) { clearInterval(this.ariaTimer); this.ariaTimer = null; this.ariaRest(); }
+      if (this.ariaIdle()) { clearInterval(this.ariaTimer); this.ariaTimer = null; this.store.save(); this.ariaRest(); }
     }, 700);
   }
   async ariaAction(rec, cmd, ses) {
@@ -246,8 +246,8 @@ class DownloadManager {
     switch (cmd) {
       case 'pause': if (gid) { try { await this.aria.call('forcePause', gid); rec.paused = true; rec.speed = 0; } catch (e) {} } break;
       case 'resume':
-        if (gid) { try { await this.aria.call('unpause', gid); rec.paused = false; } catch (e) {} }
-        else if (rec.state === 'interrupted') await this.ariaRestart(rec, ses);
+        if (gid) { try { await this.aria.call('unpause', gid); rec.paused = false; this.ariaWatch(); } catch (e) {} }
+        else if (rec.state === 'interrupted' || rec.paused) await this.ariaRestart(rec, ses);
         break;
       case 'cancel': case 'remove': case 'delete':
         if (gid) { this.ariaLive.delete(rec.id); await this.ariaDrop(gid, rec); }
@@ -264,10 +264,12 @@ class DownloadManager {
     this.notify(rec, 'refresh');
     return true;
   }
-  /* nothing to download any more: aria2 ends a little later, and is started again when it is needed */
+  /* nothing to download any more, or all of it paused: aria2 ends a little later, and is started again when it is
+     needed (a paused download goes on from its .aria2 file, as after a restart) */
+  ariaIdle() { return [...this.ariaLive.values()].every(x => x.rec.paused); }
   ariaRest() {
     clearTimeout(this.resting);
-    this.resting = setTimeout(() => { if (!this.ariaLive.size && !this.ariaAsked && this.ariaRunning()) this.aria.shutdown(); }, 45000);
+    this.resting = setTimeout(() => { if (this.ariaIdle() && !this.ariaAsked && this.ariaRunning()) { this.ariaLive.clear(); this.aria.shutdown(); } }, 45000);
   }
   ariaRunning() { return !!(this.aria && this.aria.running()); }
   stopAll() { return this.aria ? this.aria.shutdown() : Promise.resolve(); }
@@ -330,7 +332,12 @@ class DownloadManager {
     this.session = this.session.filter(id => !gone.has(id));
   }
   remove(id) { const i = this.store.data.findIndex(r => r.id === id); if (i >= 0) this.store.data.splice(i, 1); this.store.save(); }
-  clear() { this.store.data = this.store.data.filter(r => this.live.has(r.id)); this.store.save(); }
+  // what is still running stays; what had stopped goes with the part it left, as when it is removed by itself
+  clear() {
+    const runs = r => this.live.has(r.id) || this.ariaLive.has(r.id) || r.state === 'progressing';
+    for (const r of this.store.data) if (!runs(r) && r.part && r.state !== 'completed') for (const f of [r.part, r.part + '.aria2']) { try { fs.unlinkSync(f); } catch (e) {} }
+    this.store.data = this.store.data.filter(runs); this.store.save();
+  }
   T(ar, en) { return this.settings.data.lang === 'en' ? en : ar; }
 }
 

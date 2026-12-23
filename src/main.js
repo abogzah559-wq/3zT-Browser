@@ -572,7 +572,7 @@ function loadInto(tab, url) {
 }
 
 const SLEEP = require('./tabsleep')({ tabs: allTabs, destroy: destroyView, fast: FAST, isNewtab, newtab: NEWTAB_URL });
-const clearHistory = async () => { DARK.forget(); SLEEP.forget(); saveSessionSoon(); await history.clear(); };
+const clearHistory = async () => { DARK.forget(); SLEEP.forget(); closedStack.length = 0; saveSessionSoon(); await history.clear(); };
 
 /* ---------- session restore (all normal windows) ---------- */
 let sessTimer = null;
@@ -2041,7 +2041,7 @@ function setupIpc() {
   });
   ipcMain.handle('history:delete', async (e, url) => {
     if (!internalPage(e)) return false;
-    await history.remove(url);
+    await history.remove(url); SLEEP.forget(url); saveSessionSoon();
     if (URL.canParse(url)) DARK.forget(new URL(url).hostname);
     return true;
   });

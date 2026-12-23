@@ -320,6 +320,7 @@ box.addEventListener('wheel',e=>{box.scrollLeft-=e.deltaY;},{passive:true});
 let shownMedia=null,mediaURL,lastSrc=null;
 let film='', stood=0;   // the video's address, and where it stood when it was put away (rest)
 const shot=$('shot'), still=()=>{ shot.style.display='none'; shot.width=shot.height=0; };   // (the picture it stood at, and away with it)
+const moving=(t,m)=>{ if(m.mediaTime+.5<stood&&m.presentedFrames<30) bgv.requestVideoFrameCallback(moving); else still(); };   // (not at the frames before the place it goes on from)
 function playVideo(src){ film=src; stood=0; still(); bgi.style.display='none'; bgv.src=src; bgv.style.display='block'; if(!away&&!document.hidden) bgv.play().catch(()=>{}); }
 const painted=new Promise(r=>requestAnimationFrame(()=>setTimeout(r)));   // the clock and search box are on screen first
 async function showMedia(kind){
@@ -554,13 +555,18 @@ function rest(){
   clearTimeout(storing); storing=setTimeout(putAway,8000);
 }
 /* a video that stands still keeps some 100 MB of pictures ready: a while later it is let go, with the one it stood at in its place.
-   (Its bytes are copied: where there is no graphics card every drawImage() of a video leaves 12 MB behind in this process. And
-   made as large as they are shown: a picture that is scaled again looks different from the video.) */
+   (Its bytes are copied: where there is no graphics card every other way leaves 12 MB behind in this process each time. A video
+   that is turned or stretched when it plays has other bytes than what is shown. And the picture is as large as it is shown: one
+   that is scaled again looks different from the video.) */
 async function putAway(){
   if(!film||!bgv.getAttribute('src')||bgv.readyState<2) return;
-  const src=film, f=new VideoFrame(bgv), W=f.displayWidth, H=f.displayHeight, by=Math.min(1,Math.max(innerWidth/W,innerHeight/H)*devicePixelRatio), bytes=new Uint8ClampedArray(W*H*4);
-  try{ await f.copyTo(bytes,{format:'RGBA'}); }catch(e){ return; } finally{ f.close(); }
-  const b=await createImageBitmap(new ImageData(bytes,W,H),{resizeWidth:Math.round(W*by),resizeHeight:Math.round(H*by),resizeQuality:'low'});
+  const src=film, W=bgv.videoWidth, H=bgv.videoHeight, by=Math.min(1,Math.max(innerWidth/W,innerHeight/H)*devicePixelRatio); let from=bgv, f;
+  try{
+    f=new VideoFrame(bgv); const v=f.visibleRect;
+    if(v.width===W&&v.height===H&&!f.rotation&&!f.flip){ const bytes=new Uint8ClampedArray(W*H*4); await f.copyTo(bytes,{format:'RGBA'}); from=new ImageData(bytes,W,H); }
+  }catch(e){} finally{ if(f) f.close(); }
+  if(!bgv.getAttribute('src')) return;
+  const b=await createImageBitmap(from,{resizeWidth:Math.round(W*by),resizeHeight:Math.round(H*by),resizeQuality:'low'});
   if(film===src&&bgv.paused&&(away||document.hidden)){
     shot.width=b.width; shot.height=b.height; shot.getContext('2d',{alpha:false}).drawImage(b,0,0);
     shot.style.display='block'; stood=bgv.currentTime; bgv.removeAttribute('src'); bgv.load();
@@ -572,7 +578,7 @@ function goOn(touched){
   if(touched) asking=setTimeout(present,AWAY*1000); else present();
   if(CANVAS.includes(S.theme)){ cancelAnimationFrame(raf); frame(); }
   clearTimeout(storing); if(!film) return;
-  if(!bgv.getAttribute('src')){ bgv.src=film; bgv.currentTime=stood; bgv.requestVideoFrameCallback(still); }
+  if(!bgv.getAttribute('src')){ bgv.src=film; bgv.currentTime=stood; bgv.requestVideoFrameCallback(moving); }
   bgv.play().catch(()=>{});
 }
 async function present(){

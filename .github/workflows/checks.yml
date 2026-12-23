@@ -38,6 +38,7 @@ jobs:
           git ls-files '*.json' | while read -r f; do node -e "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'))" "$f" || exit 1; done
       - run: node tests/ytrules.mjs
       - run: node tests/social.mjs
+      - run: node tests/limits.mjs
       - run: node tests/songid.mjs
       - run: node tests/adblock.mjs
       - run: node tests/crx.mjs
@@ -106,36 +107,10 @@ jobs:
         run: node tests/social-layout.mjs electron-bin/electron.exe .
 
   long:
-    name: Long use (tabs, dragging, resting)
+    name: Long use
     needs: static
     if: needs.static.outputs.groups != '[]'
-    runs-on: windows-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/electron
-      - name: A tab dragged out, to the edges and back
-        env:
-          TZT_PROFILE: ${{ runner.temp }}\profile
-        run: node tests/dragging.mjs .
-      - name: The new tab page rests when nobody looks at it
-        if: always()
-        env:
-          TZT_PROFILE: ${{ runner.temp }}\profile
-        run: node tests/rest.mjs .
-      - name: 200 tabs and 50 windows, opened and closed
-        if: always()
-        env:
-          TZT_PROFILE: ${{ runner.temp }}\profile
-        run: node tests/leaks.mjs .
-      - name: Ended by force, again and again
-        if: always()
-        env:
-          TZT_PROFILE: ${{ runner.temp }}\profile
-        run: node tests/kill.mjs electron-bin/electron.exe .
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: long, path: tests/out/ }
+    uses: ./.github/workflows/long.yml
 
   browser:
     name: Browser (${{ matrix.group }})

@@ -110,6 +110,8 @@ jobs:
         run: node tests/songid.mjs
       - name: TikTok layout names (checks, merging, the copy on GitHub)
         run: node tests/social.mjs
+      - name: Lists that live as long as the browser (their limits, what clearing leaves)
+        run: node tests/limits.mjs
       - name: Ad blocker (its decisions against a plain reading of the lists)
         run: node tests/adblock.mjs
       - name: Extension packages (opened whole, damaged and hostile ones refused)
@@ -355,7 +357,12 @@ jobs:
           name: comparison
           path: tests/out/
 
-  # processor, memory and disk against the last release: fails when one of them got worse by more than chance
+  long:
+    name: Long use
+    uses: ./.github/workflows/long.yml
+
+  # processor, memory and disk against the last release: fails when one of them got worse by more than chance. Run by
+  # hand on the release branch before it goes to main: it takes hours
   lightness:
     name: Use of the computer
     if: github.event_name == 'workflow_dispatch' && inputs.bench
@@ -364,7 +371,7 @@ jobs:
 
   publish:
     name: Publish the release (once per version in package.json)
-    needs: [build, modules, tools, e2e, dark, looks, layout, update, upgrade, contract, compare]
+    needs: [build, modules, tools, e2e, dark, looks, layout, update, upgrade, contract, long, compare]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))
     runs-on: ubuntu-latest
     timeout-minutes: 15

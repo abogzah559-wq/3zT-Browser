@@ -290,7 +290,7 @@ function website(page, fold) {
   ipcRenderer.on('tr:start', (e, l) => { language = l; translate(() => language); });
   ipcRenderer.on('tr:stop', () => { language = ''; });
 
-  /* memory saver: a page holding text the user typed and has not sent is not put to sleep (main.js, canSleep).
+  /* memory saver: a page holding text the user typed and has not sent is not put to sleep (tabsleep.js, canSleep).
      Only the state change is reported, never the text. */
   let typed = false;
   const report = v => { if (v !== typed) { typed = v; try { ipcRenderer.send('tab:typed', v); } catch (e) {} } };
