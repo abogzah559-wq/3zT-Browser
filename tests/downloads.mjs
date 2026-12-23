@@ -42,6 +42,19 @@ const waits = big('waits.zip'); waits.paused = true; Object.defineProperty(waits
 ok('also with a big download paused in it', !has('waits.zip.part') && !dl.ariaLive.has(waits.id));
 const rests = big('rests.zip'); rests.paused = true; dl.ariaLive.delete(rests.id); dl.clear();
 ok('a paused big download whose engine has ended stays in the list, with its part', !!dl.get(rests.id) && has('rests.zip.part'));
+/* the same file for two entries of the list: a cancelled download and the next one of that name */
+const again = async (name, what) => {
+  const first = big(name); await dl.ariaAction(first, 'cancel'); const second = big(name); if (second.part !== first.part) return 'not the same part';
+  await what(first, second); return fs.existsSync(second.part) && fs.readFileSync(second.part, 'utf8') === second.id && !!dl.get(second.id) && !dl.get(first.id);
+};
+const ses = { downloadURL() {}, cookies: { get: async () => [] } }, answers = [
+  await again('c1.zip', () => dl.clear()), await again('c2.zip', a => dl.ariaAction(a, 'remove', ses)), await again('c3.zip', a => dl.ariaAction(a, 'retry', ses)),
+  await again('c4.zip', (a, b) => { stops(b); dl.keep(r => r !== a); }), await again('c5.zip', a => { Object.defineProperty(a, 'partition', { value: 'p3' }); dl.forgetPartition('p3'); })];
+ok('a cancelled one that leaves the list does not take the next one\'s part (cleared, removed, tried again, pushed out, private window)', answers.every(x => x === true), answers.join(', '));
+const pair = [big('pair.zip'), start('other.bin').rec].map(stops); Object.assign(pair[1], { engine: 'aria2', part: pair[0].part }); dl.live.delete(pair[1].id); dl.clear();
+ok('two that had stopped with one part between them (lists of older versions): it goes with them', !has('pair.zip.part'));
+const goes = stops(big('goes.zip')), asked = dl.ariaAction(goes, 'resume', ses); dl.clear(); await asked;
+ok('going on, and the list cleared at once: it stays, with what it had', !!dl.get(goes.id) && has('goes.zip.part') && dl.ariaLive.has(goes.id));
 const kept = stops(big('kept.zip')); kept.state = 'completed'; dl.clear();
 ok('a finished download\'s neighbour of that name is not touched', has('kept.zip.part'));
 
