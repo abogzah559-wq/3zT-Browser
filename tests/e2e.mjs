@@ -254,6 +254,7 @@ window.bigPost = () => { const f = document.createElement('form'); f.method = 'p
       dlHits[u.pathname] = (dlHits[u.pathname] || 0) + 1;
       if (u.pathname === '/big') return trickle(q, r, HUGE, 'big.bin', 3 * 1024 * 1024);
       if (u.pathname === '/bigslow') return trickle(q, r, SLOWBIG, 'bigslow.bin', 1024 * 1024);
+      if (u.pathname === '/twice') return trickle(q, r, SLOWBIG, 'twice.bin', 512 * 1024);
       if (u.pathname === '/bigpost') return q.method === 'POST' ? trickle(q, r, HUGE, 'bigpost.bin', 3 * 1024 * 1024) : (r.writeHead(405), r.end());
       // a one-time link: the first request gets the file, any other is refused (no Range support either)
       if (u.pathname === '/once') {
@@ -337,6 +338,12 @@ async function downloads() {
       await sleep(800);
       ok('cancelling an aria2 download removes its partial files', !!c && !fs.existsSync(c.part) && !fs.existsSync(c.part + '.aria2'), c ? c.part : 'not cancelled');
     } else { ok('pausing and resuming an aria2 download', false, pr); ok('cancelling an aria2 download removes its partial files', false, pr); }
+    // the same name again while aria2 still has the first one (its file is not on disk yet, only the part beside it)
+    await page.ev(`bigDl('/twice'), 1`, true);
+    const one = await poll(async () => { const x = (await list()).find(y => y.name === 'twice.bin'), f = x && await full(x.id); return f && f.engine === 'aria2' && f.received > 0 ? f : null; }, 30000);
+    await page.ev(`bigDl('/twice'), 1`, true);
+    const both = await poll(async () => { const l = (await list()).filter(x => /^twice/.test(x.name)); return l.length === 2 && l.every(x => !['progressing', 'paused'].includes(x.state)) ? l : null; }, 60000);
+    ok('two big downloads of the same name at once: both files are there, whole', !!one && !!both && both[0].path !== both[1].path && both.every(x => sameFile(x, SLOWBIG) && noParts(x)), JSON.stringify(((both || (await list()).filter(x => /^twice/.test(x.name)))).map(x => [x.name, x.state])));
     await page.ev('slowDl(), 1', true);
     const slow = await poll(async () => (await list()).find(x => x.name === 'slow.bin' && x.state === 'progressing'), 15000);
     if (slow) await dp.ev(`tzt.dlAct(${JSON.stringify(slow.id)}, 'cancel')`);

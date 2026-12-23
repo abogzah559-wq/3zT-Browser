@@ -80,7 +80,8 @@ async function run() {
   await ev(9342, 'ui/toolbar.html', `ui.send('tab','go',{text:'3zt://downloads',newTab:true}), 1`);
   await poll(() => ev(9342, 'newtab/downloads.html', `tzt.dlAct('${dl && dl.id}', 'resume').then(() => 1)`), 15000);
   const done = await poll(() => { const d = (json(path.join(PROFILE, 'downloads.json')) || []).find(x => dl && x.url === dl.url); return d && d.state === 'completed' ? d : null; }, 60000);
-  ok(`${name}: the download continues and is complete`, !!done && fs.readFileSync(done.path).equals(DATA), done ? `${fs.statSync(done.path).size} bytes` : JSON.stringify((json(path.join(PROFILE, 'downloads.json')) || [])[0]).slice(0, 300));
+  const there = !!done && fs.existsSync(done.path), whole = there && fs.readFileSync(done.path).equals(DATA); if (done && !there) await sleep(3000);
+  ok(`${name}: the download continues and is complete`, whole, done ? (there ? `${fs.statSync(done.path).size} bytes` : `not there; 3 s later: ${fs.readdirSync(saved)}; ${JSON.stringify(json(path.join(PROFILE, 'downloads.json')).slice(0, 2))}`.slice(0, 900)) : JSON.stringify((json(path.join(PROFILE, 'downloads.json')) || [])[0]).slice(0, 300));
   await sleep(22000);   // (work left for after the start: the settings of removed features go 20 s in)
   await close();
 
