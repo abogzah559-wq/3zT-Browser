@@ -79,7 +79,8 @@ way = `PROXY 127.0.0.1:${proxy.address().port}; DIRECT`; d = await give('plain',
 way = 'SOCKS5 127.0.0.1:9'; before = seen.length; d = await give('plain', 'socks.bin'); ok('a proxy it has no way through: Chromium keeps the download', d() && dl.get(d.id).engine !== 'aria2' && seen.length === before); way = 'DIRECT';
 
 if (process.env.SMALL_DISK) {
-  const small = path.resolve(process.env.SMALL_DISK), fill = path.join(small, 'fill'), room = fs.statfsSync(small), left = room.bavail * room.bsize; fs.writeFileSync(fill, Buffer.alloc(Math.max(0, left - 10 * MB)));
+  const small = path.resolve(process.env.SMALL_DISK), fill = path.join(small, 'fill'); for (const f of ['fill', 'full.bin', 'full.bin.part', 'full.bin.part.aria2']) fs.rmSync(path.join(small, f), { force: true });   // (of a test before)
+  const room = fs.statfsSync(small), left = room.bavail * room.bsize; fs.writeFileSync(fill, Buffer.alloc(Math.max(0, left - 10 * MB)));
   rate = 6 * MB; d = await give('plain', path.join(small, 'full.bin')); r = await ends(d); const how = r && `${r.state}, ${r.error}`, told = !!r && (r.state === 'interrupted' && !!r.error || d()); fs.rmSync(fill);
   if (r && r.state === 'interrupted') dl.action(d.id, 'resume', ses); await until(() => dl.get(d.id).state === 'progressing', 5000); ok('the disk is full: it says so; with room again it goes on', told && await whole(d), `${how}; then ${say(d)}`);
 }

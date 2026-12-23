@@ -13,6 +13,10 @@ const fs = require('fs');
 const path = require('path');
 const { makeStore } = require('./store');
 
+/* aria2 stopped because the disk was full or refused: its notes then count parts that never got there, so what it has is
+   not gone on with (such a file would end "complete", with holes in it). Its numbers: 9 no room, 17 could not write */
+const UNWRITTEN = (code, text) => /^(9|17)$/.test(code) || /disk cache flush|write into the file|disk space/i.test(text);
+
 class DownloadManager {
   constructor({ app, settings, notify, aria = null, log = () => {}, headers = () => ({}) }) {
     this.app = app;
@@ -205,16 +209,17 @@ class DownloadManager {
   }
   // continue an aria2 download (paused by a restart or a broken connection): its .aria2 file says what is left
   async ariaRestart(rec, ses) {
-    Object.assign(rec, { state: 'progressing', paused: false, error: '' });
+    Object.assign(rec, { state: 'progressing', paused: false, error: '', torn: rec.torn || UNWRITTEN(0, rec.error) });
     const own = { id: rec.id, part: rec.part }, stopped = () => rec.state !== 'progressing' || !this.get(rec.id); this.beginning.add(own);
     try {
       const proxy = await this.wayOut(ses, rec.ariaUrl || rec.url); if (proxy === null) throw new Error('proxy');
       await this.aria.start();
       const cookie = await this.cookieFor(ses, rec.ariaUrl || rec.url); if (stopped()) return this.dropPart(rec);
-      try { if (!fs.statSync(own.part + '.aria2').size) for (const f of [own.part, own.part + '.aria2']) fs.unlinkSync(f); } catch (e) {}   // (the disk was full: what it had is written down nowhere, so from the beginning)
+      try { if (!fs.statSync(own.part + '.aria2').size) rec.torn = true; } catch (e) {}
+      if (rec.torn) for (const f of [own.part, own.part + '.aria2']) fs.rmSync(f, { force: true });
       const gid = await this.aria.call('addUri', [rec.ariaUrl || rec.url], { ...this.ariaOptions(rec, cookie, proxy), 'allow-overwrite': 'false', continue: 'true' });
       if (stopped()) return void await this.ariaDrop(gid, own);
-      this.ariaLive.set(rec.id, { gid, rec });
+      this.ariaLive.set(rec.id, { gid, rec }); rec.torn = false;
       this.notify(rec, 'update');
       this.ariaWatch();
     } catch (e) { if (!stopped()) { rec.state = 'interrupted'; rec.error = e.message; this.notify(rec, 'done'); } } finally { this.beginning.delete(own); this.ariaRest(); }
@@ -229,7 +234,7 @@ class DownloadManager {
       try {
         for (const [id, { gid, rec, leaving }] of [...this.ariaLive]) {
           let s;
-          try { s = await this.aria.call('tellStatus', gid, ['status', 'totalLength', 'completedLength', 'downloadSpeed', 'errorMessage']); }
+          try { s = await this.aria.call('tellStatus', gid, ['status', 'totalLength', 'completedLength', 'downloadSpeed', 'errorCode', 'errorMessage']); }
           catch (e) {   // aria2 is gone (crashed or killed): what it had stays on disk and can be continued
             if (!this.aria.running()) { this.ariaLive.delete(id); Object.assign(rec, { state: 'interrupted', speed: 0, paused: false, end: Date.now() }); this.lost(rec); this.notify(rec, 'done'); }
             continue;
@@ -250,7 +255,7 @@ class DownloadManager {
             this.store.save(); this.notify(rec, 'done');
           } else if (s.status === 'error' || s.status === 'removed') {
             this.ariaLive.delete(id);
-            if (s.status === 'error') { Object.assign(rec, { state: 'interrupted', canResume: true, error: s.errorMessage || '', speed: 0, paused: false, end: Date.now() }); this.lost(rec); this.store.save(); this.notify(rec, 'done'); }
+            if (s.status === 'error') { Object.assign(rec, { state: 'interrupted', canResume: true, error: s.errorMessage || '', torn: UNWRITTEN(s.errorCode, s.errorMessage), speed: 0, paused: false, end: Date.now() }); this.lost(rec); this.store.save(); this.notify(rec, 'done'); }
             try { await this.aria.call('removeDownloadResult', gid); } catch (e) {}
           } else this.notify(rec, 'update');
         }
