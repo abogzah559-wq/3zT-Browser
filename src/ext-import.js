@@ -184,4 +184,4 @@ function importFromChrome(profileDirs, userData, shimSource, opts = {}) {
   return { imported, skipped };
 }
 
-module.exports = { importFromChrome, patch, KNOWN };
+module.exports = { importFromChrome, patch };

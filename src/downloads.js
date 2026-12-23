@@ -412,4 +412,4 @@ function pickName(item, hint) {
   return n;
 }
 
-module.exports = { DownloadManager, nameFromDisposition, pickName, safeName };
+module.exports = { DownloadManager };

@@ -124,4 +124,4 @@ class PasswordStore {
   }
 }
 
-module.exports = { PasswordStore, parseCSV, originOf, site };
+module.exports = { PasswordStore, originOf, site };

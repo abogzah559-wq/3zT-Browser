@@ -177,9 +177,7 @@ class MediaEngine {
     const cut = isFinite(+start) && isFinite(+end) && +end - +start > 0.2 ? { s: Math.max(0, +start), e: +end } : null;
     const cached = this.infoFile(infoId, url);
     const known = infoId && this.infos.get(String(infoId));
-    this.changed(job);
-    try { await this.use(); } catch (e) { job.state = 'error'; job.error = 'tools: ' + e.message; this.changed(job); return this.public(job); }
-    if (job.state === 'cancelled') return this.public(job);
+    if (!await this.ready(job)) return this.public(job);
     const p = this.paths();
     job.stage = 'preparing';
     const args = ['--no-playlist', '--newline', '--no-warnings', '--no-mtime', '--color', 'never',
@@ -210,7 +208,7 @@ class MediaEngine {
     if (!job.tries.length) {   // every way failed: once more, if there is a newer tool than the one that was used
       job.stage = 'tools'; this.changed(job);
       const better = await this.newer('ytdlp', job.tool);
-      if (job.state !== 'running') { fs.rm(job.dir, { recursive: true, force: true }, () => {}); return this.changed(job); }
+      if (job.state !== 'running') return this.left(job);
       if (better) job.tries = job.plan.slice();
     }
     p = this.paths();
@@ -258,7 +256,7 @@ class MediaEngine {
       if (ended) return; ended = true;
       if (why) job.lastErr = why;
       job.proc = null;
-      if (job.state !== 'running') { fs.rm(job.dir, { recursive: true, force: true }, () => {}); return this.changed(job); }
+      if (job.state !== 'running') return this.left(job);
       let src = final && fs.existsSync(final) ? final : null;
       if (!src) {
         const files = fs.readdirSync(job.dir).filter(f => !/\.(part|ytdl|temp|tmp|txt|json)$/i.test(f) && !/\.f\d+\./.test(f));
@@ -275,7 +273,7 @@ class MediaEngine {
      and it plays everywhere (HEVC, which Windows can't play without a paid add-on, becomes H.264) */
   async afterDownload(job, p, src, t) {
     const m = await this.probeMedia(src);
-    if (job.state !== 'running') { fs.rm(job.dir, { recursive: true, force: true }, () => {}); return this.changed(job); }
+    if (job.state !== 'running') return this.left(job);
     const empty = m.ok && (m.dur <= 0.2 || (job.mode === 'video' ? !m.video : !(m.audio || m.video)));
     if (empty) {
       job.lastErr = job.mode === 'video' && m.ok && !m.video ? 'no-picture' : 'empty';
@@ -316,7 +314,7 @@ class MediaEngine {
         throw e;
       }
       job.proc = null;
-      if (job.state !== 'running') { fs.rm(job.dir, { recursive: true, force: true }, () => {}); return this.changed(job); }
+      if (job.state !== 'running') return this.left(job);
       file = tmp;
     }
     // the name says it is a part: "Title [id] (1m57s-2m33s).mp4"
@@ -324,12 +322,18 @@ class MediaEngine {
     if (job.cut) name += ` (${clock(job.cut.s)}-${clock(job.cut.e)})`;
     name += path.extname(file);
     try { fs.rmSync(path.join(job.dir, 'cookies.txt'), { force: true }); } catch (e) {}
-    job.file = this.moveFile(file, this.outDir(), name); job.name = path.basename(job.file);
-    job.state = 'done'; job.stage = ''; job.pct = 100; job.error = '';
-    fs.rm(job.dir, { recursive: true, force: true }, () => {});
-    this.changed(job);
+    job.file = this.moveFile(file, this.outDir(), name); this.finished(job);
   }
   /* seconds of picture before the file's start that players are told to skip (0 if none or unknown) */
+  /* the tools in place for this job. No: they could not be fetched, or it was cancelled meanwhile */
+  async ready(job) {
+    this.changed(job);
+    try { await this.use(); } catch (e) { job.state = 'error'; job.error = 'tools: ' + e.message; this.changed(job); return false; }
+    return job.state !== 'cancelled';
+  }
+  left(job) { fs.rm(job.dir, { recursive: true, force: true }, () => {}); this.changed(job); }
+  finished(job) { job.name = path.basename(job.file); job.state = 'done'; job.stage = ''; job.pct = 100; job.error = ''; this.left(job); }
+
   hiddenStart(f) {
     return new Promise(res => {
       let out = '';
@@ -450,9 +454,7 @@ class MediaEngine {
   /* ---------- photos (gallery-dl) ---------- */
   async startImages({ url, cookies, partition, winId }) {
     const job = this.newJob('images', url, { items: [], stage: 'tools', partition: partition || null, winId });
-    this.changed(job);
-    try { await this.use(); } catch (e) { job.state = 'error'; job.error = 'tools: ' + e.message; this.changed(job); return this.public(job); }
-    if (job.state === 'cancelled') return this.public(job);
+    if (!await this.ready(job)) return this.public(job);
     this.photos(job, cookies);
     return this.public(job);
   }
@@ -558,9 +560,7 @@ class MediaEngine {
       }
       job.file = dest;
     }
-    job.name = path.basename(job.file); job.state = 'done'; job.stage = ''; job.pct = 100; job.error = '';
-    fs.rm(job.dir, { recursive: true, force: true }, () => {});
-    this.changed(job);
+    this.finished(job);
     return this.public(job);
   }
   /* trim any video already on disk (from the downloads list): a new file next to it */
@@ -573,4 +573,4 @@ class MediaEngine {
   }
 }
 
-module.exports = { MediaEngine, QUALITIES };
+module.exports = { MediaEngine };

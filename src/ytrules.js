@@ -142,4 +142,4 @@ function markers(bodies) {
   };
 }
 
-module.exports = { BASES, List, match, parse, pick, parseScriptlet, checksum, build, markers };
+module.exports = { List, match, parse, pick, parseScriptlet, checksum, build, markers };

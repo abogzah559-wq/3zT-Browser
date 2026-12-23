@@ -12,7 +12,7 @@ const PIC = '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><re
 const srv = http.createServer((q, r) => {
   if (q.url.startsWith('/pic')) { r.setHeader('Content-Type', 'image/svg+xml'); r.end(PIC); return; }
   r.setHeader('Content-Type', 'text/html; charset=utf-8');
-  r.end(`<title>${q.url}</title><style>body{margin:0;font:16px sans-serif;height:3000px}body>*{position:fixed}</style><a id="link" style="left:300px;top:200px" href="/other?utm_source=x">another page</a><img id="pic" style="left:300px;top:260px" src="/pic.svg">
+  r.end(`<title>${q.url}</title><style>body{margin:0;font:16px sans-serif;height:3000px}body>*{position:fixed}</style><a id="link" style="left:300px;top:90px" href="/other?utm_source=x">another page</a><img id="pic" style="left:300px;top:260px" src="/pic.svg">
     <input id="field" style="left:300px;top:380px" value="some words"><p id="words" style="left:300px;top:420px">words to look for</p><a id="prog" style="left:300px;top:520px" href="tztnothing:hello">a program</a>
     <div id="low" style="right:0;bottom:0;width:30px;height:30px;background:#999"></div><div id="low2" style="left:0;bottom:0;width:30px;height:30px;background:#999"></div><script>window.left = 0; addEventListener('blur', () => window.left++);</script>`);
 });

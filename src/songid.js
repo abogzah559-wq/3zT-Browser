@@ -166,4 +166,4 @@ function musicSite(host) {
   return MUSIC_SITES.some(s => host === s || host.endsWith('.' + s));
 }
 
-module.exports = { SongId, parseAnswer, peak, musicSite, FILES, OWN, RATE };
+module.exports = { SongId, parseAnswer, peak, musicSite, FILES, RATE };

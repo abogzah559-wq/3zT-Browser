@@ -344,42 +344,42 @@ $('act').onclick = () => { if (S.isWeb) ui.send('tab', 'translate'); };
 
 /* ---------- tab search: every window's tabs, then the recently closed ones ---------- */
 async function renderTabSearch(d) {
-  const all = await ui.invoke('tabs:all'); if (openKind !== 'tabs' || !all) return;
+  const asked = ui.invoke('tabs:all');
   d.innerHTML = `<div class="tsq">${ICO.search}<input id="tsIn" spellcheck="false" placeholder="${esc(L('ابحث في التبويبات', 'Search tabs'))}"></div><div class="tsl" id="tsList"></div>`;
-  const inp = d.querySelector('#tsIn'), box = d.querySelector('#tsList');
-  const FIRST = 14; let sel = 0, rows = [], later = 0;
+  const inp = d.querySelector('#tsIn'), box = d.querySelector('#tsList'); inp.focus({ preventScroll: true });
+  const all = await asked; if (openKind !== 'tabs' || !all || !box.isConnected) return;
+  let sel = 0, rows = [], later = 0;
   const fav = x => x.favicon === 'app' ? '<img src="app.png" alt="">' : x.favicon ? `<img src="${esc(x.favicon)}" alt="">` : `<span class="ph"></span>`;
   const winName = x => x.here ? L('هذي النافذة', 'This window') : x.private ? L('متخفية', 'Incognito') : L('نافذة ', 'Window ') + x.winN;
-  const draw = () => {
+  const draw = opening => {
     const q = inp.value.trim().toLowerCase();
     const hit = x => !q || (x.title || '').toLowerCase().includes(q) || (x.url || '').toLowerCase().includes(q);
     const open = all.tabs.filter(hit), closed = all.closed.filter(hit);
     rows = [...open.map(x => ({ x, kind: 'open' })), ...closed.map(x => ({ x, kind: 'closed' }))];
     if (sel >= rows.length) sel = Math.max(0, rows.length - 1);
-    // the rows that show come at once, the others a moment later: a long list opens as fast as a short one
-    let h = '', first = '', n = 0;
-    const row = (x, end = '') => {
-      if (n === FIRST && sel < FIRST - 2) { first = h; h = ''; }
-      h += `<button class="mi${n === sel ? ' sel' : ''}" data-n="${n++}">${fav(x)}<span class="tc"><span class="t">${esc(x.title)}</span><span class="u">${esc(x.url || '')}</span></span>${end}</button>`;
-    };
-    if (open.length) h += `<div class="hd">${L('التبويبات المفتوحة', 'Open tabs')} · ${open.length}</div>`;
+    const h = []; let n = 0;
+    const row = (x, end = '') => h.push(`<button class="mi${n === sel ? ' sel' : ''}" data-n="${n++}">${fav(x)}<span class="tc"><span class="t">${esc(x.title)}</span><span class="u">${esc(x.url || '')}</span></span>${end}</button>`);
+    if (open.length) h.push(`<div class="hd">${L('التبويبات المفتوحة', 'Open tabs')} · ${open.length}</div>`);
     for (const x of open) row(x, x.here ? (x.active ? `<span class="tsw here">${esc(L('الحالي', 'Current'))}</span>` : '') : `<span class="tsw">${esc(winName(x))}</span>`);
-    if (closed.length) h += `<div class="hd">${L('مقفولة مؤخراً', 'Recently closed')}</div>`;
+    if (closed.length) h.push(`<div class="hd">${L('مقفولة مؤخراً', 'Recently closed')}</div>`);
     for (const x of closed) row(x);
-    if (!rows.length) h = `<div class="note">${L('ما لقيت تبويب بهذا الاسم.', 'No tab matches.')}</div>`;
-    clearTimeout(later); box.innerHTML = first || h; if (first) later = setTimeout(() => box.insertAdjacentHTML('beforeend', h), 60);
-    const s = sel ? box.querySelector('.mi.sel') : null; if (s) s.scrollIntoView({ block: 'nearest' }); else box.parentNode.scrollTop = 0;
+    if (!rows.length) h.push(`<div class="note">${L('ما لقيت تبويب بهذا الاسم.', 'No tab matches.')}</div>`);
+    // while it opens, a few rows with each picture of the screen, in the room they will all need: a long list does not hold it up
+    cancelAnimationFrame(later); box.textContent = '';
+    const more = k => { box.insertAdjacentHTML('beforeend', h.splice(0, k).join('')); box.style.minHeight = h.length ? rows.length * 44 + 'px' : ''; if (h.length) later = requestAnimationFrame(() => more(k)); };
+    if (opening) later = requestAnimationFrame(() => { later = requestAnimationFrame(() => more(8)); }); else more(h.length);   // (the next picture is busy: the bar's layer grows over the page)
   };
+  const mark = n => { sel = n; box.querySelectorAll('.mi.sel').forEach(x => x.classList.remove('sel')); const b = box.querySelector(`[data-n="${n}"]`); if (b) b.classList.add('sel'); return b; };
   const go = n => { const r = rows[n]; if (!r) return; closeDrop(); ui.send('tabs:go', r.kind === 'closed' ? { closed: r.x.closed, url: r.x.url } : { win: r.x.win, id: r.x.id }); };
-  inp.addEventListener('input', () => { sel = 0; draw(); });
+  inp.addEventListener('input', () => { sel = 0; draw(); d.scrollTop = 0; });
   inp.addEventListener('keydown', e => {
-    if (e.key === 'ArrowDown') { e.preventDefault(); sel = Math.min(rows.length - 1, sel + 1); draw(); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); sel = Math.max(0, sel - 1); draw(); }
+    const to = { ArrowDown: Math.min(rows.length - 1, sel + 1), ArrowUp: Math.max(0, sel - 1) }[e.key];
+    if (to >= 0) { e.preventDefault(); const b = mark(to); if (b) b.scrollIntoView({ block: 'nearest' }); }
     else if (e.key === 'Enter') { e.preventDefault(); go(sel); }
   });
   box.addEventListener('click', e => { const b = e.target.closest('[data-n]'); if (b) go(+b.dataset.n); });
-  box.addEventListener('mousemove', e => { const b = e.target.closest('[data-n]'); if (b && +b.dataset.n !== sel) { sel = +b.dataset.n; box.querySelectorAll('.mi.sel').forEach(x => x.classList.remove('sel')); b.classList.add('sel'); } });
-  draw(); inp.focus({ preventScroll: true });
+  box.addEventListener('mousemove', e => { const b = e.target.closest('[data-n]'); if (b && +b.dataset.n !== sel) mark(+b.dataset.n); });
+  draw(!inp.value);
 }
 
 /* ---------- menus ---------- */
@@ -423,7 +423,7 @@ function showCtx(m) {
   d.innerHTML = m.items.map((it, i) => it ? `<button class="mi" role="menuitem" tabindex="-1" data-n="${i}"${it.off ? ' disabled' : ''}><span class="t">${esc(it.label)}</span>${it.keys ? `<span class="sub">${esc(it.keys)}</span>` : ''}</button>` : '<div class="sep"></div>').join('');
   d.style.width = ''; d.style.maxHeight = height - 16 + 'px'; openDrop('ctx');
   const w = d.offsetWidth, h = d.offsetHeight, left = en() ? (x + w > width - 8 ? x - w : x) : (x - w < 8 ? x : x - w);
-  d.style.left = Math.max(8, Math.min(width - w - 8, left)) + 'px'; d.style.top = Math.max(8, y + h > height - 8 ? Math.min(y - h, height - h - 8) : y) + 'px'; d.scrollTop = 0;
+  d.style.left = Math.max(8, Math.min(width - w - 8, left)) + 'px'; d.style.top = (y + h <= height - 8 ? y : y - h >= 8 ? y - h : Math.max(8, height - h - 8)) + 'px'; d.scrollTop = 0;   // (no room under the mouse: above it, or as low as it fits)
   if (first) ctxKey('Home');
 }
 function ctxKey(k) {
@@ -560,7 +560,6 @@ async function renderMenu(kind) {
       <button class="mi" data-a="devtools">${ICO.code}<span class="t">${L('أدوات المطور', 'Developer tools')}</span><span class="sub">F12</span></button>
       <button class="mi" data-a="settings">${ICO.gear}<span class="t">${L('الإعدادات', 'Settings')}</span></button>`;
   }
-  if (openKind && openKind !== 'sug') place($(kind === 'ext' ? 'ext' : kind === 'song' ? 'songBtn' : 'menuBtn'));
 }
 
 $('drop').addEventListener('mousedown', e => { if (openKind === 'sug') e.preventDefault(); });
@@ -660,10 +659,7 @@ async function updateSug() {
   if (!q) {
     const past = await ui.invoke('search:history', '', 8) || [];
     if (my !== sugSeq || document.activeElement !== addr) return;
-    sugItems = past.map(s => ({ v: s, label: s, ico: ICO.clock })); sugSel = -1;
-    if (!sugItems.length) { if (openKind === 'sug') closeDrop(); return; }
-    if (openKind !== 'sug') { closeDrop(); openKind = 'sug'; $('drop').hidden = false; $('backdrop').hidden = false; expand(true); }
-    drawSug(); place($('omni')); return;
+    return void showSug(past.map(s => ({ v: s, label: s, ico: ICO.clock })));
   }
   const [past, hist, live] = await Promise.all([ui.invoke('search:history', q, 3), ui.invoke('history:search', q, 6), ui.invoke('suggest', q, S.lang)]);
   if (my !== sugSeq || document.activeElement !== addr) return;
@@ -675,16 +671,19 @@ async function updateSug() {
     pages++; items.push({ v: h.url, label: h.title || h.url, sub: (() => { try { return decodeURI(h.url); } catch (e) { return h.url; } })().replace(/^https?:\/\/(www\.)?/, '').slice(0, 40), ico: h.favicon ? `<img src="${esc(h.favicon)}" alt="">` : ICO.globe }); seen.add(h.url);
   }
   for (const s of live || []) { if (seen.has(s) || seen.has(String(s).toLowerCase())) continue; items.push({ v: s, label: s, ico: ICO.search }); if (items.length >= 9) break; }
-  sugItems = items; sugSel = -1;
-  if (!items.length) { if (openKind === 'sug') closeDrop(); return; }
-  if (openKind !== 'sug') { closeDrop(); openKind = 'sug'; $('drop').hidden = false; $('backdrop').hidden = false; expand(true); }
-  drawSug(); place($('omni'));
+  if (!showSug(items)) return;
   warmFor(q, items[0] && items[0].v);
 }
 function warmFor(typed, first) {
   const site = v => { v = String(v || '').trim(); if (/^https?:\/\//i.test(v)) return v; if (!/\s/.test(v) && /^[\w-]+(\.[\w-]+)+(:\d+)?(\/\S*)?$/.test(v)) return 'https://' + v; return ''; };
   const u = site(typed) || site(first) || 'https://www.google.com';
   try { ui.send('net:warm', new URL(u).origin); } catch (e) {}
+}
+function showSug(items) {
+  sugItems = items; sugSel = -1;
+  if (!items.length) { if (openKind === 'sug') closeDrop(); return false; }
+  if (openKind !== 'sug') { closeDrop(); openKind = 'sug'; $('drop').hidden = false; $('backdrop').hidden = false; expand(true); }
+  place(addr); drawSug(); return true;
 }
 function drawSug() {
   $('drop').innerHTML = sugItems.map((s, i) =>

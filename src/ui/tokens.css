@@ -58,4 +58,5 @@ input:is([type=text],[type=search],:not([type])):focus-visible{outline:0;border-
 .ask .risky,.ask .risky:hover{background:var(--bad);border-color:transparent;color:var(--bg)}
 .ask button:focus-visible{outline-offset:2px}
 @keyframes asked{from{opacity:0;transform:translateY(-8px)}}
-@media (prefers-reduced-motion:reduce){*,::before,::after{transition:none!important;animation-duration:1ms!important;animation-iteration-count:1!important}}
+/* (the background of the new tab page is a picture somebody chose: that one goes on) */
+@media (prefers-reduced-motion:reduce){:not(body),::before,::after{transition:none!important;animation-duration:1ms!important;animation-iteration-count:1!important}}

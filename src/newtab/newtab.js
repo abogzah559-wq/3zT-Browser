@@ -126,8 +126,7 @@ function buildThemes(){
   }
 }
 
-$('density').value = S.density; $('speed').value = S.speed; $('accent').value = S.accent;
-$('color').value = S.color; $('clockOn').checked = S.clockOn; $('searchOn').checked = S.searchOn;
+syncPanel();
 $('density').oninput = e => { S.density = +e.target.value; initF(); saveSoon(); };
 $('speed').oninput = e => { S.speed = +e.target.value; saveSoon(); };
 $('accent').oninput = e => { S.accent = e.target.value; apply(); };
@@ -491,8 +490,7 @@ $('shiftY').oninput=e=>{S.shiftY=+e.target.value;cssVarsF();saveSoon();};
 $('clockFont').onchange=e=>{S.clockFont=e.target.value;apply();};
 $('dateFont').onchange=e=>{S.dateFont=e.target.value;apply();};
 $('fontName').onchange=e=>{S.fontName=e.target.value.trim(); if(S.fontName){ if(S.clockFont!=='sys'&&S.dateFont!=='sys'){S.clockFont='sys';S.dateFont='sys';} } apply();};
-$('fontFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;await put('font',f);userFontLoaded=false;
-  try{ document.fonts.forEach(ff=>{ if(ff.family==='TztUserFont') document.fonts.delete(ff); }); }catch(err){}
+$('fontFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;await put('font',f);forgetFont();
   S.clockFont='mine';S.dateFont='mine';apply();};
 $('h24').onchange=e=>{S.h24=e.target.checked;apply();tick();};
 $('clockOp').oninput=e=>{S.clockOp=+e.target.value;cssVarsF();saveSoon();};
@@ -530,6 +528,7 @@ $('dateOn').onchange=e=>{S.dateOn=e.target.checked;apply();};
 
 resize(); apply();
 /* ---- one-time import of the Black Chrome look from Chrome ---- */
+function forgetFont(){ userFontLoaded=false; try{ document.fonts.forEach(ff=>{ if(ff.family==='TztUserFont') document.fonts.delete(ff); }); }catch(err){} }
 function syncPanel(){
   $('density').value=S.density; $('speed').value=S.speed; $('accent').value=S.accent;
   $('color').value=S.color; $('clockOn').checked=S.clockOn; $('searchOn').checked=S.searchOn;
@@ -538,8 +537,7 @@ async function takeImport(){
   let imp=null; try{ imp=await tzt.takeImport(); }catch(e){}
   if(!imp||!imp.settings) return;
   const b=imp.blobs||{};
-  if(b.font&&b.font.data){ await put('font',new Blob([b.font.data],{type:b.font.type})); userFontLoaded=false;
-    try{ document.fonts.forEach(ff=>{ if(ff.family==='TztUserFont') document.fonts.delete(ff); }); }catch(err){} }
+  if(b.font&&b.font.data){ await put('font',new Blob([b.font.data],{type:b.font.type})); forgetFont(); }
   if(b.bg&&b.bg.data){ await put('bg',new Blob([b.bg.data],{type:b.bg.type})); }
   const lang=S.lang;
   S=Object.assign({},DEF,imp.settings,{shiftX:0,shiftY:0,lang});
