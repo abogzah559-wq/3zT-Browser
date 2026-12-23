@@ -1,0 +1,27 @@
+name: Many starts
+on: { push: { branches: ['check/many*'] } }
+permissions: { contents: read }
+jobs:
+  many:
+    runs-on: windows-2022
+    timeout-minutes: 120
+    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4] } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - uses: ./.github/actions/two-versions
+        with: { base: v0.23.0 }
+      - name: Many starts
+        shell: pwsh
+        run: |
+          New-Item -Force -ItemType Directory tests\out\dumps | Out-Null
+          $k = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps'
+          New-Item -Force $k | Out-Null; Set-ItemProperty $k DumpFolder "$PWD\tests\out\dumps"; Set-ItemProperty $k DumpType 1 -Type DWord; Set-ItemProperty $k DumpCount 10 -Type DWord
+          node tests/many.mjs 75 dist\3zT\3zT.exe base\dist\3zT\3zT.exe
+          Get-ChildItem tests\out\dumps
+          Get-WinEvent -FilterHashtable @{LogName='Application';Level=2} -MaxEvents 20 -ErrorAction SilentlyContinue | Format-List TimeCreated, ProviderName, Message | Out-File tests\out\events.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'many-${{ matrix.n }}', path: tests/out/ }
