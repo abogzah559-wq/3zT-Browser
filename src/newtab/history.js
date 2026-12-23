@@ -37,7 +37,7 @@ $('list').addEventListener('click', async e => {
   await tzt.deleteHistory(b.dataset.url); load();
 });
 $('clear').onclick = async () => {
-  if (!confirm(L('مسح كل السجل؟', 'Clear all history?'))) return;
+  if (!await sure(L('مسح كل السجل؟', 'Clear all history?'), L('مسح', 'Clear'))) return;
   await tzt.clearHistory(); load();
 };
 speak(() => { texts(); load(); });

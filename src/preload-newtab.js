@@ -223,6 +223,7 @@ if (WEB && !(SUB && CAPTCHA_FRAME)) {
     mediaFolder: choose => ipcRenderer.invoke('media:folder', !!choose),
     onMedia: fn => ipcRenderer.on('media:changed', () => fn()),
     onMediaUrl: fn => ipcRenderer.on('media:url', (e, u) => fn(u)),
+    onMediaLeaving: fn => ipcRenderer.on('media:leaving', () => fn()), mediaLeave: () => ipcRenderer.send('media:leave'),
     onTrimPct: fn => ipcRenderer.on('media:trimPct', (e, id, pc) => fn(id, pc))
   });
 }

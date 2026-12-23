@@ -117,10 +117,11 @@ body.loading #load::after{content:"";position:absolute;top:0;bottom:0;left:0;wid
 
 /* ---------- menus, lists, questions and notes: one look for all that lies over the page ---------- */
 #backdrop{position:fixed;inset:0;background:transparent}
-#backdrop.dark{background:var(--shade);z-index:39}
-#drop,#toast,#perm,#ask{position:fixed;background:var(--panel);border:1px solid var(--line);border-radius:var(--r3);box-shadow:var(--s3);color-scheme:dark}
+#drop,#toast,#perm{position:fixed;background:var(--panel);border:1px solid var(--line);border-radius:var(--r3);box-shadow:var(--s3);color-scheme:dark}
 #drop{top:calc(var(--strip) - 4px);width:340px;max-height:calc(100vh - 70px);overflow:auto;padding:6px;scrollbar-width:thin;scrollbar-color:var(--press) transparent}
 #drop.wide{width:400px}
+#drop.ctx{width:auto;min-width:230px;max-width:360px}
+#drop.ctx .mi{min-height:32px}
 .mi{display:flex;align-items:center;gap:10px;width:100%;min-height:34px;padding:4px 10px;border:0;border-radius:var(--r2);background:transparent;cursor:pointer;text-align:start}
 .mi:hover,.mi.sel{background:var(--hover)}
 .mi:active{background:var(--press)}
@@ -141,10 +142,10 @@ body.loading #load::after{content:"";position:absolute;top:0;bottom:0;left:0;wid
 .row{display:flex;align-items:center;gap:6px;padding:3px 10px;flex-wrap:wrap}
 .row .lbl{flex:1}
 .chip,.seg,#toast button,#perm button{border:1px solid var(--line);border-radius:var(--round);background:transparent;font-size:var(--f1)}
-.chip,#toast button,#perm button,#ask button{min-height:30px;padding:3px 13px}
-.chip:hover,#toast button:hover,#perm button:hover,.seg button:hover,#ask button:hover{background:var(--hover)}
-.chip.on,.seg button.on,#toast button.main,#perm .pa,#ask .main{background:var(--accent);border-color:transparent;color:var(--bg)}
-:is(.chip.on,.seg button.on,#toast button.main,#perm .pa,#ask .main):hover{background:color-mix(in srgb,var(--accent),var(--text) 25%)}
+.chip,#toast button,#perm button{min-height:30px;padding:3px 13px}
+.chip:hover,#toast button:hover,#perm button:hover,.seg button:hover{background:var(--hover)}
+.chip.on,.seg button.on,#toast button.main,#perm .pa{background:var(--accent);border-color:transparent;color:var(--bg)}
+:is(.chip.on,.seg button.on,#toast button.main,#perm .pa):hover{background:color-mix(in srgb,var(--accent),var(--text) 25%)}
 .chip svg{width:14px;height:14px;display:block}
 .note{padding:6px 10px;font-size:var(--f1);line-height:1.6;color:var(--dim)}
 .big{font-size:var(--f4);font-weight:600;padding:4px 10px 0;text-align:center;color:var(--accent)}

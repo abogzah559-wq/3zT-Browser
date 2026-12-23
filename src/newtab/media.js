@@ -325,6 +325,8 @@ const take = u => { if (!u) return; $('murl').value = u; if (isPhotoLink(u)) set
 tzt.onWinLook(winButtons($('winctl'), tzt.win)); tzt.win('look');
 tzt.onMedia(load);
 tzt.onMediaUrl(take);
+let leaving = false;
+tzt.onMediaLeaving(async () => { if (leaving) return; leaving = true; const a = await ask({ risky: true, title: L('فيه تحميل شغال. توقفه وتقفل النافذة؟', 'A download is still running. Stop it and close?'), ok: L('أوقفه وأقفل', 'Stop and close'), cancel: L('إلغاء', 'Cancel') }); leaving = false; if (a.ok) tzt.mediaLeave(); });
 tzt.mediaTake().then(take);
 speak(draw);
 setMode('video'); load();

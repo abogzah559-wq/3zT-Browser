@@ -3,7 +3,7 @@
  * Browser extensions: the ones brought over from Chrome, folders added by hand, and installs from the Chrome Web
  * Store. All of them are adapted to Electron (ext-import.js) as copies in the profile folder.
  */
-const { app, session, dialog, nativeImage, webContents } = require('electron');
+const { app, session, nativeImage, webContents } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const Kept = require('./kept');
@@ -13,7 +13,7 @@ const EXT = require('./ext-import');
 const FEAT = require('./features');
 const PROFILE = require('./profile');
 
-let windowOf = () => undefined, logError = console.warn;   // (from main.js, see loadAll)
+let ask = async () => ({ ok: false }), logError = console.warn;   // (from main.js, see loadAll)
 /* The scripts extensions put into pages are read only after `loadExtension` has answered, and a page that begins before that
    never gets them: Dark Reader was not at work on the first page after most starts. They are read by the same queue that
    looks for an extension's folder, so an answer about a folder that is not there means: all read. Some extensions name
@@ -104,16 +104,13 @@ async function setupWebStore() {
     session: session.defaultSession, extensionsPath: storeRoot(), loadExtensions: true, autoUpdate: true,
     beforeInstall: async d => {
       if (process.env.TZT_E2E === '1') return { action: 'allow' };   // automated tests only
-      let parent;
-      try { parent = windowOf(webContents.fromFrame(d.frame)); } catch (e) {}
       const perms = [...new Set([...(d.manifest.permissions || []), ...(d.manifest.host_permissions || [])])].filter(x => typeof x === 'string');
-      const r = await dialog.showMessageBox(parent, {
-        type: 'question', title: '3zT', icon: d.icon && !d.icon.isEmpty() ? d.icon.resize({ width: 48 }) : undefined,
-        buttons: [T('إضافة الإضافة', 'Add extension'), T('إلغاء', 'Cancel')], defaultId: 0, cancelId: 1, noLink: true,
-        message: T(`إضافة "${d.localizedName}"؟`, `Add "${d.localizedName}"?`),
+      let page = null; try { page = webContents.fromFrame(d.frame); } catch (e) {}
+      const r = await ask(page, { icon: d.icon && !d.icon.isEmpty() ? d.icon.resize({ width: 96 }).toDataURL() : '', ok: T('إضافة الإضافة', 'Add extension'),
+        title: T(`إضافة "${d.localizedName}"؟`, `Add "${d.localizedName}"?`),
         detail: perms.length ? T('تقدر الإضافة: ', 'It can: ') + perms.slice(0, 8).join('، ') + (perms.length > 8 ? ' …' : '') : ''
       });
-      return { action: r.response === 0 ? 'allow' : 'deny' };
+      return { action: r.ok ? 'allow' : 'deny' };
     }
   });
 }
@@ -190,10 +187,10 @@ async function importAgain() {
 }
 
 /* at the start, before the first website opens
-     windowOf   the window a page is in
+     ask        a question in the window of a page: menus.js
      changed    one was added or removed */
 async function loadAll(from) {
-  ({ windowOf, logError } = from);
+  ({ ask, logError } = from);
   if ((settings.data.extPatchLevel || 0) < 4) { repatchAll(); settings.data.extPatchLevel = 4; settings.save(); }
   if (!settings.data.extImported) {
     try { const r = importChromeExtensions(); console.log('[3zT] extensions imported:', r.imported.map(x => x.name).join(', ')); } catch (e) { console.warn('extension import failed', e.message); }

@@ -273,7 +273,7 @@ list.addEventListener('click', e => {
   const m = e.target.closest('[data-mute]'); if (m) { ui.send('tab', 'mute', +m.dataset.mute); }
 });
 list.addEventListener('auxclick', e => { const t = e.target.closest('.tab'); if (t && e.button === 1) e.preventDefault(); });
-list.addEventListener('contextmenu', e => { const t = e.target.closest('.tab'); if (t) { e.preventDefault(); ui.send('tab', 'menu', +t.dataset.id); } });
+list.addEventListener('contextmenu', e => { const t = e.target.closest('.tab'); if (t) { e.preventDefault(); ui.send('tab', 'menu', { id: +t.dataset.id, x: e.clientX, y: e.clientY }); } });
 $('tabs').addEventListener('dblclick', e => { if (e.target === $('tabs') || e.target === list) ui.send('tab', 'new'); });
 
 /* ---------- pinned extensions + popups ---------- */
@@ -383,6 +383,7 @@ function openDrop(kind, anchor) {
   $('drop').classList.toggle('wide', kind === 'dl');
   $('drop').classList.toggle('tabs', kind === 'tabs');
   hidePrev();
+  $('drop').classList.toggle('ctx', kind === 'ctx'); if (kind !== 'ctx') $('drop').style.top = $('drop').style.maxHeight = '';
   $('drop').hidden = false; $('backdrop').hidden = false;
   $('drop').classList.add('enter'); requestAnimationFrame(() => requestAnimationFrame(() => $('drop').classList.remove('enter')));
   expand(true);
@@ -390,6 +391,7 @@ function openDrop(kind, anchor) {
   place(anchor);
 }
 function place(anchor) {
+  if (openKind === 'ctx') return;
   const d = $('drop'), r = anchor.getBoundingClientRect();
   if (openKind === 'sug') { const o = $('omni').getBoundingClientRect(); d.style.width = o.width + 'px'; d.style.left = o.left + 'px'; return; }
   d.style.width = '';
@@ -401,8 +403,31 @@ function place(anchor) {
 function closeDrop() {
   if ($('drop').hidden) return;
   $('drop').hidden = true; $('backdrop').hidden = true; openKind = null; sugSel = -1;
+  if (ctx) { ui.send('menu:done', ctx.id, -1); ctx = null; }
   expand(false);
 }
+/* the right-click menus of pages and tabs, at the mouse; src/menus.js says what is in them */
+let ctx = null;
+ui.on('menu', m => {
+  closeDrop(); ctx = m; const d = $('drop'), { x, y, width, height, first } = m.at;
+  d.innerHTML = m.items.map((it, i) => it ? `<button class="mi" role="menuitem" tabindex="-1" data-n="${i}"${it.off ? ' disabled' : ''}><span class="t">${esc(it.label)}</span>${it.keys ? `<span class="sub">${esc(it.keys)}</span>` : ''}</button>` : '<div class="sep"></div>').join('');
+  d.style.width = ''; d.style.maxHeight = height - 16 + 'px'; openDrop('ctx');
+  const w = d.offsetWidth, h = d.offsetHeight, left = en() ? (x + w > width - 8 ? x - w : x) : (x - w < 8 ? x : x - w);
+  d.style.left = Math.max(8, Math.min(width - w - 8, left)) + 'px'; d.style.top = Math.max(8, y + h > height - 8 ? Math.min(y - h, height - h - 8) : y) + 'px'; d.scrollTop = 0;
+  if (first) ctxKey('Home');
+});
+function ctxKey(k) {
+  if (!ctx) return; const all = [...$('drop').querySelectorAll('.mi:not(:disabled)')], at = all.findIndex(e => e.classList.contains('sel'));
+  if (k === 'Escape' || k === 'Tab') { closeDrop(); return; }
+  if (k === 'Enter' || k === ' ') { if (all[at]) all[at].click(); return; }
+  const to = k === 'Home' ? 0 : k === 'End' ? all.length - 1 : at < 0 ? (k === 'ArrowUp' ? all.length - 1 : 0) : (at + (k === 'ArrowUp' ? -1 : 1) + all.length) % all.length;
+  all.forEach((e, i) => e.classList.toggle('sel', i === to)); if (all[to]) all[to].scrollIntoView({ block: 'nearest' });
+}
+ui.on('menu-key', ctxKey);
+$('drop').addEventListener('mousemove', e => { if (!ctx) return; const b = e.target.closest('.mi'), s = $('drop').querySelector('.sel'); if (s && s !== b) s.classList.remove('sel'); });
+/* a question of the browser: one after another, over everything */
+let asking = Promise.resolve();
+ui.on('ask', q => { asking = asking.then(async () => { closeDrop(); openKind = 'ask'; expand(true); const a = await ask(q); openKind = null; expand(false); ui.send('ask:answer', q.id, a); }); });
 ui.on('close-menus', closeDrop);
 $('backdrop').addEventListener('mousedown', e => { e.preventDefault(); closeDrop(); if (document.activeElement === $('addr')) $('addr').blur(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && openKind && openKind !== 'sug') closeDrop(); });
@@ -531,6 +556,7 @@ async function renderMenu(kind) {
 $('drop').addEventListener('mousedown', e => { if (openKind === 'sug') e.preventDefault(); });
 $('drop').addEventListener('click', async e => {
   const t = e.target;
+  if (ctx) { const b = t.closest('[data-n]'), id = ctx.id; if (b) { ctx = null; closeDrop(); ui.send('menu:done', id, +b.dataset.n); } return; }
   const pv = t.closest('[data-perm]'); if (pv) { ui.send('perm:set', { kind: pv.dataset.perm, value: pv.dataset.v }); permChanged = true; setTimeout(() => openKind === 'shield' && renderMenu('shield'), 120); return; }
   const dla = t.closest('[data-dla]'); if (dla) { const id = dla.closest('[data-dlid]').dataset.dlid; ui.send('dl:uiAct', id, dla.dataset.dla); if (dla.dataset.dla === 'show') closeDrop(); else setTimeout(() => openKind === 'dl' && renderMenu('dl'), 150); return; }
   const dli = t.closest('.dli.ok'); if (dli) { ui.send('dl:uiAct', dli.dataset.dlid, 'open'); closeDrop(); return; }

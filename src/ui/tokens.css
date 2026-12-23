@@ -39,4 +39,19 @@ input:is([type=text],[type=search],:not([type])):focus-visible{outline:0;border-
 [dir=rtl] .pb.ind i{animation-name:alongR}
 @keyframes along{from{transform:translateX(-120%)}to{transform:translateX(400%)}}
 @keyframes alongR{from{transform:translateX(120%)}to{transform:translateX(-400%)}}
+/* a question in the middle of the window (ask.js) */
+.ask{width:min(400px,calc(100vw - 32px));padding:20px;border:1px solid var(--line);border-radius:var(--r3);background:var(--panel);color:var(--text);box-shadow:var(--s3);font:var(--f2)/1.55 var(--face);animation:asked var(--t2) var(--ease)}
+.ask::backdrop{background:var(--shade)}
+.ask img{display:block;width:48px;height:48px;margin-bottom:12px}
+.ask h2{margin:0;font-size:var(--f3);font-weight:600;overflow-wrap:anywhere}
+.ask p{margin:6px 0 0;color:var(--dim);overflow-wrap:anywhere}
+.ask label{display:flex;align-items:center;gap:8px;min-height:28px;margin-top:12px;cursor:pointer}
+.ask input{accent-color:var(--accent)}
+.ask div{display:flex;gap:8px;margin-top:20px}
+.ask button{min-height:34px;padding:4px 18px;border:1px solid var(--line);border-radius:var(--round);background:transparent}
+.ask button:hover{background:var(--hover)}
+.ask .main,.ask .main:hover{background:var(--accent);border-color:transparent;color:var(--bg)}
+.ask .risky,.ask .risky:hover{background:var(--bad);border-color:transparent;color:var(--bg)}
+.ask button:focus-visible{outline-offset:2px}
+@keyframes asked{from{opacity:0;transform:translateY(-8px)}}
 @media (prefers-reduced-motion:reduce){*,::before,::after{transition:none!important;animation-duration:1ms!important;animation-iteration-count:1!important}}

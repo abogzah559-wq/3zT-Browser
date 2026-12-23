@@ -49,7 +49,7 @@ $('list').addEventListener('click', async e => {
   if (b.dataset.a === 'eye') { if (shown.has(id)) shown.delete(id); else shown.set(id, await tzt.pwReveal(id)); draw(); }
   if (b.dataset.a === 'cp') { await navigator.clipboard.writeText(await tzt.pwReveal(id)); b.textContent = '✓'; setTimeout(draw, 900); }
   if (b.dataset.a === 'cu') { await navigator.clipboard.writeText(entry ? entry.username : ''); b.textContent = '✓'; setTimeout(draw, 900); }
-  if (b.dataset.a === 'del') { if (confirm(L(`حذف كلمة السر لـ ${entry.host}؟`, `Delete the password for ${entry.host}?`))) { await tzt.pwDelete(id); shown.delete(id); load(); } }
+  if (b.dataset.a === 'del') { if (await sure(L(`حذف كلمة السر لـ ${entry.host}؟`, `Delete the password for ${entry.host}?`), L('حذف', 'Delete'))) { await tzt.pwDelete(id); shown.delete(id); load(); } }
 });
 $('never').addEventListener('click', async e => { const b = e.target.closest('[data-un]'); if (b) { await tzt.pwUnnever(b.dataset.un); load(); } });
 $('imp').onclick = async () => {

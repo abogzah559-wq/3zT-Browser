@@ -187,7 +187,7 @@ class Win {
     this.ui.setBackgroundColor('#00000000');
     this.win.contentView.addChildView(this.ui);
     this.ui.webContents.loadFile(UI_FILE, { query: { lang: settings.data.lang, look: JSON.stringify(winLook(this.win)) } });   // (its first picture is in the right direction)
-    this.ui.webContents.on('before-input-event', (e, input) => { if (handleKey(this, input)) e.preventDefault(); });
+    this.ui.webContents.on('before-input-event', (e, input) => { if (MENUS.key(this, input) || handleKey(this, input)) e.preventDefault(); });
     this.ui.webContents.once('dom-ready', () => REQ.askHints(this.ui.webContents).catch(e => console.error('client hints', e.message)));
     this.ui.webContents.once('did-finish-load', () => {
       START.mark('bar'); UPD.settled();
@@ -436,15 +436,12 @@ async function openExternalAsk(tab, url) {
   try {
     let name = ''; try { name = (app.getApplicationNameForProtocol(url) || '').replace(/\.exe$/i, ''); } catch (e) {}
     const shown = name || scheme;
-    const w = tab.win && !tab.win.win.isDestroyed() ? tab.win.win : undefined;
-    const r = await dialog.showMessageBox(w, {
-      type: 'question', title: '3zT', buttons: [T(`فتح ${shown}`, `Open ${shown}`), T('إلغاء', 'Cancel')], defaultId: 0, cancelId: 1, noLink: true,
-      message: T(`تبي تفتح ${shown}؟`, `Open ${shown}?`),
+    const r = await MENUS.ask(tab.win, { ok: T(`فتح ${shown}`, `Open ${shown}`), title: T(`تبي تفتح ${shown}؟`, `Open ${shown}?`),
       detail: T(`${site} يبي يفتح هذا البرنامج.`, `${site} wants to open this application.`),
-      checkboxLabel: T(`اسمح لـ ${site} يفتح روابط ${shown} دايماً`, `Always allow ${site} to open ${shown} links`)
+      check: T(`اسمح لـ ${site} يفتح روابط ${shown} دايماً`, `Always allow ${site} to open ${shown} links`)
     });
-    if (r.response !== 0) return;
-    if (r.checkboxChecked) { allowed.push(key); settings.save(); }
+    if (!r.ok) return;
+    if (r.check) { allowed.push(key); settings.save(); }
     await shell.openExternal(url);
   } catch (e) {
     console.warn('[3zT] external link', e && e.message);
@@ -543,9 +540,9 @@ function makeView(tab, fromOpener) {
   wc.on('dom-ready', () => { if (isNewtab(tab.url)) wc.send('strip', tab.win.stripH); tab.siteFontKey = null; applySiteFont(tab); translateOnLoad(tab); });
   wc.on('did-navigate-in-page', (e, url, isMain) => { if (isMain) nav(e, url, true); });
   wc.on('audio-state-changed', upd);
-  wc.on('context-menu', (e, p) => contextMenu(tab, p));
+  wc.on('context-menu', (e, p) => MENUS.page(tab, p));
   wc.on('input-event', (e, i) => { if (extPopup && (i.type === 'mouseDown' || i.type === 'keyDown')) closeExtPopup(); });
-  wc.on('before-input-event', (e, input) => { if (handleKey(tab.win, input)) e.preventDefault(); });
+  wc.on('before-input-event', (e, input) => { if (MENUS.key(tab.win, input) || handleKey(tab.win, input)) e.preventDefault(); });
   wc.on('found-in-page', (e, r) => { const w = tab.win; if (w.ui && !w.ui.webContents.isDestroyed()) w.ui.webContents.send('found', { active: r.activeMatchOrdinal, matches: r.matches }); });
   wc.on('enter-html-full-screen', () => { if (tab.pip) return; const w = tab.win; w.htmlFs = true; w.win.setFullScreen(true); w.layout(); });
   wc.on('leave-html-full-screen', () => { const w = tab.win; w.htmlFs = false; w.win.setFullScreen(false); w.layout(); });
@@ -1009,60 +1006,6 @@ async function trBatch(texts, tl) {
   return out;
 }
 
-/* ---------- right-click menus ---------- */
-function contextMenu(tab, p) {
-  const wc = tab.view.webContents, w = tab.win;
-  const items = [];
-  if (p.misspelledWord) {
-    for (const s of (p.dictionarySuggestions || []).slice(0, 5)) items.push({ label: s, click: () => wc.replaceMisspelling(s) });
-    if (items.length) items.push({ type: 'separator' });
-  }
-  const save = url => wc.downloadURL(url);
-  if (p.linkURL) {
-    items.push({ label: T('فتح الرابط في تبويب جديد', 'Open link in new tab'), click: () => w.createTab(p.linkURL, { activate: false, after: tab.id }) });
-    items.push({ label: T('فتح الرابط في نافذة جديدة', 'Open link in new window'), click: () => newWindow({ url: p.linkURL }) });
-    if (!w.private) items.push({ label: T('فتح الرابط في نافذة متخفية', 'Open link in incognito window'), click: () => newWindow({ url: p.linkURL, private: true }) });
-    if (/^https?:/i.test(p.linkURL)) items.push({ label: T('حفظ الرابط باسم…', 'Save link as…'), click: () => { dlAskFor.set(p.linkURL, true); save(p.linkURL); } });
-    items.push({ label: T('نسخ الرابط', 'Copy link'), click: () => clipboard.writeText(linkCleaner && settings.data.cleanLinks !== false ? linkCleaner.clean(p.linkURL) : p.linkURL) });
-    items.push({ type: 'separator' });
-  }
-  if (p.mediaType === 'image' && p.srcURL) {
-    items.push({ label: T('فتح الصورة في تبويب جديد', 'Open image in new tab'), click: () => w.createTab(p.srcURL, { activate: false, after: tab.id }) });
-    items.push({ label: T('نسخ الصورة', 'Copy image'), click: () => wc.copyImageAt(p.x, p.y) });
-    items.push({ label: T('حفظ الصورة', 'Save image'), click: () => save(p.srcURL) });
-    items.push({ label: T('نسخ عنوان الصورة', 'Copy image address'), click: () => clipboard.writeText(p.srcURL) });
-    items.push({ type: 'separator' });
-  }
-  if (p.mediaType === 'video') items.push({ label: T('صورة داخل صورة', 'Picture in picture') + '\tAlt+P', click: () => togglePip(wc, p.x, p.y) });
-  if ((p.mediaType === 'video' || p.mediaType === 'audio') && p.srcURL && /^https?:/i.test(p.srcURL)) {
-    items.push({ label: p.mediaType === 'video' ? T('حفظ الفيديو باسم…', 'Save video as…') : T('حفظ الصوت باسم…', 'Save audio as…'), click: () => save(p.srcURL) });
-    items.push({ label: T('نسخ عنوان الملف', 'Copy media address'), click: () => clipboard.writeText(p.srcURL) });
-    items.push({ type: 'separator' });
-  }
-  if (p.isEditable) {
-    items.push({ label: T('قص', 'Cut'), role: 'cut', enabled: p.editFlags.canCut });
-    items.push({ label: T('نسخ', 'Copy'), role: 'copy', enabled: p.editFlags.canCopy });
-    items.push({ label: T('لصق', 'Paste'), role: 'paste', enabled: p.editFlags.canPaste });
-    items.push({ label: T('تحديد الكل', 'Select all'), role: 'selectAll' });
-    items.push({ type: 'separator' });
-  } else if (p.selectionText && p.selectionText.trim()) {
-    const s = p.selectionText.trim();
-    items.push({ label: T('نسخ', 'Copy'), role: 'copy' });
-    items.push({ label: T('ابحث في Google عن "', 'Search Google for "') + (s.length > 24 ? s.slice(0, 24) + '…' : s) + '"', click: () => w.createTab(toUrl(s), { after: tab.id }) });
-    items.push({ type: 'separator' });
-  }
-  items.push({ label: T('رجوع', 'Back'), enabled: wc.navigationHistory.canGoBack(), click: () => wc.navigationHistory.goBack() });
-  items.push({ label: T('للأمام', 'Forward'), enabled: wc.navigationHistory.canGoForward(), click: () => wc.navigationHistory.goForward() });
-  items.push({ label: T('تحديث', 'Reload'), click: () => wc.reload() });
-  items.push({ type: 'separator' });
-  if (/^https?:/i.test(tab.url)) {
-    items.push({ label: T('ترجمة الصفحة', 'Translate page'), click: () => translate(w) });
-    items.push({ label: T('طباعة…', 'Print…'), click: () => wc.print({}, () => {}) });
-    items.push({ label: T('عرض مصدر الصفحة', 'View page source'), click: () => w.createTab('view-source:' + tab.url, { after: tab.id }) });
-  }
-  items.push({ label: T('فحص العنصر', 'Inspect'), click: () => wc.inspectElement(p.x, p.y) });
-  Menu.buildFromTemplate(items).popup({ window: w.win });
-}
 /* pin / unpin: pinned tabs are small, stay at the start and come back after a restart */
 function togglePin(w, t) {
   const i = w.tabs.indexOf(t); if (i < 0) return;
@@ -1071,25 +1014,6 @@ function togglePin(w, t) {
   const pins = w.tabs.filter(x => x.pinned).length;
   w.tabs.splice(t.pinned ? pins : pins, 0, t);
   w.pushState(); saveSessionSoon();
-}
-function tabMenu(w, id) {
-  const t = w.tab(id); if (!t) return;
-  const i = w.tabs.indexOf(t);
-  const wc = t.view && t.view.webContents;
-  const right = T('على اليسار', 'to the right'); // RTL: "after" is to the left
-  Menu.buildFromTemplate([
-    { label: T('تبويب جديد بجانبه', 'New tab next to it'), click: () => w.createTab(NEWTAB_URL, { after: t.id }) },
-    { type: 'separator' },
-    { label: T('تحديث', 'Reload'), enabled: !!wc, click: () => wc && wc.reload() },
-    { label: T('تكرار', 'Duplicate'), click: () => w.createTab(t.url, { after: t.id }) },
-    { label: t.pinned ? T('إلغاء تثبيت التبويب', 'Unpin tab') : T('تثبيت التبويب', 'Pin tab'), click: () => togglePin(w, t) },
-    { label: t.muted ? T('تشغيل صوت الموقع', 'Unmute site') : T('كتم صوت الموقع', 'Mute site'), click: () => toggleMute(t) },
-    { label: T('نقل إلى نافذة جديدة', 'Move to new window'), enabled: w.tabs.length > 1, click: () => detachToNewWindow(t) },
-    { type: 'separator' },
-    { label: T('إغلاق', 'Close'), click: () => w.closeTab(t.id) },
-    { label: T('إغلاق التبويبات الأخرى', 'Close other tabs'), enabled: w.tabs.length > 1, click: () => { for (const x of w.tabs.slice()) if (x !== t) w.closeTab(x.id); } },
-    { label: T('إغلاق التبويبات ', 'Close tabs ') + right, enabled: i < w.tabs.length - 1, click: () => { for (const x of w.tabs.slice(i + 1)) w.closeTab(x.id); } }
-  ]).popup({ window: w.win });
 }
 function toggleMute(t) {
   t.muted = !t.muted;
@@ -1108,6 +1032,9 @@ function detachToNewWindow(t, at) {
   return nw;
 }
 
+// (the right-click menus and the questions of the browser)
+const MENUS = require('./menus')({ windows: () => [lastFocused, ...wins].filter(w => w && !w.win.isDestroyed()), uiWin: e => uiWin(e), newWindow: o => newWindow(o), askWhere: u => dlAskFor.set(u, true),
+  clean: u => (linkCleaner && settings.data.cleanLinks !== false ? linkCleaner.clean(u) : u), pip: (wc, x, y) => togglePip(wc, x, y), toUrl, translate, newtab: NEWTAB_URL, togglePin, toggleMute, detach: t => detachToNewWindow(t) });
 const DRAG = require('./tabdrag')({ windows: () => [lastFocused, ...wins], uiWin: e => uiWin(e), detach: detachToNewWindow, moved: saveSessionSoon });
 
 /* ---------- task manager: memory + CPU of every process ---------- */
@@ -1923,7 +1850,7 @@ function setupIpc() {
       case 'focusPage': if (wc) wc.focus(); break;
       case 'translate': translate(w); break;
       case 'mute': { const x = w.tab(arg); if (x) toggleMute(x); break; }
-      case 'menu': tabMenu(w, arg); break;
+      case 'menu': if (arg) MENUS.tab(w, +arg.id, { x: +arg.x, y: +arg.y }); break;
       case 'history': w.createTab(HISTORY_URL); break;
       case 'print': if (wc) wc.print({}, () => {}); break;
       case 'tasks': openTasks(w); break;
@@ -2115,11 +2042,7 @@ async function runMisc(w, cmd) {
     if (cmd === 'fullscreen') w.win.setFullScreen(!w.win.isFullScreen());
     if (cmd === 'relaunch') { saveAll(); relaunch(); app.exit(0); }
     if (cmd === 'clearData') {
-      const r = await dialog.showMessageBox(w.win, {
-        type: 'warning', buttons: [T('مسح', 'Clear'), T('إلغاء', 'Cancel')], defaultId: 1, cancelId: 1, title: '3zT',
-        message: T('مسح السجل والكاش والكوكيز؟ (بيطلعك من حساباتك في المواقع)', 'Clear history, cache and cookies? (signs you out of sites)')
-      });
-      if (r.response !== 0) return;
+      if (!(await MENUS.ask(w, { risky: true, ok: T('مسح', 'Clear'), title: T('مسح السجل والكاش والكوكيز؟', 'Clear history, cache and cookies?'), detail: T('بيطلعك من حساباتك في المواقع.', 'This signs you out of websites.') })).ok) return;
       await clearHistory();
       await session.defaultSession.clearCache();
       await session.defaultSession.clearStorageData({ storages: ['cookies', 'cachestorage', 'serviceworkers', 'shadercache', 'websql'] });
@@ -2293,10 +2216,9 @@ async function prepareForWeb() {
   dl = new (require('./downloads').DownloadManager)({ app, settings, headers: REQ.hintsFor, notify: dlNotify, aria, log: dlLog });
   linkCleaner = new (require('./cleanlinks').LinkCleaner)(userDir('clean-links'), log);
   socialLayout = new (require('./sociallayout').SocialLayout)(userDir('social-layout'), log);
-  const windowOf = wc => { const t = wc && tabOfWc(wc); return t && !t.win.win.isDestroyed() ? t.win.win : undefined; };
   await Promise.all([
     adblock.load().catch(e => logError('ad blocker', e)), dl.store.ready, DARK.store.ready,
-    EXT.loadAll({ windowOf, logError, changed: () => { pushAll(); settingsChanged(); } })
+    EXT.loadAll({ ask: (wc, q) => { const t = wc && tabOfWc(wc); return MENUS.ask(t && t.win, q); }, logError, changed: () => { pushAll(); settingsChanged(); } })
   ]);
 }
 

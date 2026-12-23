@@ -1,0 +1,116 @@
+'use strict';
+/* The right-click menus and the questions of the browser. Both are drawn by the bar (ui/toolbar.js, ui/ask.js), in 3zT's own
+   look; here is what they say, and what happens then. */
+const { ipcMain, clipboard } = require('electron');
+const { T } = require('./settings');
+
+/* host: windows(), uiWin(event), and what the menus do: see main.js */
+module.exports = host => {
+  let last = 0, open = null;          // the menu on screen: { id, w, items, back }
+  const asked = new Map();            // questions without an answer yet: id -> { w, done }
+  const uiOf = w => (w && !w.win.isDestroyed() && w.ui && !w.ui.webContents.isDestroyed() ? w.ui.webContents : null);
+
+  /* ---------- a menu ---------- */
+  // items: { label, click, enabled, keys } or null for a line; at: a point of the window; back: the page it is about, which keeps the keyboard
+  function popup(w, items, at, back) {
+    const ui = uiOf(w); if (!ui) return;
+    items = items.filter((x, i, a) => x || (i && a[i - 1] && i < a.length - 1));   // (no line at an end, or after another)
+    open = { id: ++last, w, items, back };
+    ui.send('menu', { id: last, at, items: items.map(x => x && { label: x.label, keys: x.keys, off: x.enabled === false }) });
+  }
+  // the keyboard stays with the page (it must not think that its window was left); what is typed goes to the menu
+  const KEYS = new Set(['ArrowDown', 'ArrowUp', 'Home', 'End', 'Enter', ' ', 'Escape', 'Tab']);
+  function key(w, input) {
+    if (!open || open.w !== w) return false;
+    if (input.type === 'keyDown' && KEYS.has(input.key)) { const ui = uiOf(w); if (ui) ui.send('menu-key', input.key); }
+    return true;
+  }
+  ipcMain.on('menu:done', (e, id, n) => {
+    const m = open; if (!m || m.id !== id || host.uiWin(e) !== m.w) return;
+    open = null; if (m.back && !m.back.isDestroyed()) m.back.focus();
+    const it = m.items[n]; if (it && it.enabled !== false) it.click();
+  });
+
+  /* ---------- a question ---------- */
+  // q: { title, detail, check, ok, cancel, risky, icon }; the answer: { ok, check }. Without a window nobody can say yes.
+  function ask(w, q) {
+    const ui = uiOf(w) || uiOf(w = host.windows()[0]); if (!ui) return Promise.resolve({ ok: false, check: false });
+    return new Promise(done => {
+      const id = ++last; asked.set(id, { w, done }); w.win.once('closed', () => answer(id, null));
+      if (w.win.isMinimized()) w.win.restore();
+      ui.send('ask', Object.assign({ id, ok: T('تمام', 'OK'), cancel: T('إلغاء', 'Cancel') }, q)); ui.focus();
+    });
+  }
+  function answer(id, a) {
+    const x = asked.get(id); if (!x) return; asked.delete(id);
+    const t = !x.w.win.isDestroyed() && x.w.active(); if (t && t.view) t.view.webContents.focus();
+    x.done({ ok: !!a && a.ok === true, check: !!a && a.check === true });
+  }
+  ipcMain.on('ask:answer', (e, id, a) => { const x = asked.get(id); if (x && host.uiWin(e) === x.w) answer(id, a); });
+
+  /* ---------- on a page ---------- */
+  function page(tab, p) {
+    const wc = tab.view.webContents, w = tab.win, items = [], add = (label, click, more) => items.push(Object.assign({ label, click }, more)), line = () => items.push(null);
+    const save = url => wc.downloadURL(url), copy = s => clipboard.writeText(s), web = u => /^https?:/i.test(u);
+    if (p.misspelledWord) { for (const s of (p.dictionarySuggestions || []).slice(0, 5)) add(s, () => wc.replaceMisspelling(s)); line(); }
+    if (p.linkURL) {
+      add(T('فتح الرابط في تبويب جديد', 'Open link in new tab'), () => w.createTab(p.linkURL, { activate: false, after: tab.id }));
+      add(T('فتح الرابط في نافذة جديدة', 'Open link in new window'), () => host.newWindow({ url: p.linkURL }));
+      if (!w.private) add(T('فتح الرابط في نافذة متخفية', 'Open link in incognito window'), () => host.newWindow({ url: p.linkURL, private: true }));
+      if (web(p.linkURL)) add(T('حفظ الرابط باسم…', 'Save link as…'), () => { host.askWhere(p.linkURL); save(p.linkURL); });
+      add(T('نسخ الرابط', 'Copy link'), () => copy(host.clean(p.linkURL))); line();
+    }
+    if (p.mediaType === 'image' && p.srcURL) {
+      add(T('فتح الصورة في تبويب جديد', 'Open image in new tab'), () => w.createTab(p.srcURL, { activate: false, after: tab.id }));
+      add(T('نسخ الصورة', 'Copy image'), () => wc.copyImageAt(p.x, p.y));
+      add(T('حفظ الصورة', 'Save image'), () => save(p.srcURL));
+      add(T('نسخ عنوان الصورة', 'Copy image address'), () => copy(p.srcURL)); line();
+    }
+    const video = p.mediaType === 'video';
+    if (video) add(T('صورة داخل صورة', 'Picture in picture'), () => host.pip(wc, p.x, p.y), { keys: 'Alt+P' });
+    if ((video || p.mediaType === 'audio') && p.srcURL && web(p.srcURL)) {
+      add(video ? T('حفظ الفيديو باسم…', 'Save video as…') : T('حفظ الصوت باسم…', 'Save audio as…'), () => save(p.srcURL));
+      add(T('نسخ عنوان الملف', 'Copy media address'), () => copy(p.srcURL));
+    }
+    line();
+    const text = (p.selectionText || '').trim();
+    if (p.isEditable) {
+      add(T('قص', 'Cut'), () => wc.cut(), { enabled: p.editFlags.canCut, keys: 'Ctrl+X' });
+      add(T('نسخ', 'Copy'), () => wc.copy(), { enabled: p.editFlags.canCopy, keys: 'Ctrl+C' });
+      add(T('لصق', 'Paste'), () => wc.paste(), { enabled: p.editFlags.canPaste, keys: 'Ctrl+V' });
+      add(T('تحديد الكل', 'Select all'), () => wc.selectAll(), { keys: 'Ctrl+A' }); line();
+    } else if (text) {
+      add(T('نسخ', 'Copy'), () => wc.copy(), { keys: 'Ctrl+C' });
+      add(T('ابحث في Google عن "', 'Search Google for "') + (text.length > 24 ? text.slice(0, 24) + '…' : text) + '"', () => w.createTab(host.toUrl(text), { after: tab.id })); line();
+    }
+    const nav = wc.navigationHistory;
+    add(T('رجوع', 'Back'), () => nav.goBack(), { enabled: nav.canGoBack(), keys: 'Alt+←' });
+    add(T('للأمام', 'Forward'), () => nav.goForward(), { enabled: nav.canGoForward(), keys: 'Alt+→' });
+    add(T('تحديث', 'Reload'), () => wc.reload(), { keys: 'Ctrl+R' }); line();
+    if (web(tab.url)) {
+      add(T('ترجمة الصفحة', 'Translate page'), () => host.translate(w));
+      add(T('طباعة…', 'Print…'), () => wc.print({}, () => {}), { keys: 'Ctrl+P' });
+      add(T('عرض مصدر الصفحة', 'View page source'), () => w.createTab('view-source:' + tab.url, { after: tab.id }));
+    }
+    add(T('فحص العنصر', 'Inspect'), () => wc.inspectElement(p.x, p.y));
+    const b = tab.view.getBounds(); popup(w, items, { x: b.x + p.x, y: b.y + p.y, first: p.menuSourceType === 'keyboard' }, wc);
+  }
+
+  /* ---------- on a tab ---------- */
+  function tab(w, id, at) {
+    const t = w.tab(id); if (!t) return;
+    const i = w.tabs.indexOf(t), wc = t.view && t.view.webContents, many = w.tabs.length > 1;
+    popup(w, [
+      { label: T('تبويب جديد بجانبه', 'New tab next to it'), click: () => w.createTab(host.newtab, { after: t.id }) }, null,
+      { label: T('تحديث', 'Reload'), enabled: !!wc, click: () => wc.reload() },
+      { label: T('تكرار', 'Duplicate'), click: () => w.createTab(t.url, { after: t.id }) },
+      { label: t.pinned ? T('إلغاء تثبيت التبويب', 'Unpin tab') : T('تثبيت التبويب', 'Pin tab'), click: () => host.togglePin(w, t) },
+      { label: t.muted ? T('تشغيل صوت الموقع', 'Unmute site') : T('كتم صوت الموقع', 'Mute site'), click: () => host.toggleMute(t) },
+      { label: T('نقل إلى نافذة جديدة', 'Move to new window'), enabled: many, click: () => host.detach(t) }, null,
+      { label: T('إغلاق', 'Close'), click: () => w.closeTab(t.id) },
+      { label: T('إغلاق التبويبات الأخرى', 'Close other tabs'), enabled: many, click: () => { for (const x of w.tabs.slice()) if (x !== t) w.closeTab(x.id); } },
+      { label: T('إغلاق التبويبات على اليسار', 'Close tabs to the right'), enabled: i < w.tabs.length - 1, click: () => { for (const x of w.tabs.slice(i + 1)) w.closeTab(x.id); } },   // (what comes after it: in Arabic that is the left)
+    ], at);
+  }
+  return { page, tab, key, ask };
+};

@@ -156,7 +156,7 @@ document.addEventListener('click', async e => {
   if (b.dataset.sb) { const c = new Set(S.sbCats); c.has(b.dataset.sb) ? c.delete(b.dataset.sb) : c.add(b.dataset.sb); tzt.set('sbCats', [...c]); return; }
   if (b.dataset.open) { tzt.act('open', b.dataset.open); return; }
   const act = b.dataset.act; if (!act) return;
-  if (act === 'extRemove' && !confirm(L('إزالة الإضافة؟', 'Remove this extension?'))) return;
+  if (act === 'extRemove' && !await sure(L('إزالة الإضافة؟', 'Remove this extension?'), L('إزالة', 'Remove'))) return;
   b.disabled = true;
   if (act === 'checkUpdate') { upd = { state: 'checking', text: L('أدوّر على تحديث وأنزّله إذا لقيت…', 'Looking for an update and downloading it if there is one…') }; render(); }
   const r = await tzt.act(act, b.dataset.arg);
