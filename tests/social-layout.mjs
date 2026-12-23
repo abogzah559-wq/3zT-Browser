@@ -15,7 +15,8 @@ import { TT_PAGE } from './lib/tiktok-page.mjs';
 
 const [exe, app] = process.argv.slice(2), STEP = +process.env.STEP || 40, SITE = process.env.SITE || 'http://tt.localhost:8804/';
 // a picture drawn on a canvas stands in for the video, so the page needs no file
-const PAGE = TT_PAGE.replace('src="/clip.mp4"', '') + `<style>[data-e2e="anchoring-player-column"], video, canvas{height:100vh!important}</style><script>const c = document.createElement('canvas'); c.width = 360; c.height = 640; const x = c.getContext('2d'); setInterval(() => { x.fillStyle = 'hsl(' + Date.now() % 360 + ' 50% 50%)'; x.fillRect(0, 0, 360, 640); }, 100); v.srcObject = c.captureStream(10); v.play();
+// (and in its own place the caption is narrow, so it is higher there than in ours)
+const PAGE = TT_PAGE.replace('src="/clip.mp4"', '').replace('a caption', 'a caption that takes several lines in the narrow place TikTok has for it') + `<style>[data-e2e="anchoring-description-layer"]{max-width:150px}[data-e2e="anchoring-player-column"], video, canvas{height:100vh!important}</style><script>const c = document.createElement('canvas'); c.width = 360; c.height = 640; const x = c.getContext('2d'); setInterval(() => { x.fillStyle = 'hsl(' + Date.now() % 360 + ' 50% 50%)'; x.fillRect(0, 0, 360, 640); }, 100); v.srcObject = c.captureStream(10); v.play();
 document.querySelector('[data-e2e="anchoring-player-column"]').style.width = '100%';</script>`;
 const RESTLESS = `<style>[data-e2e="anchoring-player-column"]{transition:width .12s}[data-e2e="anchoring-description-layer"]{transition:all .2s}</style><script>{
   const col = document.querySelector('[data-e2e="anchoring-player-column"]'), host = document.querySelector('[data-e2e="anchoring-chrome-host"]'), parts = host.innerHTML; let t = 0;

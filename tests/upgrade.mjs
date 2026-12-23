@@ -89,7 +89,7 @@ async function run() {
   const after = read(), has = (a, b, key) => { const s = new Set(b.map(x => JSON.stringify(key(x)))); return a.filter(x => !s.has(JSON.stringify(key(x)))); };
   const lost = has(before.history, after.history, h => [h.url, h.t]);
   // (it holds 8,000 entries: the pages opened since push the oldest ones out)
-  while (lost.length && lost[0].t < after.history[0].t) lost.shift();
+  for (let n = 0; n < 20 && lost.length && lost[0].t < after.history[0].t; n++) lost.shift();
   // (the page open last is opened again: its entry stays and gets the new time)
   const newest = before.history.at(-1); if (lost.at(-1) === newest && after.history.some(h => h.url === newest.url && h.t > newest.t)) lost.pop();
   ok(`${name}: history is complete`, before.history.length >= 7900 && after.history.length === before.history.length && !lost.length, `${before.history.length} before, ${after.history.length} after, ${lost.length} lost${lost.length ? ': ' + JSON.stringify(lost.slice(0, 3)) : ''}`);
