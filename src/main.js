@@ -1788,6 +1788,7 @@ function setupSongIpc() {
 const uiWin = e => winOfUi(e.sender);
 const internalPage = e => { try { return isInternal(e.senderFrame.url); } catch (x) { return false; } };
 require('./presence')({ internalPage });
+require('./giveback')({ bars: () => wins.map(w => w.ui.webContents).filter(wc => !wc.isDestroyed()) });
 // the passwords page itself, in the main frame of its tab: the only page that may list, show or delete passwords
 const passwordsPage = e => { try { return e.senderFrame === e.sender.mainFrame && !!e.senderFrame.url && isPasswords(e.senderFrame.url); } catch (x) { return false; } };
 const settingsPage = e => { try { return isSettings(e.senderFrame.url); } catch (x) { return false; } };
