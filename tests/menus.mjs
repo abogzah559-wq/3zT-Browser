@@ -76,6 +76,9 @@ await press(tb, 'Escape'); ok('Escape closes only the menu then', !(await menu()
 // (the list under the address field is the same piece of the bar)
 await right(c, '#low'); await press(c, 'Escape'); await bar(`(a => { a.focus(); a.value = 'whole'; a.dispatchEvent(new Event('input', { bubbles: true })); })($('addr')), 1`); await poll(() => bar(`openKind === 'sug'`), 4000); await sleep(400);
 ok('after a menu, the suggestions open under the address field as before', await bar(`(d => !d.classList.contains('ctx') && Math.abs(d.getBoundingClientRect().width - $('omni').getBoundingClientRect().width) < 2 && d.getBoundingClientRect().top >= $('omni').getBoundingClientRect().bottom)($('drop'))`)); await bar(`$('addr').blur(), closeDrop(), 1`); await sleep(300);
+// (the panel is there a moment before the bar has got the whole window: a scrollbar of that moment stayed in the picture)
+const way = JSON.parse(await bar(`(async () => { const o = {}; for (const [k, a] of [['menu', 'menuBtn'], ['shield', 'menuBtn'], ['ext', 'ext'], ['tabs', 'tabSearch']]) { openDrop(k, $(a)); let w = 0; for (let t = performance.now(); performance.now() - t < 250; await new Promise(requestAnimationFrame)) w = Math.max(w, $('drop').offsetWidth - 2 - $('drop').clientWidth); o[k] = w; closeDrop(); await new Promise(y => setTimeout(y, 200)); } return JSON.stringify(o); })()`));
+ok('no panel shows a scrollbar while it opens', Object.values(way).every(w => w === 0), JSON.stringify(way));
 
 /* a tab's */
 const TAB = ['New tab next to it', '-', 'Reload', 'Duplicate', 'Pin tab', 'Mute site', 'Move to new window', '-', 'Close', 'Close other tabs', 'Close tabs to the right'];
