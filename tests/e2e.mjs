@@ -87,6 +87,11 @@ async function smoke() {
   let why = '';
   if (!h1 && ex) { try { const c = await connect(ex); const r = await c.send('Runtime.evaluate', { expression: 'location.href + " | " + document.readyState + " | " + (document.body ? document.body.innerText.slice(0, 200) : "no body")', returnByValue: true }); why = JSON.stringify(r).slice(0, 400); c.close(); } catch (e) { why = 'connect: ' + e.message; } }
   ok('website loads', !!h1, h1 ? `"${h1}"` : (ex ? why : 'no example.com tab'));
+  // the bar's process ends by itself: the bar is there again, with the same tabs, and works
+  const bar = `JSON.stringify([...document.querySelectorAll('.tab')].map(e => e.innerText.trim()))`, a = await toolbar(), had = await a.ev(bar); a.send('Page.crash', {}, 500); await sleep(1000); a.close();
+  const back = await poll(async () => { const c = await toolbar(), v = await c.val(bar, 2000); c.close(); return v === had && v; }, 15000), n = JSON.parse(had || '[]').length;
+  await go('about:blank', true); const c = await toolbar(), then = await poll(async () => JSON.parse(await c.ev(bar)).length === n + 1, 5000); c.close();
+  ok('the bar comes back by itself when its process ends, with its tabs, and works', n > 1 && !!back && !!then, `${n} tabs, ${back ? 'back' : 'not back'}, ${then ? 'one more opened' : 'no answer'}`);
 }
 
 /* a minimised window has no room on Windows: a page that opens in it, or that was opened a moment before, gets the size the

@@ -188,7 +188,13 @@ class Win {
     this.win.contentView.addChildView(this.ui);
     this.ui.webContents.loadFile(UI_FILE, { query: { lang: settings.data.lang, look: JSON.stringify(winLook(this.win)) } });   // (its first picture is in the right direction)
     this.ui.webContents.on('before-input-event', (e, input) => { if (MENUS.key(this, input) || handleKey(this, input)) e.preventDefault(); });
-    this.ui.webContents.on('render-process-gone', () => { this.bar.stop(); MENUS.gone(this); });
+    // the bar's process ended by itself (a fault in Chromium, no memory left): it is loaded again, or the window is of no use
+    let fell = 0;
+    this.ui.webContents.on('render-process-gone', (e, d) => {
+      this.bar.stop(); MENUS.gone(this); if (d.reason === 'clean-exit') return;
+      logError('bar', `${d.reason} ${d.exitCode}`); this.uiExpanded = false; this.layout();
+      setTimeout(() => { if (!this.ui.webContents.isDestroyed()) this.ui.webContents.reload(); }, Date.now() - fell > 10000 ? 0 : 5000); fell = Date.now();
+    });
     this.ui.webContents.once('dom-ready', () => REQ.askHints(this.ui.webContents).catch(e => console.error('client hints', e.message)));
     this.ui.webContents.once('did-finish-load', () => {
       START.mark('bar'); UPD.settled();
