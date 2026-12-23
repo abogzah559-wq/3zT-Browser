@@ -53,8 +53,9 @@ class Aria2 {
   stop() { const p = this.proc; this.proc = null; this.ready = null; if (p) { try { p.kill(); } catch (e) {} } }
   // the browser is closing, or there was nothing to download for a while: every download is paused, and aria2 writes down
   // what each still needs (its .aria2 files) as it stops. Then it is ended (its own way out takes about four seconds):
-  // nothing is lost, and an update can replace its file right after
-  async shutdown(ms = 1000) {
+  // nothing is lost, and an update can replace its file right after. A third of a second; a disk that stands still for a
+  // moment (two seconds and more were measured) is waited for, or all since the last time it was written down is lost
+  async shutdown(ms = 3000) {
     const p = this.proc; if (!p) return;
     const old = Object.assign(Object.create(Aria2.prototype), this), wait = t => new Promise(r => setTimeout(r, t)), end = Date.now() + ms;
     const gone = new Promise(r => { if (p.exitCode !== null) r(); else p.once('exit', r); });
@@ -62,7 +63,7 @@ class Aria2 {
     const pause = async () => { await old.call('forcePauseAll'); while (Date.now() < end && (await old.call('tellActive', ['gid'])).length) await wait(20); };
     await Promise.race([pause().catch(() => {}), wait(ms)]);
     try { p.kill('SIGKILL'); } catch (e) {}
-    await Promise.race([gone, wait(ms)]);
+    await Promise.race([gone, wait(1000)]);
   }
   running() { return !!this.proc; }
 
