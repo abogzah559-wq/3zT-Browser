@@ -1,6 +1,7 @@
 html,body{margin:0;height:100%;overflow:hidden;font-family:var(--face);color:var(--text)}
 
 /* ---------- the background: pictures, with colours of their own ---------- */
+/* stylelint-disable color-no-hex */
 body{background:#000}
 canvas{position:fixed;inset:0;width:100%;height:100%}
 body.aurora{background:linear-gradient(120deg,#021b2b,#0b6e5a,#3b1d6e,#021b2b);background-size:400% 400%;animation:flow 18s ease infinite}
@@ -12,7 +13,7 @@ html.rest body{animation-play-state:paused}
 #bgm{position:fixed;inset:0;display:none}
 #bgm video,#bgm img,#bgm canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none}
 #dim{position:absolute;inset:0;background:#000}
-/* ---------- (end of the pictures) ---------- */
+/* stylelint-enable color-no-hex */
 
 /* ---------- the clock, the date and the search box, in the middle of the window ----------
    What counts is the ink of the letters, not their boxes. text-box cuts a line's box to the height of a capital letter
@@ -22,10 +23,13 @@ html.rest body{animation-play-state:paused}
 #ui{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;translate:var(--shiftX,0px) calc(var(--shiftY,0px) + var(--snap,0px))}
 #ui>*{flex:none;pointer-events:auto}
 #clock,#date{white-space:nowrap;text-box:trim-both cap alphabetic;translate:var(--side,0px) 0;margin:calc(var(--up,1cap) - 1cap) 0 calc(var(--down,0px) + var(--gap))}
+/* (letters over a picture: half clear, with a shadow of their own) */
+/* stylelint-disable function-disallowed-list */
 #clock{--gap:calc(var(--clock) * .25);font:600 var(--clock)/1 var(--clockFont);font-stretch:75%;font-variation-settings:"wdth" 75,"wght" 600;letter-spacing:2px;direction:ltr;
   color:rgba(240,240,232,.5);opacity:var(--clockOp,1);filter:drop-shadow(0 0 1px rgba(255,255,255,.55)) drop-shadow(0 6px 20px rgba(0,0,0,.35))}
 body.plainClock #clock{font-stretch:normal;font-variation-settings:normal;font-weight:var(--clockW,600);letter-spacing:1px}
 #date{--gap:calc(var(--clock) * .19);font:var(--dateW,500) var(--date)/1.2 var(--dateFont);letter-spacing:.5px;direction:rtl;unicode-bidi:plaintext;opacity:calc(.9 * var(--dateOp,1));text-shadow:0 2px 10px rgba(0,0,0,.5)}
+/* stylelint-enable */
 #clock.last,#date.last{--gap:0px}   /* nothing comes after it: no space kept */
 #search{position:relative;width:min(560px,86vw)}
 #q{display:block;width:100%;height:48px;margin:0;padding-inline:22px 164px;border-radius:var(--round);border:1px solid var(--press);background:var(--glass);color:inherit;font:var(--f3)/1.2 var(--face);backdrop-filter:blur(8px)}

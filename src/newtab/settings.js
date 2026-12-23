@@ -56,7 +56,7 @@ function render() {
   setLang(S.lang);
   document.title = L('الإعدادات', 'Settings');
   $('nav').innerHTML = `<h1>${L('الإعدادات', 'Settings')}</h1>` + SECTIONS().map(([id, name]) =>
-    `<button data-nav="${id}" title="${name}" class="${cur === id ? 'on' : ''}"><svg viewBox="0 0 24 24">${ICO[id]}</svg>${name}</button>`).join('');
+    `<button data-nav="${id}" title="${name}" class="${cur === id ? 'on' : ''}"><svg viewBox="0 0 24 24">${ICO[id]}</svg><span>${name}</span></button>`).join('');
   const restart = need => need ? `<div class="note"><span>${L('يحتاج إعادة تشغيل المتصفح عشان يتطبق.', 'Restart the browser to apply this.')}</span><button class="pri" data-act="relaunch">${L('أعد التشغيل', 'Restart')}</button></div>` : '';
   const fast = S.perfMode === 'fast';
   const sec = {};
