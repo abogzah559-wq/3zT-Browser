@@ -7,22 +7,23 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { OUT, sleep, median, launch, connect, freshProfile } from './lib/browser.mjs';
+import { makeProfile } from './lib/profiles.mjs';
 import { table } from './lib/report.mjs';
 
 const [zt, chrome, brave, older] = process.argv.slice(2);
 const SITES = ['https://en.wikipedia.org/wiki/Web_browser', 'https://github.com/microsoft/vscode', 'https://stackoverflow.com/questions',
   'https://www.bbc.com/news', 'https://www.cnn.com/', 'https://www.amazon.com/'];
 
-async function run(label, exe) {
+async function run(label, exe, { env = {}, kind, settings, delay } = {}) {
   if (!exe || !fs.existsSync(exe)) return null;
   const is3zt = /3zT/.test(label);
-  if (is3zt) freshProfile();
-  const br = launch({ exe, port: 9400, other: !is3zt, args: is3zt ? [] : ['about:blank'] });
+  if (is3zt) { if (kind) { const dir = await makeProfile(kind, { tabs: 1 }); if (settings === 'none') fs.rmSync(path.join(dir, 'extensions'), { recursive: true, force: true }); } else freshProfile(); }
+  const br = launch({ exe, port: 9400, other: !is3zt, env, args: is3zt ? [] : ['about:blank'] });
   const page = await br.firstPage(60);
   if (!page) { await br.stop(); return null; }
   await sleep(3000);   // let the browser settle
   const c = await connect(page);
-  await c.send('Page.enable');
+  await c.send('Page.enable'); if (delay) { await c.send('Network.enable'); await c.send('Network.emulateNetworkConditions', { offline: false, latency: delay, downloadThroughput: -1, uploadThroughput: -1 }); }
   const rows = [];
   for (const round of ['cold', 'warm']) {
     for (const url of SITES) {
@@ -38,8 +39,9 @@ async function run(label, exe) {
 }
 
 const all = [];
-const order = [['3zT', zt], ['Google Chrome', chrome], ['Brave', brave], ['Older 3zT', older]], PASSES = +process.env.PASSES || 2;
-for (const pass of Array.from({ length: PASSES }, (_, i) => (i % 2 ? [...order].reverse() : order))) for (const [l, e] of pass) { const r = await run(l, e); if (r) all.push(r); }
+const nets = d => [[`3zT, ${d} ms`, zt, { delay: d }], [`3zT, own resolver, ${d} ms`, zt, { delay: d, env: { TZT_TRY: 'dns' } }], [`3zT, background networking, ${d} ms`, zt, { delay: d, env: { TZT_TRY: 'net' } }]];
+const order = [...nets(0), ...nets(150), ['Google Chrome', chrome], ['Older 3zT', older], ['3zT, used, two extensions', zt, { kind: 'heavy' }], ['3zT, used, no extensions', zt, { kind: 'heavy', settings: 'none' }]], PASSES = +process.env.PASSES || 2;
+for (const pass of Array.from({ length: PASSES }, (_, i) => (i % 2 ? [...order].reverse() : order))) for (const [l, e, o] of pass) { const r = await run(l, e, o); if (r) all.push(r); }
 const by = {};
 for (const r of all) (by[r.label] = by[r.label] || []).push(...r.rows);
 let md = '| Browser | Usable, empty cache | Fully loaded, empty cache | Usable, cached | Fully loaded, cached |\n|---|---|---|---|---|\n';

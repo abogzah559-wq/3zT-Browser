@@ -38,7 +38,9 @@ if (early.hwAccel === false) app.disableHardwareAcceleration();
 
 /* ---------- lighter Chromium ---------- */
 app.commandLine.appendSwitch('disable-features', ['MediaRouter', 'OptimizationHints', 'FedCm', 'WebIdentityDigitalCredentials'].join(','));
-app.commandLine.appendSwitch('disable-background-networking');   // no hidden Chromium background downloads/pings
+if (process.env.TZT_TRY !== 'net') app.commandLine.appendSwitch('disable-background-networking');
+if (process.env.TZT_TRY === 'dns') app.whenReady().then(() => app.configureHostResolver({ enableBuiltInResolver: true, secureDnsMode: 'automatic' }));
+//   // no hidden Chromium background downloads/pings
 // no white anywhere: sites that have a dark design use it, the rest are darkened by Chromium itself
 // (smart inversion: text and backgrounds are flipped, photos are kept as they are)
 const DARK_PAGES = early.darkPages !== false;
