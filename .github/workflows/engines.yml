@@ -25,7 +25,7 @@ jobs:
           67d015301eef0b612191212d564c5bb0a14b5b9c4796b76454276a4d28d9b288  aria2-1.37.0-win-64bit-build1.zip
           04b710eefd7690c89f7cc67289e3e14618f1ff3c26e4a5f752a34a879b895bab  toxiproxy-server-windows-amd64.exe
           S
-          for z in *.zip; do unzip -q "$z"; done; mv MisterDownloadManager-0.6.1-x64 mdm; mv aria2-*/aria2c.exe .
+          for z in *.zip; do /c/Windows/System32/tar.exe -xf "$z"; done; mv MisterDownloadManager-0.6.1-x64 mdm; mv aria2-*/aria2c.exe .
       - name: Its command line without the rest of it
         if: matrix.net == 'n1'
         shell: bash
