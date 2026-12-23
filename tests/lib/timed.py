@@ -21,10 +21,10 @@ if WIN:
 
     def read():
         """processor time of everything in the job (100 ns), processes now in it, most memory of one process"""
-        a = (ctypes.c_byte * 48)()
+        a = (ctypes.c_ubyte * 48)()
         k32.QueryInformationJobObject(job, 1, a, 48, None)
         n = [int.from_bytes(bytes(a[i:i + 8]), 'little') for i in (0, 8)]
-        b = (ctypes.c_byte * 144)()
+        b = (ctypes.c_ubyte * 144)()
         k32.QueryInformationJobObject(job, 9, b, 144, None)
         return sum(n), int.from_bytes(bytes(a[40:44]), 'little'), int.from_bytes(bytes(b[136:144]), 'little')
 
