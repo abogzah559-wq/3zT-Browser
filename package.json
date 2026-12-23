@@ -13,7 +13,9 @@
     "test": "node tests/e2e.mjs"
   },
   "devDependencies": {
-    "electron": "45.8.2"
+    "axe-core": "4.14.1",
+    "electron": "45.8.2",
+    "stylelint": "18.2.0"
   },
   "repository": "https://github.com/abogzah559-wq/3zT-Browser"
 }

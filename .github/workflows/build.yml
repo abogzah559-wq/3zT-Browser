@@ -118,6 +118,10 @@ jobs:
         run: node tests/crx.mjs
       - name: Downloads (names, and what they leave behind)
         run: node tests/downloads.mjs
+      - name: One look for every interface (colours, corners, times and sizes of text from tokens.css alone)
+        run: |
+          npm install --ignore-scripts --no-package-lock --no-audit --no-fund --loglevel=error
+          node tests/style.mjs
 
   e2e:
     name: Installed browser (${{ matrix.lang }}, ${{ matrix.profile }} profile${{ matrix.folder && ', Arabic folder name' }}, ${{ matrix.os }})
@@ -209,6 +213,42 @@ jobs:
       - env:
           TZT_PROFILE: ${{ runner.temp }}\profile
         run: node tests/looks.mjs "${{ steps.app.outputs.exe }}"
+
+  faces:
+    name: Every interface at every size (${{ matrix.lang }})
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: { lang: [ar, en] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/install
+        id: app
+      - run: npm install --ignore-scripts --no-package-lock --no-audit --no-fund --loglevel=error
+      - env:
+          TZT_PROFILE: ${{ runner.temp }}\profile
+          FACES_LANGS: ${{ matrix.lang }}
+          FACES_TOOLS: ${{ github.workspace }}
+        run: node tests/faces.mjs "${{ steps.app.outputs.exe }}"
+
+  menus:
+    name: Menus, questions and smooth movement
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/install
+        id: app
+      - env:
+          TZT_PROFILE: ${{ runner.temp }}\profile
+        run: node tests/menus.mjs "${{ steps.app.outputs.exe }}"
+      - if: always()
+        env:
+          TZT_PROFILE: ${{ runner.temp }}\profile-frames
+        run: node tests/frames.mjs "${{ steps.app.outputs.exe }}"
 
   layout:
     name: The TikTok layout while the window changes size
@@ -373,7 +413,7 @@ jobs:
 
   publish:
     name: Publish the release (once per version in package.json)
-    needs: [build, modules, tools, e2e, dark, looks, layout, update, upgrade, contract, long, compare]
+    needs: [build, modules, tools, e2e, dark, looks, faces, menus, layout, update, upgrade, contract, long, compare]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))
     runs-on: ubuntu-latest
     timeout-minutes: 15

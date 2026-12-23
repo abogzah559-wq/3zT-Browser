@@ -45,6 +45,10 @@ jobs:
       - run: node tests/crx.mjs
       - run: node tests/history.mjs
       - run: node tests/media-tools.mjs
+      - name: One look for every interface (colours, corners, times and sizes of text from tokens.css alone)
+        run: |
+          npm install --ignore-scripts --no-package-lock --no-audit --no-fund --loglevel=error
+          node tests/style.mjs
 
   startup:
     name: Opening with a link, 20 times
@@ -93,6 +97,48 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: looks, path: tests/out/ }
+
+  faces:
+    name: Every interface at every size (${{ matrix.lang }})
+    needs: static
+    if: needs.static.outputs.groups != '[]'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: { lang: [ar, en] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/electron
+      - run: npm install --ignore-scripts --no-package-lock --no-audit --no-fund --loglevel=error
+      - env:
+          TZT_PROFILE: ${{ runner.temp }}\profile
+          FACES_LANGS: ${{ matrix.lang }}
+          FACES_TOOLS: ${{ github.workspace }}
+        run: node tests/faces.mjs electron-bin/electron.exe .
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'faces-${{ matrix.lang }}', path: tests/out/ }
+
+  menus:
+    name: Menus, questions and smooth movement
+    needs: static
+    if: needs.static.outputs.groups != '[]'
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/electron
+      - env:
+          TZT_PROFILE: ${{ runner.temp }}\profile
+        run: node tests/menus.mjs electron-bin/electron.exe .
+      - if: always()
+        env:
+          TZT_PROFILE: ${{ runner.temp }}\profile-frames
+        run: node tests/frames.mjs electron-bin/electron.exe .
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: menus, path: tests/out/ }
 
   layout:
     name: The TikTok layout while the window changes size
