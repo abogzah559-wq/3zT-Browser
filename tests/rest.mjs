@@ -48,27 +48,31 @@ if (process.platform === 'win32') for (const how of ['minimise', 'cover']) {
 }
 const settings = await c.ev(`JSON.stringify(S)`);
 
-// what a version changed on purpose, by the one before it: in that one comparison these pieces only have to be where they were
+// what a version changed on purpose, by the one before it: in that one comparison these pieces have to be
+// where they were, and the page with them close to what it was. All the rest is compared more strictly then
 const RESTYLED = { '0.24.0': '#clock,#date,#search,#gear' };
 if (sides[1]) {
   const changed = RESTYLED[JSON.parse(fs.readFileSync(path.join(sides[1].dir, 'package.json'), 'utf8')).version]; if (changed) console.log('changed on purpose:', changed); const boxes = [];
   const shots = async c => {
     const out = {}; await c.ev(`Date.prototype.getHours = () => 10, Date.prototype.getMinutes = () => 24, Date.prototype.toLocaleDateString = () => 'Wednesday, 23 December', 1`);
+    const shoot = async () => pixels(Buffer.from((await c.send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64'));
     for (const t of THEMES) {
       await c.ev(`Object.assign(S, ${settings}, { theme: '${t}', speed: 0 }), Math.random = () => .37, apply(), 1`); await sleep(700);
       await c.ev(`cancelAnimationFrame(raf), bgv.pause(), tick(), document.getAnimations().forEach(a => { a.pause(); a.currentTime = 4000; }),
         ${/anime/.test(t) ? `new Promise(r => { bgv.onseeked = () => r(1); bgv.currentTime = 2; })` : 1}`, true);
+      if (changed && t === THEMES[0]) { await sleep(400); out.whole = await shoot(); }
       if (changed && t === THEMES[0]) boxes.push(JSON.parse(await c.ev(`JSON.stringify([...document.querySelectorAll('${changed}')].map(e => { const r = e.getBoundingClientRect(), seen = e.checkVisibility({ visibilityProperty: true, opacityProperty: true }); e.style.visibility = 'hidden'; return [e.id, seen, r.left, r.top, r.right, r.bottom]; }))`)));
       if (['space', 'galaxy', 'matrix', 'fireflies'].includes(t)) await c.ev(`init(), ctx.clearRect(0, 0, W, H), frame(), cancelAnimationFrame(raf), 1`);
-      await sleep(400); out[t] = pixels(Buffer.from((await c.send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64'));
+      await sleep(400); out[t] = await shoot();
     }
     return out;
   };
   await probe('idle&s=0'); const mine = await shots(c); await br.quit();
   const old = await open(sides[1]), theirs = await shots(old.c); await old.br.quit();
-  if (changed) ok('what was changed on purpose is there, and where it was', boxes.every(b => b.length === changed.split(',').length && b.every(x => x[1])) && boxes[0].every((x, i) => x[0] === boxes[1][i][0] && x.slice(2).every((v, k) => Math.abs(v - boxes[1][i][k + 2]) <= 4)), JSON.stringify(boxes));
+  if (changed) ok('what was changed on purpose is there, and where it was', boxes.every(b => b.length === changed.split(',').length && b.every(x => x[1])) && boxes[0].every((x, i) => x[0] === boxes[1][i][0] && x.slice(2).every((v, k) => Math.abs(v - boxes[1][i][k + 2]) < 2.5)), JSON.stringify(boxes));
+  if (changed) { const part = differ(mine.whole, theirs.whole, 8); ok('and the page with it is close to what it was', part <= 3, `${part.toFixed(2)} % of the points differ`); }
   for (const t of THEMES) {
-    const a = mine[t], b = theirs[t]; const same = a.width === b.width && a.height === b.height, part = same ? differ(a, b, 8) : 100; ok(`${t}: the page looks as it did before`, same && part <= 1, same ? `${part.toFixed(2)} % of the points differ` : `${a.width}×${a.height}, ${b.width}×${b.height}`);
+    const a = mine[t], b = theirs[t]; const same = a.width === b.width && a.height === b.height, part = same ? differ(a, b, 8) : 100; ok(`${t}: the page looks as it did before`, same && part <= (changed ? .1 : 1), same ? `${part.toFixed(2)} % of the points differ` : `${a.width}×${a.height}, ${b.width}×${b.height}`);
   }
 } else await br.quit();
 process.exit(report('rest'));

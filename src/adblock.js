@@ -63,7 +63,7 @@ const inTable = (t, keys) => keys.some(k => {
   return false;
 });
 const TABLES = ['block', 'block3p', 'allow', 'popup'];
-const HOST_RULE = /^(@@)?\|\|([a-z0-9][a-z0-9.-]*\.[a-z]{2,})\^(?:\$(.*))?$/i, HOST_RULES = new RegExp(HOST_RULE, 'gim');
+const HOST_RULE = /^(@@)?\|\|([a-z0-9][a-z0-9.-]*\.[a-z]{2,})\^(?:\$(.*))?$/i, HOST_RULES = new RegExp(`^[ \\t]*${HOST_RULE.source.slice(1, -1)}[ \\t]*$`, 'gim');
 const exists = f => fs.promises.stat(f).catch(() => null);
 
 class AdBlocker {
@@ -142,7 +142,8 @@ class AdBlocker {
   }
 
   /* lists.bin: the tables as they are, after a short description { stamp, sizes, typed, allowTyped }
-     (the first part of its stamp: raised when the lists are read in another way) */
+     (the first part of its stamp: raised when the lists are read in another way. The files hold only what add() reads:
+     one that reads more has to download them again too) */
   async stamp() {
     const st = await Promise.all(LISTS.map(l => exists(this.file(l.name + '.txt'))));
     return ['5', keyOf(SEED.join(' ')), ...st.map(x => (x ? `${x.size}:${Math.round(x.mtimeMs)}` : '-'))].join('|');
@@ -179,7 +180,7 @@ class AdBlocker {
     for (const l of LISTS) try {
       const r = await fetchFn(l.url);
       if (!r.ok) throw new Error('HTTP ' + r.status);
-      const t = ((await r.text()).match(HOST_RULES) || []).join('\n');   // (only what add() reads: half of a list is about hiding pieces of pages)
+      const t = ((await r.text()).match(HOST_RULES) || []).join('\n');   // (only what add() reads: a third of the lists is about hiding pieces of pages)
       if (t.length < 10000) throw new Error('bad list');
       const f = this.file(l.name + '.txt');
       await fs.promises.writeFile(f + '.tmp', t); await fs.promises.rename(f + '.tmp', f);
