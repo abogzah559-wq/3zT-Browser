@@ -99,6 +99,7 @@ class MediaEngine {
   }
   /* stop everything (browser closing) */
   close() {
+    for (const j of this.jobs.values()) if (j.state === 'running') j.state = 'cancelled';   // (or its next way would start)
     for (const p of this.procs) this.killTree(p, true);
     this.procs.clear();
     try { fs.rmSync(this.tmp, { recursive: true, force: true }); } catch (e) {}
@@ -200,7 +201,7 @@ class MediaEngine {
     job.plan = (cut ? [true, false] : [false]).flatMap(part => list.map(c => ({ part, cookies: c })));
     job.tries = job.plan.slice(); if (cached) job.tries.unshift({ info: cached, part: !!cut, cookies: list[0] });
     job.base = args;
-    await this.nextTry(job, p);   // (only as far as the start of the tool)
+    await this.nextTry(job, p).catch(e => this.broke(job, e));   // (only as far as the start of the tool)
     return this.public(job);
   }
   async nextTry(job, p) {
@@ -247,11 +248,7 @@ class MediaEngine {
     this.lines(pr.stdout, onLine);
     this.lines(pr.stderr, l => { onLine(l); if (!l.startsWith('3ZT')) err = (err + '\n' + l).slice(-1500); });
     let ended = false;
-    const fail = e => {
-      fs.rm(job.dir, { recursive: true, force: true }, () => {});
-      if (job.state === 'running') { job.state = 'error'; job.error = String(e.message || e); }
-      this.changed(job);
-    };
+    const fail = e => this.broke(job, e);
     const end = async (code, why) => {
       if (ended) return; ended = true;
       if (why) job.lastErr = why;
@@ -330,6 +327,8 @@ class MediaEngine {
     try { await this.use(); } catch (e) { job.state = 'error'; job.error = 'tools: ' + e.message; this.changed(job); return false; }
     return job.state !== 'cancelled';
   }
+  /* something of ours did not work (no room for the cookies, its folder is gone): said, not left "running" */
+  broke(job, e) { if (job.state === 'running') { job.state = 'error'; job.error = String(e.message || e); } this.left(job); }
   left(job) { fs.rm(job.dir, { recursive: true, force: true }, () => {}); this.changed(job); }
   finished(job) { job.name = path.basename(job.file); job.state = 'done'; job.stage = ''; job.pct = 100; job.error = ''; this.left(job); }
 
@@ -455,10 +454,10 @@ class MediaEngine {
   async startImages({ url, cookies, partition, winId }) {
     const job = this.newJob('images', url, { items: [], stage: 'tools', partition: partition || null, winId });
     if (!await this.ready(job)) return this.public(job);
-    this.photos(job, cookies);
+    await this.photos(job, cookies).catch(e => this.broke(job, e));
     return this.public(job);
   }
-  photos(job, cookies, again) {
+  async photos(job, cookies, again) {
     const { url } = job, tool = this.tools.count.gallerydl, p = this.paths();
     job.stage = '';
     const files = path.join(job.dir, 'files'); fs.mkdirSync(files, { recursive: true });
@@ -486,7 +485,7 @@ class MediaEngine {
         rest.sort((a, b) => fs.statSync(a).mtimeMs - fs.statSync(b).mtimeMs).forEach(add);
       } catch (e) {}
       if (job.items.length) job.state = 'done';
-      else if (!again && await this.newer('gallerydl', tool) && job.state === 'running') return this.photos(job, cookies, true);
+      else if (!again && await this.newer('gallerydl', tool) && job.state === 'running') return this.photos(job, cookies, true).catch(e => this.broke(job, e));
       else if (job.state === 'running') { job.state = 'error'; job.error = this.cleanErr(err) || 'no-photos'; }
       this.changed(job);
     });

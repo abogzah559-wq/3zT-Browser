@@ -26,7 +26,8 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
 ### Fixed
 - Large downloads went past the proxy that is set in Windows. They take the way the pages take.
 - `history.json.bak`, the history file 0.24.0 put aside when it took it over, is removed.
-- A video download whose temporary folder was deleted by something else stayed "running" for ever. It ends with an error.
+- A video download whose temporary folder was deleted by something else, or that began on a full disk, stayed "running"
+  for ever. It ends with an error.
 - Titles and addresses written in the other direction lost their beginning when there was no room, not their end.
 
 ## 0.24.0
