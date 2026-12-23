@@ -3,6 +3,7 @@ name: Build, test and release
 # build     the app folder and the setup
 # e2e, dark, modules, update, upgrade, contract     tests of that setup, at the same time, on both Windows images
 # compare   3zT next to Chrome and Brave (for the release text; never stops a release)
+# lightness this version next to the last release: memory, processor, disk (started by hand, some hours)
 # publish   only for a push to main or a version tag, and only when every test passed
 # after     older releases, installed as they were published, update themselves to the new one from GitHub
 
@@ -353,6 +354,13 @@ jobs:
         with:
           name: comparison
           path: tests/out/
+
+  # processor, memory and disk against the last release: fails when one of them got worse by more than chance
+  lightness:
+    name: Use of the computer
+    if: github.event_name == 'workflow_dispatch' && inputs.bench
+    uses: ./.github/workflows/measure.yml
+    with: { what: lightness }
 
   publish:
     name: Publish the release (once per version in package.json)

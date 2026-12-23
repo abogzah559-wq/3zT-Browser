@@ -15,10 +15,6 @@ runs:
       run: |
         git fetch -q --depth=1 origin '${{ inputs.base }}'
         git worktree add base FETCH_HEAD
-        # both do the same work with the same extensions: before 0.23.0 those that use `browser` did not start, and a
-        # rule of 3zT's own made Dark Reader leave every page
-        cp src/ext-shim.js base/src/
-        sed -i 's/color-scheme:dark !important/color-scheme:only dark !important/' base/src/preload-newtab.js
     - uses: ./.github/actions/electron
       with: { dir: base }
     - name: Build both

@@ -10,9 +10,9 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
   and nothing is loaded ahead on battery, with data saving on, or on websites that open their links themselves.
 
 ### Changed
-- A web page waits for one short answer of the browser instead of two or more; what a page does not use at once (passwords, translation,
-  empty ad slots, reader view, cookie popups) reaches it when it is needed. What 3zT puts into a page is a quarter of
-  what it was, and frames of the page's own website ask nothing.
+- A web page waits for one short answer of the browser instead of two or more; what a page does not use at once
+  (passwords, translation, empty ad slots, reader view, cookie popups) reaches it when it is needed. What 3zT puts into
+  a page is a quarter of what it was, and frames of the page's own website ask nothing.
 - The browser looks at a network request once, not twice, unless a page is opened.
 - The toolbar is told what changed, not everything again: with 30 tabs, about 1% of what was sent before while a page
   loads. A tab keeps its element, so nothing in the strip is made anew.
@@ -25,7 +25,7 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
   another window covers it, and goes on from the same picture at the first touch. Its video gives back the memory it
   holds while it stands still.
 - The program that downloads large files ends 45 seconds after the last download, not with the browser.
-- AdGuard's YouTube rules are read while they arrive; reading the list in one piece took some 150 MB for half a minute.
+- AdGuard's YouTube rules are read while they arrive, not kept whole in memory first.
 - Everything 3zT remembers while it runs has a limit, so a session of days takes no more than one of hours.
 
 ### Fixed
