@@ -34,6 +34,15 @@ button.bare:hover{color:var(--text)}
 [dir=rtl] .chip{padding:0 10px 0 4px}
 .chip button{min-height:28px;min-width:28px;padding:0 6px;border:0}
 #empty{text-align:center;margin:70px 0;line-height:1.9}
+[dir=rtl] .tx .src{text-align:right}
+/* a part of a video is chosen on this line: two handles, the part between them in the accent, time from left to right */
+.tl{position:relative;height:34px;margin:0 8px;direction:ltr}
+.tl .track,.tl .range{position:absolute;top:14px;height:6px;border-radius:var(--round);background:var(--hover)}
+.tl .track{left:0;right:0}
+.tl .range{background:var(--accent)}
+.tl input{position:absolute;inset:0;width:100%;height:34px;margin:0;background:none;pointer-events:none;appearance:none}
+.tl input::-webkit-slider-thumb{pointer-events:auto;appearance:none;width:16px;height:28px;border-radius:var(--r1);background:var(--text);cursor:ew-resize;border:3px solid var(--accent)}
+.tl input::-webkit-slider-runnable-track{background:none}
 /* appears softly */
 body{animation:show var(--t2) var(--ease)}
 @keyframes show{from{opacity:0;transform:translateY(3px)}}
