@@ -31,6 +31,7 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
   exactly where it was.
 - AdGuard's YouTube rules are read while they arrive, not kept whole in memory first.
 - Everything 3zT remembers while it runs has a limit.
+- Memory that closed tabs leave behind in 3zT itself is given back once nobody has touched the computer for 20 seconds.
 
 ### Fixed
 - TikTok: the buttons, the caption and the eye button jumped or flickered while the window changed size, and could be

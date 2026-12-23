@@ -29,7 +29,7 @@ const go = (u, newTab = true) => bar.ev(`ui.send('tab','go',${JSON.stringify({ t
 const ids = async () => JSON.parse((await bar.ev('JSON.stringify(S.tabs.map(t => t.id))')) || '[]');
 
 const minutes = [], begun = Date.now(), toolbar = (await probe('windows')).contents.find(c => /\/ui\/toolbar\.html/.test(c.url)).pid, over = () => Date.now() - begun > MINUTES * 60000;
-let at = 0, woken = 0;
+let at = 0, woken = 0, round = 0, left = [];
 async function note() {
   const r = await probe('read', 120000).catch(() => null); if (!r) return void minutes.push({ min: Math.round((Date.now() - begun) / 60000), silent: true });
   await probe('reset');
@@ -52,12 +52,13 @@ while (!over()) {
     const open = (await ids()).filter(x => !start.includes(x)); if (i % 5 === 4) for (const x of open.slice(1, 4)) await tab('close', x);
   }
   await go(`${site.url}/big.bin?mb=60`); await sleep(5000);
-  // (the ones left from the rounds before have gone to sleep: this wakes them)
-  const pages = async () => (await probe('windows')).contents.length, was = await pages(), all = await ids(); for (let i = 0; i < 40; i++) { await tab('activate', all[i % all.length]); await sleep(150); }
+  // (every fourth round the ones left alone since the first are opened too: they have gone to sleep, and this wakes them)
+  const wake = round % 4 === 3, pages = async () => (await probe('windows')).contents.length, was = await pages(), all = (await ids()).filter(x => wake || !left.includes(x)); for (let i = 0; i < 40; i++) { await tab('activate', all[i % all.length]); await sleep(150); }
   woken += Math.max(0, await pages() - was);
   for (const [w, h] of [[900, 700], [1366, 768], [1700, 950], [1366, 768]]) { await probe(`size&w=${w}&h=${h}`); await sleep(1500); }
   await tab('activate', start[0]); await sleep(60000);
-  for (const x of (await ids()).filter(x => x !== start[0]).slice(0, -8)) await tab('close', x);   // (the last 8 stay, and go to sleep)
+  const others = (await ids()).filter(x => x !== start[0]); if (round++ % 4 === 0) left = others.slice(-8);   // (8 stay, and are left alone until they sleep)
+  for (const x of others) if (!left.includes(x)) await tab('close', x);
 }
 clearInterval(timer); await sleep(5000);
 for (const x of (await ids()).slice(1)) await tab('close', x);

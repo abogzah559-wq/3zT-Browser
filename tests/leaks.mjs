@@ -1,4 +1,5 @@
-// 200 tabs and 50 windows are opened and closed: nothing goes on listening for them.
+// 200 tabs and 50 windows are opened and closed: nothing goes on listening for them, and the memory they left behind is
+// given back once nobody touches the computer.
 //   node tests/leaks.mjs <3zT source folder with Electron>         TABS, WINDOWS (default 200, 50)
 import path from 'node:path';
 import { launch, connect, sleep, poll, profileDir } from './lib/browser.mjs';
@@ -25,9 +26,12 @@ const windows = async n => {
   }
   return n;
 };
+await probe('idle&s=-1000000');   // (somebody is there)
 await bar.ev('window.name = "first", 1'); await tabs(10); await windows(2); await sleep(4000);
 const before = await probe('listeners'); console.log('before', JSON.stringify(before));
-await tabs(TABS); const made = await windows(WINDOWS); await sleep(6000);
+await tabs(TABS); const made = await windows(WINDOWS); await sleep(60000);   // (what goes by itself after closing them is gone by then)
+const full = br.usage().priv; await probe('idle&s=60'); await sleep(45000); const less = br.usage().priv;
+ok('nobody there for a moment: what they left in memory is given back', less < full - 8, `${full} → ${less} MB`);
 const after = await probe('listeners'); console.log('after ', JSON.stringify(after));
 ok(`${TABS} tabs and ${made} windows opened and closed: as many listeners as before`, made === WINDOWS && Object.keys(before).every(k => k === 'heap' || after[k] === before[k]), JSON.stringify({ before, after }));
 ok('and the main process has no more in memory', after.heap - before.heap < 5, `${before.heap} → ${after.heap} MB`);
