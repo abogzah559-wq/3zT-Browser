@@ -118,6 +118,8 @@ const DO = {
     return { app: count(app), ipcMain: count(ipcMain), nativeTheme: count(nativeTheme), powerMonitor: count(powerMonitor), screen: count(screen), session: count(session.defaultSession), process: count(process),
       contents: webContents.getAllWebContents().length, windows: BaseWindow.getAllWindows().length, heap: Math.round(v8.getHeapStatistics().used_heap_size / 104857.6) / 10 };
   },
+  // how long nobody has touched the computer, as the browser is told: s seconds ago, and counting
+  idle: q => { const from = Date.now() - 1000 * q.get('s'); electron.powerMonitor.getSystemIdleTime = () => Math.floor((Date.now() - from) / 1000); return {}; },
   heap: q => { global.gc && global.gc(); return { file: v8.writeHeapSnapshot(q.get('file')) }; },
   windows: () => ({ windows: BaseWindow.getAllWindows().map(w => ({ visible: w.isVisible(), bounds: w.getBounds(), title: w.getTitle() })), contents: webContents.getAllWebContents().map(w => ({ type: w.getType(), pid: w.getOSProcessId(), url: w.getURL().slice(0, 160) })) }),
   size: q => { const w = BaseWindow.getAllWindows().find(x => x.isVisible()); w.setSize(+q.get('w'), +q.get('h')); return w.getBounds(); }

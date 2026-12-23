@@ -664,7 +664,7 @@ async function asleep() {
     }
     await go('3zt://tasks', true); const tasks = await connect(await find('tasks.html', 30)); await sleep(1500);
     for (const [id] of await ids()) await tasks.ev(`tzt.sleepTab(${id})`);
-    const slept = (await ids()).filter(x => x[2]).length, back = []; tasks.close();
+    const slept = await poll(async () => (await ids()).filter(x => x[2]).length === 10, 5000, 100) ? 10 : (await ids()).filter(x => x[2]).length, back = []; tasks.close();
     for (const [id, url] of await ids()) {
       const t = await toolbar(); await t.ev(`ui.send('tab', 'activate', ${id}), 1`); const n = +url.split('/')[3], c = await tab(n);
       const v = JSON.parse(await poll(() => c.ev(`document.readyState === 'complete' && scrollY > 0 && JSON.stringify([Math.round(scrollY), history.length, document.forms[0].t.value, location.pathname])`).catch(() => ''), 6000, 100) || '[]');

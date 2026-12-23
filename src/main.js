@@ -202,9 +202,9 @@ class Win {
     for (const ev of ['resize', 'restore']) w.on(ev, () => this.layout());
     // moved by its bar (Windows' own move): a one-tab window dropped on another window's tabs joins it
     w.on('will-move', () => {
-      if (tabDrag || this.tabs.length !== 1) return;
+      if (DRAG.active() || this.tabs.length !== 1) return;
       const p = screen.getCursorScreenPoint();
-      const hit = snapZone(p) ? null : stripHit(p, this);
+      const hit = DRAG.snapZone(p) ? null : DRAG.stripHit(p, this);
       if (hit !== this.nativeHover) { if (this.nativeHover && !this.nativeHover.ui.webContents.isDestroyed()) this.nativeHover.ui.webContents.send('drop-hint', null); this.nativeHover = hit; }
       if (hit) hit.ui.webContents.send('drop-hint', p.x - hit.win.getContentBounds().x);
     });
@@ -213,7 +213,7 @@ class Win {
       if (!target || target.win.isDestroyed()) return;
       target.ui.webContents.send('drop-hint', null);
       const p = screen.getCursorScreenPoint();
-      if (stripHit(p, this) !== target || this.tabs.length !== 1) return;
+      if (DRAG.stripHit(p, this) !== target || this.tabs.length !== 1) return;
       const t = this.tabs[0];
       let index = target.tabs.length;
       try { index = await target.ui.webContents.executeJavaScript(`tabIndexAt(${p.x - target.win.getContentBounds().x})`); } catch (err) {}
@@ -1108,67 +1108,7 @@ function detachToNewWindow(t, at) {
   return nw;
 }
 
-/* ---------- dragging a tab out of the strip / onto another window ---------- */
-let tabDrag = null;
-function stripHit(p, except) {
-  for (const w of [lastFocused, ...wins]) {
-    if (!w || w === except || w.win.isDestroyed() || !w.win.isVisible() || w.win.isMinimized()) continue;
-    if (w.private !== (except && except.private)) continue;   // never mix incognito and normal tabs
-    const b = w.win.getContentBounds();
-    if (p.x >= b.x && p.x < b.x + b.width && p.y >= b.y && p.y < b.y + Math.max(w.stripH, 56)) return w;
-  }
-  return null;
-}
-/* Windows-style snapping for a window we move ourselves: screen edges = halves, corners = quarters, top = maximize */
-function snapZone(p) {
-  const d = screen.getDisplayNearestPoint(p), b = d.bounds, wa = d.workArea, E = 6;
-  const L = p.x <= b.x + E, R = p.x >= b.x + b.width - 1 - E, T = p.y <= b.y + E, B = p.y >= b.y + b.height - 1 - E;
-  const hw = Math.round(wa.width / 2), hh = Math.round(wa.height / 2);
-  if (T && L) return { x: wa.x, y: wa.y, width: hw, height: hh };
-  if (T && R) return { x: wa.x + wa.width - hw, y: wa.y, width: hw, height: hh };
-  if (B && L) return { x: wa.x, y: wa.y + wa.height - hh, width: hw, height: hh };
-  if (B && R) return { x: wa.x + wa.width - hw, y: wa.y + wa.height - hh, width: hw, height: hh };
-  if (L) return { x: wa.x, y: wa.y, width: hw, height: wa.height };
-  if (R) return { x: wa.x + wa.width - hw, y: wa.y, width: hw, height: wa.height };
-  if (T) return Object.assign({ max: true }, wa);
-  return null;
-}
-let snapGhost = null;
-function showSnapGhost(r) {
-  if (!r) { if (snapGhost && !snapGhost.isDestroyed()) snapGhost.hide(); return; }
-  if (!snapGhost || snapGhost.isDestroyed()) {
-    snapGhost = new BrowserWindow({ show: false, frame: false, transparent: true, focusable: false, skipTaskbar: true, resizable: false, hasShadow: false, alwaysOnTop: true,
-      webPreferences: { sandbox: true, contextIsolation: true } });
-    snapGhost.setIgnoreMouseEvents(true);
-    snapGhost.loadURL('data:text/html,' + encodeURIComponent('<body style="margin:0;background:transparent"><div style="position:fixed;inset:6px;border-radius:10px;background:rgba(138,180,248,.18);border:2px solid rgba(138,180,248,.75);backdrop-filter:blur(2px)"></div>'));
-  }
-  const b = { x: r.x, y: r.y, width: r.width, height: r.height };
-  snapGhost.setBounds(b);
-  if (!snapGhost.isVisible()) snapGhost.showInactive();
-}
-function dragTick() {
-  if (!tabDrag) return;
-  const p = screen.getCursorScreenPoint();
-  const mw = tabDrag.mover;
-  if (mw.win.isDestroyed()) { stopTabDrag(); return; }
-  mw.win.setPosition(Math.round(p.x - tabDrag.offX), Math.round(p.y - tabDrag.offY));
-  const hit = stripHit(p, mw);
-  tabDrag.snap = hit ? null : snapZone(p);
-  showSnapGhost(tabDrag.snap);
-  if (hit !== tabDrag.hover) {
-    if (tabDrag.hover && !tabDrag.hover.ui.webContents.isDestroyed()) tabDrag.hover.ui.webContents.send('drop-hint', null);
-    tabDrag.hover = hit;
-  }
-  if (hit) hit.ui.webContents.send('drop-hint', p.x - hit.win.getContentBounds().x);
-}
-function stopTabDrag() {
-  if (!tabDrag) return null;
-  clearInterval(tabDrag.timer);
-  showSnapGhost(null);
-  try { if (!tabDrag.mover.ui.webContents.isDestroyed()) tabDrag.mover.ui.webContents.send('being-moved', false); } catch (e) {}
-  if (tabDrag.hover && !tabDrag.hover.ui.webContents.isDestroyed()) tabDrag.hover.ui.webContents.send('drop-hint', null);
-  const d = tabDrag; tabDrag = null; return d;
-}
+const DRAG = require('./tabdrag')({ windows: () => [lastFocused, ...wins], uiWin: e => uiWin(e), detach: detachToNewWindow, moved: saveSessionSoon });
 
 /* ---------- task manager: memory + CPU of every process ---------- */
 function openTasks(w) {
@@ -1917,6 +1857,7 @@ function setupSongIpc() {
 /* ---------- IPC ---------- */
 const uiWin = e => winOfUi(e.sender);
 const internalPage = e => { try { return isInternal(e.senderFrame.url); } catch (x) { return false; } };
+require('./presence')({ internalPage });
 // the passwords page itself, in the main frame of its tab: the only page that may list, show or delete passwords
 const passwordsPage = e => { try { return e.senderFrame === e.sender.mainFrame && !!e.senderFrame.url && isPasswords(e.senderFrame.url); } catch (x) { return false; } };
 const settingsPage = e => { try { return isSettings(e.senderFrame.url); } catch (x) { return false; } };
@@ -2025,51 +1966,6 @@ function setupIpc() {
     wc.findInPage(a.text, { forward: a.forward !== false, findNext: !!a.next });
   });
   ipcMain.on('find:stop', e => { const w = uiWin(e); if (w) w.findText = ''; const t = w && w.active(); if (t && t.view) t.view.webContents.stopFindInPage('clearSelection'); });
-
-  /* tab dragged out of the strip: split into its own window, follow the mouse */
-  ipcMain.on('tab:dragout', (e, a) => {
-    const w = uiWin(e);
-    if (process.env.TZT_DEBUG) console.log('[drag] out', a, !!w, !!tabDrag);
-    if (!w || tabDrag) return;
-    const t = w.tab(a.id); if (!t) return;
-    const p = screen.getCursorScreenPoint();
-    let mover;
-    if (w.tabs.length === 1) {
-      mover = w;                       // only tab: the whole window moves
-      if (w.win.isMaximized()) w.win.unmaximize();
-      if (w.win.isFullScreen()) w.win.setFullScreen(false);
-    } else {
-      mover = detachToNewWindow(t, { x: p.x - 200, y: p.y - 20 });
-    }
-    const b = mover.win.getBounds();
-    // keep the mouse over the tab's spot in the new window (roughly the strip, near the middle)
-    const offX = Math.min(b.width - 60, Math.max(60, a.offX != null ? a.offX : b.width / 2));
-    tabDrag = { mover, tabId: t.id, offX, offY: 22, hover: null, source: w };
-    tabDrag.timer = setInterval(dragTick, 8);
-    dragTick();
-    // the moving window sits under the mouse, so on Windows it is the one that hears the button being let go
-    try { mover.ui.webContents.send('being-moved', true); } catch (err) {}
-  });
-  ipcMain.on('tab:dragend', async () => {
-    const d = stopTabDrag(); if (!d) return;
-    const p = screen.getCursorScreenPoint();
-    const target = stripHit(p, d.mover);
-    const t = d.mover.tab(d.tabId);
-    if (target && t && d.mover.tabs.length === 1) {
-      let index = target.tabs.length;
-      try { index = await target.ui.webContents.executeJavaScript(`tabIndexAt(${p.x - target.win.getContentBounds().x})`); } catch (err) {}
-      d.mover.releaseTab(t);
-      target.adoptTab(t, index);
-      d.mover.win.close();
-      target.win.focus();
-    } else if (!d.mover.win.isDestroyed()) {
-      const z = snapZone(p);
-      if (z && z.max) d.mover.win.maximize();
-      else if (z) d.mover.win.setBounds({ x: z.x, y: z.y, width: z.width, height: z.height });
-      d.mover.win.show(); d.mover.win.focus();
-    }
-    saveSessionSoon();
-  });
 
   const SWITCHES = new Set(['sponsorBlock', 'ytMaxQuality', 'ytDislikes', 'cookiePopups', 'hqVideo', 'socialView', 'twitchAds', 'restoreTabs', 'hwAccel', 'darkPages', 'adblock', 'ytAds', 'dlAsk', 'passkeys', 'cleanLinks', 'fpProtect', 'reader']);
   ipcMain.on('set', (e, key, val) => {

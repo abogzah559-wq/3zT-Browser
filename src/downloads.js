@@ -21,6 +21,7 @@ class DownloadManager {
     this.asking = asking;             // (session) => void   just before the browser itself asks for a file
     this.ariaLive = new Map();        // id -> { gid, rec } of a download aria2 is doing (rec kept: a private window's list may be gone)
     this.ariaTimer = null;
+    this.ariaAsked = 0;      // downloads being given to aria2 right now
     // anything that was running when the browser closed can be resumed
     this.store = makeStore('downloads.json', [], { later: true, fix: list => list.filter(Boolean).map(r => {   // (private downloads are saved as null)
       if (r.state === 'progressing' || r.state === 'paused') r.state = 'interrupted';
@@ -139,7 +140,7 @@ class DownloadManager {
       rec.noAria = true; rec.handing = false;
       try { if (item.getState() === 'progressing' && item.isPaused()) item.resume(); } catch (e) {}
     };
-    let gid = null;
+    let gid = null; this.ariaAsked++;
     try {
       item.pause();
       await this.aria.start();
@@ -167,7 +168,7 @@ class DownloadManager {
     } catch (e) {
       if (gid) await this.ariaDrop(gid, rec);
       back(e.message);
-    }
+    } finally { this.ariaAsked--; this.ariaRest(); }
   }
   async ariaDrop(gid, rec) {
     try { await this.aria.call('forceRemove', gid); } catch (e) {}
@@ -177,6 +178,7 @@ class DownloadManager {
   }
   // continue an aria2 download (paused by a restart or a broken connection): its .aria2 file says what is left
   async ariaRestart(rec, ses) {
+    this.ariaAsked++;
     try {
       await this.aria.start();
       const gid = await this.aria.call('addUri', [rec.ariaUrl || rec.url], { ...this.ariaOptions(rec, await this.cookieFor(ses, rec.ariaUrl || rec.url)), 'allow-overwrite': 'false', continue: 'true' });
@@ -184,14 +186,14 @@ class DownloadManager {
       this.ariaLive.set(rec.id, { gid, rec });
       this.notify(rec, 'update');
       this.ariaWatch();
-    } catch (e) { rec.state = 'interrupted'; rec.error = e.message; this.notify(rec, 'done'); }
+    } catch (e) { rec.state = 'interrupted'; rec.error = e.message; this.notify(rec, 'done'); } finally { this.ariaAsked--; this.ariaRest(); }
   }
   ariaWatch() {
     if (this.ariaTimer) return;
     let lastSave = 0;
     this.ariaTimer = setInterval(async () => {
       if (this.ariaBusy) return;
-      if (!this.ariaLive.size) { clearInterval(this.ariaTimer); this.ariaTimer = null; return; }
+      if (!this.ariaLive.size) { clearInterval(this.ariaTimer); this.ariaTimer = null; this.ariaRest(); return; }
       this.ariaBusy = true;
       try {
         for (const [id, { gid, rec }] of [...this.ariaLive]) {
@@ -219,7 +221,7 @@ class DownloadManager {
         }
         if (Date.now() - lastSave > 3000) { lastSave = Date.now(); this.store.save(); }
       } finally { this.ariaBusy = false; }
-      if (!this.ariaLive.size && this.aria) { clearInterval(this.ariaTimer); this.ariaTimer = null; }
+      if (!this.ariaLive.size) { clearInterval(this.ariaTimer); this.ariaTimer = null; this.ariaRest(); }
     }, 700);
   }
   async ariaAction(rec, cmd, ses) {
@@ -245,6 +247,11 @@ class DownloadManager {
     this.store.save();
     this.notify(rec, 'refresh');
     return true;
+  }
+  /* nothing to download any more: aria2 ends a little later, and is started again when it is needed */
+  ariaRest() {
+    clearTimeout(this.resting);
+    this.resting = setTimeout(() => { if (!this.ariaLive.size && !this.ariaAsked && this.ariaRunning()) this.aria.shutdown(); }, 45000);
   }
   ariaRunning() { return !!(this.aria && this.aria.running()); }
   stopAll() { return this.aria ? this.aria.shutdown() : Promise.resolve(); }

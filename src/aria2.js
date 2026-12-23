@@ -51,14 +51,15 @@ class Aria2 {
     return this.ready;
   }
   stop() { const p = this.proc; this.proc = null; this.ready = null; if (p) { try { p.kill(); } catch (e) {} } }
-  // the browser is closing: aria2 writes down what each download still needs (its .aria2 files) and exits,
+  // the browser is closing, or there was nothing to download for a while: aria2 writes down what each download still needs (its .aria2 files) and exits,
   // so nothing is lost and an update can replace its file right after
   async shutdown(ms = 2500) {
     const p = this.proc; if (!p) return;
-    const gone = new Promise(r => { if (p.exitCode !== null) r(); else p.once('exit', r); });
-    try { await Promise.race([this.call('forceShutdown'), new Promise(r => setTimeout(r, 800))]); } catch (e) {}
+    const gone = new Promise(r => { if (p.exitCode !== null) r(); else p.once('exit', r); }), asked = this.call('forceShutdown');
+    this.proc = this.ready = null;   // (a download that starts now gets an aria2 of its own)
+    try { await Promise.race([asked, new Promise(r => setTimeout(r, 800))]); } catch (e) {}
     await Promise.race([gone, new Promise(r => setTimeout(r, ms))]);
-    this.stop();
+    if (p.exitCode === null) try { p.kill(); } catch (e) {}
   }
   running() { return !!this.proc; }
 

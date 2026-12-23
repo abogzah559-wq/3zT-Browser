@@ -182,6 +182,8 @@ if (WEB && !(SUB && CAPTCHA_FRAME)) {
     onImportReady: fn => ipcRenderer.on('import-ready', () => fn()),
     onStrip: fn => ipcRenderer.on('strip', (e, h) => fn(h)),
     note: text => ipcRenderer.send('note', text),
+    idle: () => ipcRenderer.invoke('user:idle'),     // seconds since anyone touched the mouse or the keyboard
+    back: () => ipcRenderer.invoke('user:back'),     // answered when someone does
     tasks: () => ipcRenderer.invoke('tasks:get'),
     sleepTab: id => ipcRenderer.invoke('tasks:sleep', id),
     pwList: () => ipcRenderer.invoke('pw:list'),

@@ -38,7 +38,7 @@ const $ = id => document.getElementById(id);
 const en = () => S.lang==='en';
 
 const cv = $('c'), ctx = cv.getContext('2d');
-let W, H, raf, items = [], shooters = [];
+let W, H, raf, items = [], shooters = [], away = false;   // away: nobody is at the computer (the end of this file)
 function resize(){ W = cv.width = innerWidth; H = cv.height = innerHeight; init(); }
 addEventListener('resize', resize);
 
@@ -102,17 +102,17 @@ function frame(){
   raf = requestAnimationFrame(frame);
 }
 
+const CANVAS = ['space','galaxy','matrix','fireflies'];
 function apply(){
   cancelAnimationFrame(raf);
   document.body.className = ['aurora','sunset','ocean'].includes(S.theme) ? S.theme : '';
   document.documentElement.style.setProperty('--accent', S.accent); extraApply();
-  const canvasThemes = ['space','galaxy','matrix','fireflies'];
-  cv.style.display = canvasThemes.includes(S.theme) ? 'block' : 'none';
+  cv.style.display = CANVAS.includes(S.theme) ? 'block' : 'none';
   document.body.style.background = S.theme==='black' ? '#000' : S.theme==='custom' ? S.color : '';
   $('clock').style.display = S.clockOn ? '' : 'none';
   $('search').style.display = S.searchOn ? '' : 'none';
   const shown = ['clock','date','search'].filter(id => $(id).style.display!=='none'); for (const id of shown) $(id).classList.toggle('last', id===shown.at(-1));
-  if (canvasThemes.includes(S.theme)){ init(); frame(); }
+  if (CANVAS.includes(S.theme)){ init(); frame(); if (away || document.hidden) cancelAnimationFrame(raf); }
   fillPanel(); save();
 }
 
@@ -306,7 +306,8 @@ function place(){
 }
 const fontCame=()=>{ delete known.clock; delete known.date; place(); };
 addEventListener('resize',place); document.fonts.addEventListener('loadingdone',fontCame);
-setInterval(tick,1000);
+/* minutes are shown, so it is asked for at the start of each; and when the page is looked at again */
+(function minute(){ setTimeout(()=>{ if(!document.hidden) tick(); minute(); },60010-Date.now()%60000); })();
 
 /* ---- storage for uploaded media + font ---- */
 const idb=()=>new Promise((res,rej)=>{const r=indexedDB.open('ntp',1);r.onupgradeneeded=()=>r.result.createObjectStore('f');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});
@@ -317,7 +318,7 @@ async function get(key){const d=await idb();return new Promise(r=>{const q=d.tra
 const bgi=$('bgi'),bgv=$('bgv'),box=$('tiles');
 box.addEventListener('wheel',e=>{box.scrollLeft-=e.deltaY;},{passive:true});
 let shownMedia=null,mediaURL,lastSrc=null;
-function playVideo(src){ bgi.style.display='none'; bgv.src=src; bgv.style.display='block'; bgv.play().catch(()=>{}); }
+function playVideo(src){ bgi.style.display='none'; bgv.src=src; bgv.style.display='block'; if(!away&&!document.hidden) bgv.play().catch(()=>{}); }
 const painted=new Promise(r=>requestAnimationFrame(()=>setTimeout(r)));   // the clock and search box are on screen first
 async function showMedia(kind){
   await painted; if(shownMedia!==kind) return;
@@ -543,12 +544,26 @@ async function takeImport(){
   shownMedia=null; lastSrc=null; save(); syncPanel(); resize(); apply(); tick();
 }
 takeImport();
-/* resource saver: a new tab you are not looking at stops its video and animation */
-document.addEventListener('visibilitychange',()=>{
-  if(document.hidden){ cancelAnimationFrame(raf); raf=0; try{ bgv.pause(); }catch(e){} return; }
-  if(['space','galaxy','matrix','fireflies'].includes(S.theme)){ cancelAnimationFrame(raf); frame(); }
+/* a new tab nobody looks at stops its video and its moving background: it is hidden, or for a minute nobody has touched
+   the mouse or the keyboard, in this program or another. With the first touch they go on from where they were */
+const AWAY=60; let asking=0;
+function rest(){
+  cancelAnimationFrame(raf); raf=0; try{ bgv.pause(); }catch(e){} document.documentElement.classList.add('rest');
+}
+function goOn(touched){
+  clearTimeout(asking); if(document.hidden) return; away=false; tick(); document.documentElement.classList.remove('rest');
+  if(touched) asking=setTimeout(present,AWAY*1000); else present();
+  if(CANVAS.includes(S.theme)){ cancelAnimationFrame(raf); frame(); }
   if(bgv.style.display==='block'&&bgv.src) bgv.play().catch(()=>{});
-});
+}
+async function present(){
+  clearTimeout(asking); const s=await tzt.idle(); clearTimeout(asking); if(document.hidden||away) return;
+  if(s<AWAY){ asking=setTimeout(present,(AWAY-s)*1000); return; }
+  away=true; rest(); tzt.back().then(()=>{ if(away) goOn(true); });
+}
+document.addEventListener('visibilitychange',()=>{ if(document.hidden) rest(); else goOn(); });
+for(const ev of ['pointermove','keydown','pointerdown','wheel']) addEventListener(ev,e=>{ if(away&&(ev!=='pointermove'||e.movementX||e.movementY)) goOn(true); },{capture:true,passive:true});
+present();
 /* the toolbar grows when the tabs row shows: keep the shortcuts bar just under it */
 try{ tzt.onStrip(h=>document.documentElement.style.setProperty('--strip',h+'px')); }catch(e){}
 try{ tzt.onImportReady(takeImport); }catch(e){}
