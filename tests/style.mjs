@@ -43,6 +43,9 @@ for (const f of files) {
 const bad = []; for (const [f, s] of css) bad.push(...await lint(s, f));
 ok('every style takes its colours, corners, shadows, sizes and times from there', css.length >= 10 && !bad.length, `${css.length} styles, ${bad.length} faults ${bad.slice(0, 12).join(' | ')}`);
 ok('no colour is hidden in a script or in a page', !js.length, js.slice(0, 12).join(' | '));
+// no menu or question of Windows: they are ours (src/menus.js, src/ui/ask.js); choosing a file or a folder stays with Windows
+const theirs = fs.readdirSync('src', { recursive: true }).map(f => String(f).replaceAll('\\', '/')).filter(f => f.endsWith('.js') && !f.startsWith('vendor/')).filter(f => /buildFromTemplate|showMessageBox|showErrorBox|(?<![.\w])(confirm|alert|prompt)\(/.test(fs.readFileSync('src/' + f, 'utf8')));
+ok('no menu and no question of Windows is left', !theirs.length, theirs.join());
 // the checker itself: each of these is a fault
 const wrong = ['a{color:#fff}', 'a{color:red}', 'a{background:rgba(0,0,0,.5)}', 'a{border-radius:12px}', 'a{transition:width var(--t1) var(--ease)}', 'a{transition:opacity .5s ease}', 'a{box-shadow:0 0 9px var(--shade)}', 'a{font-size:14px}', 'a{animation:x 2s ease}'];
 const seen = []; for (const w of wrong) seen.push((await lint(w, '')).length);

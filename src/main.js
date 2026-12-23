@@ -197,9 +197,9 @@ class Win {
     const w = this.win;
     // (after a start with a link the other windows' tabs are asleep until their window is used)
     w.on('focus', () => { lastFocused = this; const t = this.active(); if (t && t.discarded && w.isFocused()) this.activate(t.id); });
-    w.on('blur', () => { setTimeout(() => { if (!BrowserWindow.getFocusedWindow() && !wins.some(x => !x.win.isDestroyed() && x.win.isFocused())) closeExtPopup(); }, 150); });
+    w.on('blur', () => { MENUS.leave(this); setTimeout(() => { if (!BrowserWindow.getFocusedWindow() && !wins.some(x => !x.win.isDestroyed() && x.win.isFocused())) closeExtPopup(); }, 150); });
     for (const ev of ['move', 'minimize']) w.on(ev, () => closeExtPopup());
-    for (const ev of ['resize', 'restore']) w.on(ev, () => this.layout());
+    for (const ev of ['resize', 'restore']) w.on(ev, () => { this.layout(); MENUS.leave(this); });
     // moved by its bar (Windows' own move): a one-tab window dropped on another window's tabs joins it
     w.on('will-move', () => {
       if (DRAG.active() || this.tabs.length !== 1) return;
@@ -265,7 +265,7 @@ class Win {
     const w = this.win; if (w.isDestroyed() || this.ui.webContents.isDestroyed()) return;
     const { width, height } = this.size(), t = this.active();
     if (t && t.view && !t.pip) t.view.setBounds(this.pageArea(t));
-    this.ui.setVisible(!this.htmlFs);
+    this.ui.setVisible(!this.htmlFs || this.uiExpanded === true);   // (over a video on the whole screen: only a menu or a question)
     // the tab's page is in the picture-in-picture window: the bar covers its place with a note (toolbar.js)
     const uh = (t && t.pip) || this.uiExpanded === true ? height : typeof this.uiExpanded === 'number' ? Math.min(height, this.uiExpanded)
       : this.stripH;
@@ -308,7 +308,7 @@ class Win {
       canGoForward: !!(wc && wc.navigationHistory.canGoForward()),
       bookmarked: !!(url && /^https?:/i.test(url) && bookmarks.loaded && findBookmark(url)),
       buttons: winLook(this.win),
-      fullscreen: this.win.isFullScreen(),
+      fullscreen: this.win.isFullScreen(), alone: this.htmlFs,
       lang: settings.data.lang,
       memorySaverMin: settings.data.memorySaverMin,
       restoreTabs: settings.data.restoreTabs,
@@ -549,7 +549,7 @@ function makeView(tab, fromOpener) {
   wc.on('render-process-gone', (e, d) => { if (d.reason !== 'clean-exit') { tab.title = T('تعطلت الصفحة، حدّثها', 'Page crashed, reload it'); upd(); } });
   wc.on('did-fail-load', (e, code, desc, url, isMain) => {
     if (!isMain || code === -3) return;
-    tab.title = T('تعذّر فتح الصفحة', 'Could not open page'); upd();
+    tab.title = T('تعذّر فتح الصفحة', 'Could not open page'); upd(); require('./failed')(wc, code, desc, url);
   });
   tab.view = view;
   tab.discarded = false;
@@ -833,7 +833,7 @@ async function togglePip(wc, x, y) {
   return r;
 }
 function handleKey(w, i) {
-  if (i.type !== 'keyDown' || !w) return false;
+  if (i.type !== 'keyDown' || !w || MENUS.asking(w)) return false;   // (nothing else happens before the question is answered)
   const c = i.control || i.meta, k = (c || i.alt) ? shortcutKey(i) : (i.key || '').toLowerCase();
   const t = w.active(); const wc = t && t.view && t.view.webContents;
   if (c && !i.shift && k === 't') { w.createTab(); return true; }

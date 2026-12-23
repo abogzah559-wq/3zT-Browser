@@ -15,8 +15,9 @@ module.exports = host => {
   function popup(w, items, at, back) {
     const ui = uiOf(w); if (!ui) return;
     items = items.filter((x, i, a) => x || (i && a[i - 1] && i < a.length - 1));   // (no line at an end, or after another)
-    open = { id: ++last, w, items, back };
-    ui.send('menu', { id: last, at, items: items.map(x => x && { label: x.label, keys: x.keys, off: x.enabled === false }) });
+    open = { id: ++last, w, items, back }; const { width, height } = w.size();
+    ui.send('menu', { id: last, at: { ...at, width, height }, items: items.map(x => x && { label: x.label, keys: x.keys, off: x.enabled === false }) });
+    if (w.htmlFs) ui.focus();   // (there Escape would end the whole screen before it is asked about)
   }
   // the keyboard stays with the page (it must not think that its window was left); what is typed goes to the menu
   const KEYS = new Set(['ArrowDown', 'ArrowUp', 'Home', 'End', 'Enter', ' ', 'Escape', 'Tab']);
@@ -25,9 +26,10 @@ module.exports = host => {
     if (input.type === 'keyDown' && KEYS.has(input.key)) { const ui = uiOf(w); if (ui) ui.send('menu-key', input.key); }
     return true;
   }
+  const leave = w => { const ui = open && open.w === w && uiOf(w); if (ui) ui.send('close-menus'); };
   ipcMain.on('menu:done', (e, id, n) => {
     const m = open; if (!m || m.id !== id || host.uiWin(e) !== m.w) return;
-    open = null; if (m.back && !m.back.isDestroyed()) m.back.focus();
+    open = null; if (m.back && !m.back.isDestroyed() && m.w.win.isFocused()) m.back.focus();   // (not from behind another program)
     const it = m.items[n]; if (it && it.enabled !== false) it.click();
   });
 
@@ -43,7 +45,7 @@ module.exports = host => {
   }
   function answer(id, a) {
     const x = asked.get(id); if (!x) return; asked.delete(id);
-    const t = !x.w.win.isDestroyed() && x.w.active(); if (t && t.view) t.view.webContents.focus();
+    const t = !x.w.win.isDestroyed() && x.w.win.isFocused() && x.w.active(); if (t && t.view) t.view.webContents.focus();
     x.done({ ok: !!a && a.ok === true, check: !!a && a.check === true });
   }
   ipcMain.on('ask:answer', (e, id, a) => { const x = asked.get(id); if (x && host.uiWin(e) === x.w) answer(id, a); });
@@ -112,5 +114,5 @@ module.exports = host => {
       { label: T('إغلاق التبويبات على اليسار', 'Close tabs to the right'), enabled: i < w.tabs.length - 1, click: () => { for (const x of w.tabs.slice(i + 1)) w.closeTab(x.id); } },   // (what comes after it: in Arabic that is the left)
     ], at);
   }
-  return { page, tab, key, ask };
+  return { page, tab, key, leave, ask, asking: w => [...asked.values()].some(x => x.w === w) };
 };

@@ -78,7 +78,7 @@ ui.on('page:state', p => {
   $('readerBtn').hidden = !(S.reader || S.readerOn);
   $('readerBtn').classList.toggle('on', !!S.readerOn);
   // the page of this tab is in the picture-in-picture window: a note in its place, with a way back
-  $('pipNote').hidden = !S.pipHere;
+  $('pipNote').hidden = !S.pipHere; $('strip').hidden = !!S.alone;   // (a page on the whole screen: its menu comes without the bar)
   if (S.pipHere) { $('pipMsg').textContent = L('الفيديو شغّال في صورة داخل صورة', 'This video is playing in picture in picture'); $('pipBack').textContent = L('رجّعه هنا', 'Bring it back'); }
   $('act').title = S.isWeb ? (S.translated ? L('عرض الصفحة الأصلية', 'Show original') : TIPS.translate[en() ? 1 : 0]) : '';
   $('act').disabled = !S.isWeb;
