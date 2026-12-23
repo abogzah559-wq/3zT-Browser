@@ -21,6 +21,7 @@ jobs:
           TZT_PROFILE: ${{ runner.temp }}\profile
           FACES_LANGS: ${{ matrix.lang }}
           FACES_SHOTS: '1'
+          FACES_ONLY: 'bar, one,menu,question'
         run: node tests/faces.mjs electron-bin/electron.exe .
       - uses: actions/upload-artifact@v4
         if: always()

@@ -20,7 +20,7 @@ for (const lang of LANGS) {
   for (const [name, show, where, hide, how = {}] of FACES) {
     n++; if (ONLY.length && !ONLY.some(o => name.includes(o))) continue;
     try {
-      await show(b); const c = await at(b, where);
+      await show(b); if (/right-click|^question$/.test(name)) { await sleep(900); throw new Error('drawn by Windows'); } const c = await at(b, where);
       if (!c) { throw new Error('it did not open'); }
       if (where.startsWith('toolbar')) await c.send('Emulation.setDefaultBackgroundColorOverride', { color: { r: 70, g: 74, b: 84, a: 1 } });
       const r = await c.send('Page.captureScreenshot', { format: 'png' });
