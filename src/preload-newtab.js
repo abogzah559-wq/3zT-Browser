@@ -152,7 +152,7 @@ if (WEB && !(SUB && CAPTCHA_FRAME)) {
   if (!page) try { page = ipcRenderer.sendSync('page:boot', location.hostname) || {}; } catch (e) { page = {}; }
   const { all = [], own = [] } = page;
   globalThis.forFrames = { all, dark: SUB ? page.dark : page.dark === 'light' ? 'light' : page.dark === 'off' ? '' : 'new' };
-  ipcRenderer.on('dark:set', (e, s) => { globalThis.forFrames.dark = s === 'light' ? 'light' : 'new'; });
+  ipcRenderer.on('dark:set', (e, s) => { if (page.dark && page.dark !== 'off') globalThis.forFrames.dark = s === 'light' ? 'light' : 'new'; });
   for (const code of [...all.slice(0, -1), (all.at(-1) || '') + (own[0] || ''), ...own.slice(1)]) if (code) inMainWorld(code);   // (as few calls as possible)
   if (page.css) try { webFrame.insertCSS(page.css); } catch (e) {}
   if (!SUB) darkMode(page.dark || 'off', s => ipcRenderer.send('dark:is', s, /html/.test(document.contentType)));   // (a picture's own page says nothing about its site)
