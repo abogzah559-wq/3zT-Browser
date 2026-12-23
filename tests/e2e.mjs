@@ -377,8 +377,20 @@ async function downloads() {
       pp.close();
       await priv.ev(`ui.send('win','close'),1`); priv.close(); await sleep(1500);
     } else ok('a private window\'s download stays out of normal windows\' lists', false, 'no private window');
-    await dp.ev(`tzt.set('dlAsk', true), 1`);
-    page.close(); dp.close();
+    // the browser is closed while a big download runs, and it goes on after the next start
+    const item = (c, id) => c.ev(`tzt.dlList().then(d => d.items.find(x => ${id ? `x.id === ${JSON.stringify(id)}` : `/^bigslow/.test(x.name) && x.state === 'progressing'`}))`);
+    await page.ev(`bigDl('/bigslow'), 1`, true);
+    const run = await poll(async () => { const f = await item(dp); return f && f.engine === 'aria2' && f.received > 4e6 ? f : null; }, 30000, 100), from = Date.now(), clean = await br.quit(), ms = Date.now() - from;
+    page.close(); dp.close(); await start(); await sleep(2500); await go('3zt://downloads', true);
+    const d2 = await connect(await find('downloads.html', 30)); let at, low, end;
+    if (run) {
+      at = await item(d2, run.id); await d2.ev(`tzt.dlAct(${JSON.stringify(run.id)}, 'resume')`);
+      low = await poll(async () => { const f = await item(d2, run.id); return f && f.state === 'progressing' && f.speed > 0 ? f.received : null; }, 20000, 60);
+      end = await poll(async () => { const f = await item(d2, run.id); return f && f.state !== 'progressing' ? f : null; }, 60000);
+    }
+    ok('closing during a big download: it goes on from its place after the next start, and is whole', clean && at && at.state === 'interrupted' && low >= run.received && end && end.state === 'completed' && sameFile(end, SLOWBIG) && noParts(end),
+      JSON.stringify({ closed: clean, ms, had: run && run.received, then: at && at.state, from: low, end: end && [end.state, end.error] }));
+    await d2.ev(`tzt.set('dlAsk', true), 1`); d2.close();
   } finally { srv.close(); }
 }
 

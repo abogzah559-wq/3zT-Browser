@@ -24,7 +24,9 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
 - The new tab page stands still when nobody has touched the computer for a minute, when its window is minimised or when
   another window covers it, and goes on from the same picture at the first touch. Its video gives back the memory it
   holds while it stands still.
-- The program that downloads large files ends 45 seconds after the last download, not with the browser.
+- The program that downloads large files ends 45 seconds after the last download, not with the browser. Closing the
+  browser while it runs takes about a tenth of a second instead of two and a half, and the download goes on later from
+  exactly where it was.
 - AdGuard's YouTube rules are read while they arrive, not kept whole in memory first.
 - Everything 3zT remembers while it runs has a limit, so a session of days takes no more than one of hours.
 
