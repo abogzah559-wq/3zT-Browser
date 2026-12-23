@@ -117,7 +117,7 @@ jobs:
             Add-Content tests\out\said.log "ROUND $i"
             Start-Process built\3zT-Browser-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/TASKS=desktopicon' -Wait
             $u = "$env:LOCALAPPDATA\Programs\3zT\resources\app\src\updater.js"; $x = Get-Content $u -Raw
-            $y = $x.Replace("'/CLOSEAPPLICATIONS']", "'/CLOSEAPPLICATIONS', '/LOG=' + require('path').join(process.env.GITHUB_WORKSPACE, 'tests', 'out', 'silent-' + Date.now() + '.log')]"); if ($x -eq $y) { throw 'nothing changed' }; Set-Content $u $y -NoNewline
+            $y = $x.Replace("'/NOCANCEL']", "'/NOCANCEL', '/LOG=' + require('path').join(process.env.GITHUB_WORKSPACE, 'tests', 'out', 'silent-' + Date.now() + '.log')]"); if ($x -eq $y) { throw 'nothing changed' }; Set-Content $u $y -NoNewline
             node tests/update-test.mjs built\3zT-app.json newer\newer.exe 9.9.9 2>&1 | Tee-Object -Append tests\out\said.log; if ($LASTEXITCODE) { $bad = 1 }
             Remove-Item "$env:APPDATA\3zT Browser" -Recurse -Force -ErrorAction SilentlyContinue
           }
