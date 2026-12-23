@@ -43,10 +43,10 @@ const three = JSON.stringify([1, 2, 3].map(t => ({ url: 'https://w/o' + t, title
 fresh(); fs.writeFileSync(old, three); shown = false; h = new History(); await h.ready; h.add('https://w/a', 'A'); await h.flush(); await sleep(50);
 ok('no window yet (a version that may not start): the file of the version before is as it was', h.list.length === 4 && fs.readFileSync(old, 'utf8') === three && lines() === 1);
 shown = true; for (const f of waits.splice(0)) f(); await h.moved; ok('with the first window it is taken over', lines() === 4 && !fs.existsSync(old) && fs.existsSync(old + '.bak')); h.end();
-for (const all of [false, true]) {
-  fresh(); fs.writeFileSync(old, three); free = held('writeFile', file + '.tmp'); const sync = fs.writeFileSync; fs.writeFileSync = (f, ...a) => { if (f === file + '.end') throw new Error('ENOSPC'); return sync(f, ...a); };
-  h = new History(); await h.ready; await h.moved; if (all) await h.clear(); else await h.remove('https://w/o2'); h.end(); free(); fs.writeFileSync = sync; const is = await urls();
-  ok(`the disk is full, and ${all ? 'the history is cleared: nothing comes back' : 'one page is deleted: the others are there'}`, all ? is === '' && !fs.existsSync(old) : /o1 .*o3 /.test(is), is);
+for (const when of ['after the first try', 'during the first try', '']) {
+  const all = !when; fresh(); fs.writeFileSync(old, three); free = held('writeFile', file + '.tmp'); const sync = fs.writeFileSync; fs.writeFileSync = (f, ...a) => { if (f === file + '.end') throw new Error('ENOSPC'); return sync(f, ...a); };
+  h = new History(); await h.ready; if (when !== 'during the first try') await h.moved; if (all) await h.clear(); else await h.remove('https://w/o2'); await h.moved; h.end(); free(); fs.writeFileSync = sync; const is = await urls();
+  ok(`the disk is full, and ${all ? 'the history is cleared: nothing comes back' : `one page is deleted ${when}: the others are there`}`, all ? is === '' && !fs.existsSync(old) : /o1 .*o3 /.test(is), is);
 }
 for (const busy of [false, true]) {
   fresh(); fs.writeFileSync(old, three); h = new History(); await h.ready; await h.moved; if (busy) { h.add('https://w/a', 'A'); h.flush(); } h.clear(); await Promise.resolve(); await Promise.resolve(); h.end(); await sleep(100);

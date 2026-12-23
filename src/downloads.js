@@ -366,7 +366,7 @@ class DownloadManager {
     const part = r.part, name = part.toLowerCase(); r.part = '';   // (from now on nothing there is this one's)
     const others = [...this.store.data, ...[...this.ariaLive.values()].map(x => x.rec), ...this.beginning];
     if (others.some(x => x.id !== r.id && x.part && x.part.toLowerCase() === name && x.state !== 'completed' && x.state !== 'cancelled')) return;
-    for (const f of [part, part + '.aria2']) { try { fs.unlinkSync(f); } catch (e) {} }
+    for (const f of [part, part + '.aria2']) try { fs.unlinkSync(f); } catch (e) { if (f === part && e.code !== 'ENOENT') r.part = part; }   // (held by another program: later)
   }
   T(ar, en) { return this.settings.data.lang === 'en' ? en : ar; }
 }

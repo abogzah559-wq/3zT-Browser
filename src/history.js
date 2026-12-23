@@ -55,7 +55,10 @@ class History {
     this.cut();
     if (this.blind) return;
     // (once a window is there: a version that cannot start leaves the file as it was for the one that is put back)
-    if (old) this.moved = this.shown.then(() => this.rewrite()).then(() => { if (!this.whole.changed) return fs.promises.rename(this.before, this.before + '.bak'); }).catch(e => { if (e.code !== 'ENOENT') console.error('history', e.message); });
+    if (old) this.moved = this.shown.then(() => {   // (in the row of what is written: nothing in between)
+      this.rewrite();
+      return (this.writing = this.writing.then(() => { if (!this.whole.changed) return fs.promises.rename(this.before, this.before + '.bak'); }).catch(e => { if (e.code !== 'ENOENT') console.error('history', e.message); }));
+    });
     else if (lines > MANY) await this.rewrite();
   }
   /* the file of the versions before this one: once, and again after a version from then was used in between */

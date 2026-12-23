@@ -100,6 +100,8 @@ ok('three of a name at the last moment: three files', last.state === 'completed'
   aria.call = async (m, a, o) => { if (m !== 'addUri') return call(m, a); left.push(has(path.basename(o.out))); return 'g' + left.length; };
   const full = await breaks('full.zip', '9', 'Write disk cache flush failure index=12'), net = await breaks('net.zip', '6', 'Network problem has occurred.'), was = stops(big('was.zip')); was.error = 'Write disk cache flush failure index=3'; put('was.zip.part.aria2', 'notes');
   for (const r of [full, net, was]) await dl.ariaAction(r, 'resume', ses); aria.call = call;
+  const del = fs.unlinkSync; fs.unlinkSync = f => { if (/held\.zip\.part$/.test(f)) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); return del(f); }; const kept = await breaks('held.zip', '9', 'Write disk cache flush failure index=1'); fs.unlinkSync = del;
+  await dl.ariaAction(kept, 'remove'); ok('a part another program held in that moment goes with its entry', gone(kept)); dl.ariaLive.delete(kept.id);
   ok('stopped by a full disk: it begins again, where a network that broke off is gone on from', left.join() === 'false,true,false' && !full.torn && !was.torn, left.join()); for (const r of [full, net, was]) dl.ariaLive.delete(r.id); }
 /* aria2 is about to end because everything is paused, and one of them is told to go on in that moment */
 { const call = aria.call, end = aria.shutdown, timer = globalThis.setTimeout; let ended = 0; aria.shutdown = async () => { ended++; }; for (const r of dl.list()) r.paused = true;
