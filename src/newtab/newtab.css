@@ -10,7 +10,7 @@ html.rest body{animation-play-state:paused}
 @keyframes flow{0%{background-position:0 50%}50%{background-position:100% 50%}100%{background-position:0 50%}}
 @keyframes flowy{0%{background-position:50% 0}50%{background-position:50% 100%}100%{background-position:50% 0}}
 #bgm{position:fixed;inset:0;display:none}
-#bgm video,#bgm img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none}
+#bgm video,#bgm img,#bgm canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none}
 #dim{position:absolute;inset:0;background:#000}
 
 /* ---------- the clock, the date and the search box, in the middle of the window ----------

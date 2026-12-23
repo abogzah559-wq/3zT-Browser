@@ -29,11 +29,11 @@ ok('nobody for a minute: every one of them stands still', !Object.values(still).
 await probe('idle&s=0'); await theme(c, 'anime'); await poll(() => c.ev('!bgv.paused && bgv.currentTime > .5'), 8000, 30); await probe('idle&s=57'); await c.ev('present(), 1'); await poll(() => c.ev('bgv.paused'), 8000, 50);
 const shot = async () => pixels(Buffer.from((await c.send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64')), differ = (a, b, by) => { let n = 0; for (let y = 0; y < a.height; y++) for (let x = 0; x < a.width; x++) if (a.at(x, y).some((v, i) => Math.abs(v - b.at(x, y)[i]) > by)) n++; return 100 * n / (a.width * a.height); };
 const standing = await shot(), stood = +await c.ev('bgv.currentTime'); await poll(() => c.ev(`!bgv.getAttribute('src')`), 15000, 100); await sleep(300);
-const part = differ(standing, await shot(), 8); ok('the video is let go a while later, and its picture stays', await c.ev(`!bgv.getAttribute('src') && !!bgv.poster`) && part <= 1, `${part.toFixed(2)} % of the points differ`);
+const part = differ(standing, await shot(), 8); ok('the video is let go a while later, and its picture stays', await c.ev(`!bgv.getAttribute('src') && shot.width > 0`) && part <= 1, `${part.toFixed(2)} % of the points differ`);
 await c.ev(`new Promise(r => { window.__at = 0; const w = () => { if (bgv.getAttribute('src') && bgv.readyState > 2 && bgv.currentTime > ${stood} + .01) __at = performance.timeOrigin + performance.now(); else setTimeout(w, 5); }; w(); r(1); })`);
 const touched = Date.now(); await probe('idle&s=0'); const at = await poll(() => c.ev('__at'), 5000, 20);
 ok('it goes on with the first touch, in this program or another', at && at - touched <= 300, `${Math.round(at - touched)} ms`);
-await sleep(300); const after = +await c.ev('bgv.currentTime'); ok('from where it stood', after > stood && after - stood < 1.5, `${stood} → ${after} s`);
+await sleep(300); const after = +await c.ev('bgv.currentTime'); ok('from where it stood', after > stood && after - stood < 1.5, `${stood} → ${after} s`); ok('and the picture is gone', await c.ev('shot.width === 0 && !shot.offsetWidth'));
 await probe('idle&s=57'); await c.ev('present(), 1'); await poll(() => c.ev('bgv.paused'), 8000, 100); await probe('idle&s=100');
 await c.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 300, y: 300 }); await c.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 320, y: 330 });
 ok('a touch on the page itself does the same', await poll(() => c.ev('!bgv.paused'), 1000, 20));

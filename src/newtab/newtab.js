@@ -319,7 +319,8 @@ const bgi=$('bgi'),bgv=$('bgv'),box=$('tiles');
 box.addEventListener('wheel',e=>{box.scrollLeft-=e.deltaY;},{passive:true});
 let shownMedia=null,mediaURL,lastSrc=null;
 let film='', stood=0;   // the video's address, and where it stood when it was put away (rest)
-function playVideo(src){ film=src; stood=0; bgv.removeAttribute('poster'); bgi.style.display='none'; bgv.src=src; bgv.style.display='block'; if(!away&&!document.hidden) bgv.play().catch(()=>{}); }
+const shot=$('shot'), still=()=>{ shot.style.display='none'; shot.width=shot.height=0; };   // (the picture it stood at, and away with it)
+function playVideo(src){ film=src; stood=0; still(); bgi.style.display='none'; bgv.src=src; bgv.style.display='block'; if(!away&&!document.hidden) bgv.play().catch(()=>{}); }
 const painted=new Promise(r=>requestAnimationFrame(()=>setTimeout(r)));   // the clock and search box are on screen first
 async function showMedia(kind){
   await painted; if(shownMedia!==kind) return;
@@ -327,7 +328,7 @@ async function showMedia(kind){
   const b=await get('bg'); if(!b) return;
   if(mediaURL) URL.revokeObjectURL(mediaURL); mediaURL=URL.createObjectURL(b);
   if(b.type.startsWith('video')) playVideo(mediaURL);
-  else{film='';bgv.pause();bgv.removeAttribute('src');bgv.style.display='none';bgi.src=mediaURL;bgi.style.display='block';}
+  else{film='';still();bgv.pause();bgv.removeAttribute('src');bgv.style.display='none';bgi.src=mediaURL;bgi.style.display='block';}
 }
 
 /* ---- fonts ---- */
@@ -468,7 +469,7 @@ function extraApply(){
   const kind=S.theme==='media'?'media':S.theme==='anime'?'anime':null;
   $('bgm').style.display=kind?'block':'none';
   if(kind&&shownMedia!==kind){ shownMedia=kind; showMedia(kind); }
-  if(!kind&&shownMedia){ shownMedia=null; film=''; bgv.removeAttribute('src'); bgv.load(); }
+  if(!kind&&shownMedia){ shownMedia=null; film=''; still(); bgv.removeAttribute('src'); bgv.load(); }
   if(S.src!==lastSrc){ lastSrc=S.src; loadTiles(); }
 }
 /* sliders: only touch what changed (one update per frame, save a moment later) instead of rebuilding the whole page */
@@ -552,20 +553,22 @@ function rest(){
   cancelAnimationFrame(raf); raf=0; try{ bgv.pause(); }catch(e){} document.documentElement.classList.add('rest');
   clearTimeout(storing); storing=setTimeout(putAway,8000);
 }
-/* a video that stands still keeps some 100 MB of pictures ready: a while later it is let go, with the picture it stood at in its place */
+/* a video that stands still keeps some 100 MB of pictures ready: a while later it is let go, with the one it stood at in its place.
+   (Its bytes are copied: every drawImage() of a video leaves 12 MB behind in this process.) */
 async function putAway(){
   if(!film||!bgv.getAttribute('src')||bgv.readyState<2) return;
-  const src=film, at=bgv.currentTime, c=new OffscreenCanvas(bgv.videoWidth,bgv.videoHeight), i=new Image(); c.getContext('2d').drawImage(bgv,0,0);
-  i.src=URL.createObjectURL(await c.convertToBlob()); try{ await i.decode(); }catch(e){}
-  if(film!==src||!bgv.paused||!(away||document.hidden)){ URL.revokeObjectURL(i.src); return; }
-  if(bgv.poster) URL.revokeObjectURL(bgv.poster); stood=at; bgv.poster=i.src; bgv.removeAttribute('src'); bgv.load();
+  const src=film, f=new VideoFrame(bgv), w=f.displayWidth, h=f.displayHeight, bytes=new Uint8ClampedArray(w*h*4);
+  try{ await f.copyTo(bytes,{format:'RGBA'}); }catch(e){ return; } finally{ f.close(); }
+  if(film!==src||!bgv.paused||!(away||document.hidden)) return;
+  shot.width=w; shot.height=h; shot.getContext('2d',{alpha:false}).putImageData(new ImageData(bytes,w,h),0,0);
+  shot.style.display='block'; stood=bgv.currentTime; bgv.removeAttribute('src'); bgv.load();
 }
 function goOn(touched){
   clearTimeout(asking); if(document.hidden) return; away=false; tick(); document.documentElement.classList.remove('rest');
   if(touched) asking=setTimeout(present,AWAY*1000); else present();
   if(CANVAS.includes(S.theme)){ cancelAnimationFrame(raf); frame(); }
   clearTimeout(storing); if(!film) return;
-  if(!bgv.getAttribute('src')){ bgv.src=film; bgv.currentTime=stood; }
+  if(!bgv.getAttribute('src')){ bgv.src=film; bgv.currentTime=stood; bgv.requestVideoFrameCallback(still); }
   bgv.play().catch(()=>{});
 }
 async function present(){
@@ -575,7 +578,7 @@ async function present(){
 }
 document.addEventListener('visibilitychange',()=>{ if(document.hidden) rest(); else goOn(); });
 for(const ev of ['pointermove','keydown','pointerdown','wheel']) addEventListener(ev,e=>{ if(away&&(ev!=='pointermove'||e.movementX||e.movementY)) goOn(true); },{capture:true,passive:true});
-present();
+if(document.hidden) rest(); else present();
 /* the toolbar grows when the tabs row shows: keep the shortcuts bar just under it */
 try{ tzt.onStrip(h=>document.documentElement.style.setProperty('--strip',h+'px')); }catch(e){}
 try{ tzt.onImportReady(takeImport); }catch(e){}

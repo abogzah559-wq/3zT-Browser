@@ -1,11 +1,12 @@
 // The names of TikTok's parts for the TikTok / Instagram layout (src/sociallayout.js), without Electron.
 //   node tests/social.mjs
 // With internet it also checks the copy on GitHub (the one installed browsers download).
-import { createRequire } from 'module';
+import Module, { createRequire } from 'module';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-const require = createRequire(import.meta.url);
+const require = createRequire(import.meta.url), load = Module._load;
+Module._load = (name, ...a) => (name === 'electron' ? { app: { getPath: () => os.tmpdir() } } : load(name, ...a));
 const L = require('../src/sociallayout.js');
 
 let fails = 0;

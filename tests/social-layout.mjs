@@ -53,6 +53,10 @@ for (const scale of (process.env.SCALES || '1,1.25,1.5').split(',')) for (const 
   }
   if (process.env.SITE) {
     console.log('ms after each change of the window in which the page still moved:', await c.ev('JSON.stringify(__late)')); fs.mkdirSync(OUT, { recursive: true });
+    // which of the names 3zT looks for are on the page, and what is in the head of its side menu
+    const names = JSON.parse(fs.readFileSync(new URL('../src/social-layout.json', import.meta.url), 'utf8')).tiktok;
+    for (const [k, list] of Object.entries(names)) console.log(`${k}: ` + (await c.ev(`JSON.stringify(${JSON.stringify(list)}.map(s => document.querySelectorAll(s).length + ' × ' + s))`)));
+    console.log('side menu:', await c.ev(`JSON.stringify([...document.querySelectorAll('button, [role="button"], [class*="oggle"], [class*="ollapse"]')].filter(e => { const r = e.getBoundingClientRect(); return r.width && r.left < 260 && r.top < 90; }).map(e => { const r = e.getBoundingClientRect(); return [e.tagName, e.className, e.getAttribute('data-e2e'), e.getAttribute('aria-label'), Math.round(r.left), Math.round(r.top), Math.round(r.width)].join(' '); }))`));
     for (const w of [2000, 1456, 960, 860]) { await width(w); await sleep(1500); fs.writeFileSync(path.join(OUT, `layout-${new URL(SITE).host}-${w}.png`), Buffer.from((await c.send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64')); }
   }
   c.close(); await br.stop();
