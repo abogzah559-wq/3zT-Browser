@@ -7,6 +7,7 @@
 //   - only what was started here is closed, by process id (with its children), never by name
 import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -160,6 +161,7 @@ class Browser {
     if (WIN) try { execFileSync('taskkill', ['/PID', String(this.pid)], { stdio: 'ignore', timeout: 30000 }); } catch (e) {} else try { process.kill(this.pid, 'SIGTERM'); } catch (e) {}
     const gone = await poll(() => { try { process.kill(this.pid, 0); return false; } catch (e) { return true; } }, ms, 100);
     if (!gone) { await this.stop(); return false; }
+    await poll(() => new Promise(done => { const s = net.createServer().once('error', () => done(false)).listen(this.port, '127.0.0.1', () => s.close(() => done(true))); }), 15000, 200);   // (Windows keeps its port a moment longer; the next one could not be talked to)
     return this.stopped = true;
   }
   async stop() {
