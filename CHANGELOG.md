@@ -29,6 +29,9 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
 - Everything 3zT remembers while it runs has a limit, so a session of days takes no more than one of hours.
 
 ### Fixed
+- TikTok: the buttons, the caption and the eye button jumped or flickered while the window changed size, and could be
+  put in place and taken away again over and over. They are placed once, when the page has settled, and stay at their
+  distance from the window's edges meanwhile. A window smaller than 900 × 560 keeps TikTok's own layout.
 - A tab dragged to an edge of the screen left an invisible window behind.
 
 ## 0.23.0

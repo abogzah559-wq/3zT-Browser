@@ -1,11 +1,15 @@
 // The TikTok layout while the window changes size: nothing may jump or flicker (local page built like TikTok's feed).
 //   node tests/social-layout.mjs <3zT.exe or Electron> [source folder]
-//   SITE=https://www.tiktok.com/…  the same on a real page (what TikTok shows a visitor), only reported
+//   SITE=https://www.tiktok.com/…  the same on a real page (what TikTok shows a visitor), only reported, with pictures
 // The window goes from 2560 to 560 wide and back in steps of 40, with the buttons shown and hidden, at three display
 // scales. Counted at each step: how often the parts were placed or left (tzt-placed), marked again (data-tzt-part),
-// or moved (--tzt-*). Allowed: one set of changes a step, none while nothing happens.
+// or moved (--tzt-*). Allowed: one set of changes a step, none while nothing happens. Then again on a page that does
+// what TikTok's does: its layout follows the window later and slides there, its parts are made anew at every size, a
+// class changes all the time, and in a narrower window its parts sit in a box that catches what is fixed (a transform).
+import fs from 'node:fs';
 import http from 'node:http';
-import { sleep, poll, launch, connect, freshProfile } from './lib/browser.mjs';
+import path from 'node:path';
+import { OUT, sleep, poll, launch, connect, freshProfile } from './lib/browser.mjs';
 import { ok, report } from './lib/report.mjs';
 import { TT_PAGE } from './lib/tiktok-page.mjs';
 
@@ -13,31 +17,43 @@ const [exe, app] = process.argv.slice(2), STEP = +process.env.STEP || 40, SITE =
 // a picture drawn on a canvas stands in for the video, so the page needs no file
 const PAGE = TT_PAGE.replace('src="/clip.mp4"', '') + `<script>const c = document.createElement('canvas'); c.width = 360; c.height = 640; const x = c.getContext('2d'); setInterval(() => { x.fillStyle = 'hsl(' + Date.now() % 360 + ' 50% 50%)'; x.fillRect(0, 0, 360, 640); }, 100); v.srcObject = c.captureStream(10); v.play();
 document.querySelector('[data-e2e="anchoring-player-column"]').style.width = '100%';</script>`;
-const srv = http.createServer((q, r) => { r.setHeader('Content-Type', 'text/html; charset=utf-8'); r.end(PAGE); }).listen(8804, '127.0.0.1');
+const RESTLESS = `<style>[data-e2e="anchoring-player-column"]{transition:width .12s}[data-e2e="anchoring-description-layer"]{transition:all .2s}</style><script>{
+  const col = document.querySelector('[data-e2e="anchoring-player-column"]'), host = document.querySelector('[data-e2e="anchoring-chrome-host"]'), parts = host.innerHTML; let t = 0;
+  const fit = () => { col.style.width = innerWidth - (innerWidth > 1400 ? 240 : 72) + 'px'; host.innerHTML = parts; host.style.transform = innerWidth < 1100 ? 'translateX(0)' : ''; };
+  addEventListener('resize', () => { clearTimeout(t); t = setTimeout(fit, 100); }); fit(); setInterval(() => col.classList.toggle('playing'), 200); }</script>`;
+const srv = http.createServer((q, r) => { r.setHeader('Content-Type', 'text/html; charset=utf-8'); r.end(PAGE + (q.url.includes('restless') ? RESTLESS : '')); }).listen(8804, '127.0.0.1');
 const WATCH = `(() => { const n = window.__n = { placed: 0, marks: 0, moves: 0, batches: 0, log: [] }, de = document.documentElement; let on = de.classList.contains('tzt-placed'), st = '';
   const vars = () => [...de.style].filter(k => k.startsWith('--tzt-')).map(k => k + de.style.getPropertyValue(k)).join(); st = vars();
   new MutationObserver(list => { let hit = false; for (const m of list) if (m.attributeName === 'data-tzt-part') { n.marks++; hit = true; }
     const now = de.classList.contains('tzt-placed'), v = vars(); if (now !== on) { on = now; n.placed++; hit = true; } if (v !== st) { st = v; n.moves++; hit = true; } if (hit) n.batches++; })
     .observe(document, { subtree: true, attributes: true, attributeFilter: ['data-tzt-part', 'class', 'style'] }); return 1; })()`;
+// (a real page) how long after the window's change its own video and bar still move
+const LATE = `(() => { let t0 = 0, last = ''; window.__late = []; addEventListener('resize', () => { t0 = performance.now(); __late.push(0); });
+  const f = () => { const s = [...document.querySelectorAll('[data-e2e="anchoring-playback-chrome"], video')].map(e => { const r = e.getBoundingClientRect(); return [r.left, r.width, r.bottom].map(Math.round); }).join(); if (s !== last) { last = s; if (__late.length) __late[__late.length - 1] = Math.round(performance.now() - t0); } requestAnimationFrame(f); }; f(); return 1; })()`;
 const take = c => c.ev('(() => { const r = JSON.stringify(window.__n); Object.assign(window.__n, { placed: 0, marks: 0, moves: 0, batches: 0 }); return r; })()').then(JSON.parse);
 
-for (const scale of (process.env.SCALES || '1,1.25,1.5').split(',')) {
+for (const scale of (process.env.SCALES || '1,1.25,1.5').split(',')) for (const restless of process.env.SITE ? [false] : [false, true]) {
+  const name = `scale ${scale}${restless ? ', a page that does not sit still' : ''}`, url = SITE + (restless ? '?restless' : '');
   freshProfile({ 'settings.json': { memorySaverMin: 0 } });
-  const br = launch({ exe, app, port: 9446, env: { TZT_E2E: '1' }, args: [`--force-device-scale-factor=${scale}`, ...(process.platform === 'linux' ? ['--no-sandbox'] : []), SITE] });
-  const c = await connect(await br.find(new URL(SITE).host)); ok(`scale ${scale}: the parts are placed to begin with`, await poll(() => c.ev(`document.documentElement.classList.contains('tzt-placed')`), 15000, 200));
+  const br = launch({ exe, app, port: 9446, env: { TZT_E2E: '1' }, args: [`--force-device-scale-factor=${scale}`, ...(process.platform === 'linux' ? ['--no-sandbox'] : []), url] });
+  const c = await connect(await br.find(new URL(SITE).host)); ok(`${name}: the parts are placed to begin with`, await poll(() => c.ev(`document.documentElement.classList.contains('tzt-placed')`), 15000, 200));
   // (the page's own size, set through the protocol: the script sees the same resize events as from the window)
   const width = w => c.send('Emulation.setDeviceMetricsOverride', { width: w, height: 760, deviceScaleFactor: 0, mobile: false });
-  await width(1456); await sleep(1500); await c.ev(WATCH);
+  await width(1456); await sleep(1500); await c.ev(WATCH); if (process.env.SITE) await c.ev(LATE);
   for (const shown of [false, true]) {
-    if (shown) { await take(c); await c.ev(`document.getElementById('tzt-toggle') && document.getElementById('tzt-toggle').click(), 1`); await sleep(700); const n = await take(c); ok(`scale ${scale}: the eye button changes the layout once`, n.batches === 1, JSON.stringify(n)); }
+    if (shown) { await take(c); await c.ev(`document.getElementById('tzt-toggle') && document.getElementById('tzt-toggle').click(), 1`); await sleep(700); const n = await take(c); ok(`${name}: the eye button changes the layout once`, n.batches === 1, JSON.stringify(n)); }
     const steps = []; for (let w = 2560; w >= 560; w -= STEP) steps.push(w); const all = [...steps, ...[...steps].reverse()];
     await width(all[0]); await sleep(800); await take(c);
     let worst = { batches: 0 }, flips = 0, more = 0;
-    for (const w of all) { await width(w); await sleep(450); const n = await take(c); flips += n.placed; if (n.batches > 1) more++; if (n.batches > worst.batches) worst = { w, ...n }; }
-    ok(`scale ${scale}, buttons ${shown ? 'shown' : 'hidden'}: at most one set of changes a step`, !more, `${more} of ${all.length} steps had more; most: ${JSON.stringify(worst)}`);
-    ok(`scale ${scale}, buttons ${shown ? 'shown' : 'hidden'}: placed and left at most once each way`, flips <= 2, `${flips} times`);
+    for (const w of all) { await width(w); await sleep(450); const n = await take(c); flips += n.placed; if (restless ? n.moves > 1 || n.placed > 1 : n.batches > 1) more++; if (n.batches > worst.batches) worst = { w, ...n }; }
+    ok(`${name}, buttons ${shown ? 'shown' : 'hidden'}: at most one set of changes a step`, !more, `${more} of ${all.length} steps had more; most: ${JSON.stringify(worst)}`);
+    ok(`${name}, buttons ${shown ? 'shown' : 'hidden'}: placed and left at most once each way`, flips <= 2, `${flips} times`);
     await sleep(1000); await take(c); await sleep(10000); const rest = await take(c);
-    ok(`scale ${scale}, buttons ${shown ? 'shown' : 'hidden'}: nothing changes while nothing happens`, rest.batches === 0, JSON.stringify(rest));
+    ok(`${name}, buttons ${shown ? 'shown' : 'hidden'}: nothing changes while nothing happens`, rest.batches === 0, JSON.stringify(rest));
+  }
+  if (process.env.SITE) {
+    console.log('ms after each change of the window in which the page still moved:', await c.ev('JSON.stringify(__late)')); fs.mkdirSync(OUT, { recursive: true });
+    for (const w of [2000, 1456, 960, 860]) { await width(w); await sleep(1500); fs.writeFileSync(path.join(OUT, `layout-${new URL(SITE).host}-${w}.png`), Buffer.from((await c.send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64')); }
   }
   c.close(); await br.stop();
 }

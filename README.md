@@ -234,8 +234,9 @@ delete it.
   found by the names listed in [`src/social-layout.json`](src/social-layout.json), newest first, then by what they
   contain (TikTok's own test ids for the like / comment / share buttons, the author link, the arrow buttons), and
   the playing video by its position on screen. The styles apply only to the browser's own marks on those parts, and
-  only while the video was found; a part that does not land where it was put returns to TikTok's own place. A
-  TikTok redesign can therefore only bring back TikTok's own layout, never a broken one. The same JSON file is
+  only while the video was found; when one of them would not land where it is put, and in a
+  window smaller than 900 × 560, the page keeps TikTok's own layout. The parts are placed once, when the page has settled
+  after a change of the window. A TikTok redesign can therefore only bring back TikTok's own layout, never a broken one. The same JSON file is
   downloaded from this repository's main branch every few hours and checked (selectors only, size and character
   limits) before use, so a TikTok rename is fixed for every installed copy by updating that file.
 - **Highest quality playback** (on by default, *Settings → General*): both sites send several qualities of

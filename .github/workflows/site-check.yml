@@ -3,13 +3,31 @@ name: Site check (3zT vs Chrome on widely used websites)
 on:
   workflow_dispatch:
   push:
-    branches: ['check/dark-sites*']   # only the dark mode on them
+    branches: ['check/dark-sites*', 'check/social*']   # only the dark mode on them, or the TikTok layout on TikTok
 
 permissions:
   contents: read
 
 jobs:
+  social:
+    name: The TikTok layout on TikTok, as a visitor sees it
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref_name, 'check/social')
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/electron
+      - env:
+          TZT_PROFILE: ${{ runner.temp }}\profile
+          SITE: https://www.tiktok.com/foryou
+          SCALES: '1'
+        run: node tests/social-layout.mjs electron-bin/electron.exe .
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: social, path: tests/out/ }
+
   dark:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref_name, 'check/dark-sites')
     name: Dark mode on them (${{ matrix.part }} of 4)
     runs-on: windows-latest
     timeout-minutes: 45

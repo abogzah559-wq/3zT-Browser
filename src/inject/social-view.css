@@ -7,8 +7,8 @@
   display: none;
   position: fixed;
   z-index: 2147483000;
-  left: var(--tzt-toggle-left);
-  top: var(--tzt-toggle-top);
+  right: var(--tzt-toggle-right);
+  bottom: var(--tzt-toggle-bottom);
   width: 40px;
   height: 40px;
   padding: 0;
