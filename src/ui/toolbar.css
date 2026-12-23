@@ -29,7 +29,7 @@ body.full #tabs{opacity:1;transform:none;pointer-events:auto}
 .tab.drag{background:var(--soft);z-index:2}
 .tab .fi{flex:none;width:16px;height:16px;display:grid;place-items:center}
 .tab .fi img{width:16px;height:16px;object-fit:contain}
-.glyph{width:16px;height:16px;border-radius:var(--round);background:var(--press);display:grid;place-items:center;font-size:var(--f1);line-height:1;font-weight:700}
+.glyph{width:16px;height:16px;border-radius:var(--round);background:var(--hover);color:var(--text);display:grid;place-items:center;font-size:var(--f1);line-height:1;font-weight:700}
 .tab .spin{width:14px;height:14px;border-radius:var(--round);border:2px solid var(--press);border-top-color:var(--accent);animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 .tab .tt{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:var(--f1)}
@@ -61,7 +61,7 @@ body.full #tabs{opacity:1;transform:none;pointer-events:auto}
 #drop .tsq input{flex:1;min-width:0;height:28px;border:0;background:transparent;color:var(--text);font:inherit}
 #drop .tsl{padding:6px}
 #drop .tsw{flex:none;font-size:var(--f1);padding:1px 8px;border-radius:var(--round);background:var(--fill);color:var(--dim);white-space:nowrap}
-#drop .tsw.here{background:var(--soft);color:var(--accent)}
+#drop .tsw.here{background:var(--soft);color:var(--text)}
 #drop .mi .u{display:block;font-size:var(--f1);color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:ltr;text-align:start}
 [dir=rtl] #drop .mi .u{text-align:right}
 #drop .mi .tc{flex:1;min-width:0}
@@ -95,7 +95,6 @@ body.isweb #act #icoSearch{display:none}
 body:not(.isweb) #act{pointer-events:none;opacity:.6}
 #addr,#findq{flex:1;min-width:0;height:100%;padding:0 4px;border:0;background:transparent;color:inherit;font:inherit}
 #addr{text-align:start;unicode-bidi:plaintext}
-#drop .mi .t{unicode-bidi:plaintext}
 /* Arabic interface: every suggestion lines up on the right, English ones too */
 [dir=rtl] #drop .mi .t{text-align:right}
 #addr:placeholder-shown{direction:inherit;text-align:start}
@@ -133,6 +132,8 @@ body.loading #load::after{content:"";position:absolute;top:0;bottom:0;left:0;wid
 .mi .ph{display:grid;place-items:center;background:var(--hover)}
 .mi .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mi .sub{flex:none;font-size:var(--f1);color:var(--dim);direction:ltr}
+.mi[data-sg] .t{flex:1 1 50%}
+.mi[data-sg] .sub{flex:0 1 auto;max-width:50%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mi button.sub{width:28px;height:28px;padding:0;border:0;border-radius:var(--round);background:transparent;font-size:var(--f3)}
 .mi .x:hover,.mi .pin:hover,.mi button.sub:hover,.dli .ab:hover{background:var(--hover);color:var(--text)}
 .mi .x svg,.mi .pin svg{width:13px;height:13px}

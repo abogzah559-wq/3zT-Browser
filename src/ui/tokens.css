@@ -30,6 +30,10 @@ button{font:inherit;color:inherit;cursor:pointer}
 button:disabled{opacity:.4;cursor:default}
 :focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 input:is([type=text],[type=search],:not([type])):focus-visible{outline:0;border-color:var(--accent)}
+/* a title or a name in a language of its own: what does not fit is cut off at its end, not at its beginning */
+.tt,.cut-off,.nm,.src,.by,.it a,.mi .t,.sg span,.tile span,.end a{unicode-bidi:plaintext}
+.tt,.cut-off,.nm,.src,.by,.it a,.mi .t,.sg span{text-align:left}
+:dir(rtl):is(.tt,.cut-off,.nm,.src,.by,.it a,.mi .t,.sg span){text-align:right}
 /* a line that fills up: --p says how far, .ind when nobody knows; it moves without being drawn again */
 .pb{display:block;height:4px;border-radius:var(--round);background:var(--hover);overflow:hidden}
 .pb i{display:block;height:100%;background:var(--accent);transform:scaleX(var(--p,0));transform-origin:left;transition:transform var(--t3) var(--ease)}

@@ -112,14 +112,16 @@ document.documentElement.lang = S.lang; document.documentElement.dir = en() ? 'l
 applyTips();
 
 /* ---------- 'blend' mode: the strip takes the colour of the site under it ---------- */
-ui.on('tint', col => {
+ui.on('tint', tint);
+function tint(col) {
   const st = document.documentElement.style;
   if (!col) { document.body.classList.remove('tinted', 'light'); st.removeProperty('--tint'); return; }
   st.setProperty('--tint', `rgb(${col.join(',')})`);
-  const lum = (0.299 * col[0] + 0.587 * col[1] + 0.114 * col[2]) / 255;
+  // how bright the tab you are on would be on this colour: its letters need 4.5 to 1, so what is brighter gets the dark ground
+  const [r, g, b] = col.map(v => (v + (255 - v) * .34) / 255).map(v => (v < .0405 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)), lum = .2126 * r + .7152 * g + .0722 * b;
   document.body.classList.add('tinted');
-  document.body.classList.toggle('light', lum > 0.42);   // (light letters need a darker ground than that)
-});
+  document.body.classList.toggle('light', lum > .155);
+}
 
 /* ---------- compact (bar only) or full (tabs row above the bar) ---------- */
 let stripH = 56, dropHinting = false;
@@ -390,8 +392,10 @@ function openDrop(kind, anchor) {
   renderMenu(kind);
   place(anchor);
 }
+let dropAt = null, wide = innerWidth;
 function place(anchor) {
   if (openKind === 'ctx') return;
+  dropAt = anchor;
   const d = $('drop'), r = anchor.getBoundingClientRect();
   if (openKind === 'sug') { const o = $('omni').getBoundingClientRect(); d.style.width = o.width + 'px'; d.style.left = o.left + 'px'; return; }
   d.style.width = '';
@@ -400,6 +404,8 @@ function place(anchor) {
   left = Math.max(8, Math.min(innerWidth - w - 8, left));
   d.style.left = left + 'px';
 }
+// (a window made narrower or wider with a menu open)
+window.addEventListener('resize', () => { if (wide === innerWidth) return; wide = innerWidth; if (openKind === 'ctx') closeDrop(); else if (dropAt && !$('drop').hidden) place(dropAt); });
 function closeDrop() {
   if ($('drop').hidden) return;
   $('drop').hidden = true; $('backdrop').hidden = true; openKind = null; sugSel = -1;
@@ -408,14 +414,15 @@ function closeDrop() {
 }
 /* the right-click menus of pages and tabs, at the mouse; src/menus.js says what is in them */
 let ctx = null;
-ui.on('menu', m => {
+ui.on('menu', showCtx);
+function showCtx(m) {
   closeDrop(); ctx = m; const d = $('drop'), { x, y, width, height, first } = m.at;
   d.innerHTML = m.items.map((it, i) => it ? `<button class="mi" role="menuitem" tabindex="-1" data-n="${i}"${it.off ? ' disabled' : ''}><span class="t">${esc(it.label)}</span>${it.keys ? `<span class="sub">${esc(it.keys)}</span>` : ''}</button>` : '<div class="sep"></div>').join('');
   d.style.width = ''; d.style.maxHeight = height - 16 + 'px'; openDrop('ctx');
   const w = d.offsetWidth, h = d.offsetHeight, left = en() ? (x + w > width - 8 ? x - w : x) : (x - w < 8 ? x : x - w);
   d.style.left = Math.max(8, Math.min(width - w - 8, left)) + 'px'; d.style.top = Math.max(8, y + h > height - 8 ? Math.min(y - h, height - h - 8) : y) + 'px'; d.scrollTop = 0;
   if (first) ctxKey('Home');
-});
+}
 function ctxKey(k) {
   if (!ctx) return; const all = [...$('drop').querySelectorAll('.mi:not(:disabled)')], at = all.findIndex(e => e.classList.contains('sel'));
   if (k === 'Escape' || k === 'Tab') { closeDrop(); return; }

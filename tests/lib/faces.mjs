@@ -4,9 +4,15 @@ import { sleep, poll, launch, connect } from './browser.mjs';
 import { makeProfile } from './profiles.mjs';
 
 const ARTICLE = `<article><h1>How olive trees are grown</h1>${'<p>Olive trees like dry summers and mild winters. They are planted far apart, so that every tree gets its light, and are pruned once a year after the harvest. The fruit is picked by hand or shaken from the branches, and pressed on the same day.</p>'.repeat(14)}</article>`;
+const FAULTS = `<!doctype html><title>faults</title><style>body{height:100vh;margin:0;padding:20px;box-sizing:border-box;background:#111;color:#eee;font:16px sans-serif;overflow:hidden}body>*{position:absolute}button{width:90px;height:32px;padding:0;background:#333;color:#fff;border:0;white-space:nowrap;overflow:visible}div{width:80px;overflow:hidden;white-space:nowrap}</style>
+  <div style="top:20px">right</div><div style="top:50px" class="wrong">these wrong words are longer than their place</div>
+  <button style="top:100px">right</button><button id="wrong-out" style="top:100px;left:760px">x</button>
+  <button style="top:150px">right</button><button id="wrong-over" style="top:150px;left:100px">wrong</button><button style="top:150px;left:200px">right</button>
+  <button style="top:200px">right</button><button id="wrong-small" style="top:200px;left:150px;height:18px">x</button>
+  <p style="top:240px">right</p><p id="wrong-pale" style="top:270px;color:#555">wrong</p>`;
 const srv = http.createServer((q, r) => {
   if (q.url.startsWith('/file')) { r.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Length': 4e6, 'Content-Disposition': `attachment; filename="${q.url.slice(6) || 'file.zip'}"` }); const t = setInterval(() => r.write(Buffer.alloc(q.url.includes('slow') ? 2e4 : 2e6)) || 1, 500); r.on('close', () => clearInterval(t)); return; }
-  r.setHeader('Content-Type', 'text/html; charset=utf-8'); r.end(`<!doctype html><html lang="en"><title>${q.url === '/article' ? 'How olive trees are grown' : 'A website'}</title><link rel="icon" href="data:,"><style>body{font:16px sans-serif;margin:120px auto;max-width:700px}</style>${ARTICLE}<a id="link" href="/other">a link</a> <img id="pic" src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='90' height='60'><rect width='90' height='60' fill='teal'/></svg>"> <input id="field" value="some text"></html>`);
+  r.setHeader('Content-Type', 'text/html; charset=utf-8'); if (q.url === '/faults') return r.end(FAULTS); r.end(`<!doctype html><html lang="en"><title>${q.url === '/article' ? 'How olive trees are grown' : 'A website about olive trees and how they are grown'}</title><link rel="icon" href="data:,"><style>body{font:16px sans-serif;margin:120px auto;max-width:700px}</style>${ARTICLE}<a id="link" href="/other">a link</a> <img id="pic" src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='90' height='60'><rect width='90' height='60' fill='teal'/></svg>"> <input id="field" value="some text"></html>`);
 });
 await new Promise(y => srv.listen(0, '127.0.0.1', y));
 export const SITE = `http://127.0.0.1:${srv.address().port}`;
@@ -27,13 +33,20 @@ const only = async (b, n) => { for (let i = 0; i < 60; i++) { const k = await ba
 const own = name => async b => { await b.go('3zt://' + name, false); await sleep(1500); };
 const inPage = async (b, match, code) => { const c = await connect(await b.find(match)); try { return await c.ev(code, true); } finally { c.close(); } };
 
-/* [name, what shows it, where it is ('toolbar' or a piece of the page's address), what puts it away] */
+// the right-click menu that is open, again, near the edge of a window of another size
+const again = c => c.ev(`(m => { closeDrop(); showCtx({ ...m, at: { x: innerWidth - 40, y: innerHeight - 60, width: innerWidth, height: innerHeight } }); })(globalThis.lastCtx = ctx || lastCtx), 1`);
+
+/* [name, what shows it, where it is ('toolbar' or a piece of the page's address), what puts it away, { again: what to do after a new size, skip: what is not judged }] */
 export const FACES = [
   ['bar, a new tab', async b => { await only(b, 1); await sleep(900); }, 'toolbar'],
   ['new tab page', () => sleep(600), 'newtab.html'],
   ['new tab page, its settings', async b => { await inPage(b, 'newtab.html', `document.getElementById('gear').click(), 1`); await sleep(700); }, 'newtab.html', b => inPage(b, 'newtab.html', `document.getElementById('gear').click(), 1`)],
   ['bar, one website', b => site(b), 'toolbar'],
+  ...Object.entries({ white: [255, 255, 255], grey: [118, 118, 118], orange: [255, 149, 0], blue: [10, 102, 194] }).map(([name, rgb]) => [`bar over ${name}`, async b => { await bar(b, `tint(${JSON.stringify(rgb)}), 1`); await sleep(500); }, 'toolbar', b => bar(b, `tint(null), 1`)]),
   ['menu', drop('menu', 'menuBtn'), 'toolbar', shut],
+  ['right-click menu of a page', async b => { const c = await connect(await b.find(SITE)); for (const type of ['mousePressed', 'mouseReleased']) await c.send('Input.dispatchMouseEvent', { type, x: 300, y: 200, button: 'right', clickCount: 1 }); c.close(); await sleep(600); }, 'toolbar', shut, { again }],
+  ['right-click menu of a tab', async b => { await bar(b, `document.querySelector('.tab.on').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 500, clientY: 20 })), 1`); await sleep(600); }, 'toolbar', shut, { again }],
+  ['question', async b => { await inPage(b, SITE, `location.href = 'tztnothing:hello', 1`); await poll(() => bar(b, `!!document.querySelector('dialog')`), 5000, 100); await sleep(400); }, 'toolbar', b => bar(b, `document.querySelector('dialog').close(), 1`)],
   ['ad blocker', drop('shield', 'menuBtn'), 'toolbar', shut],
   ['extensions', drop('ext', 'ext'), 'toolbar', shut],
   ['suggestions', async b => { await bar(b, `(a => { a.focus(); a.value = 'news'; a.dispatchEvent(new Event('input', { bubbles: true })); })($('addr')), 1`); await sleep(1200); }, 'toolbar', b => bar(b, `$('addr').blur(), closeDrop(), 1`)],
