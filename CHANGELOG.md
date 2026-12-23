@@ -65,6 +65,9 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
 - The first requests of a page could pass the blocker when they came before the word that the page had opened.
 - The setup: an app folder that another program is using stays whole and the update goes in the next time, the browser is
   opened again only after the new version is in place, and two setups cannot run at the same time.
+- The setup waits by itself until the browser and its helper programs have ended. It used to leave that to Windows' Restart
+  Manager, which on some test machines never answered just after the browser had closed, so the update did not go in, and
+  which could not close an open browser. Run by hand while 3zT is open, the setup asks for it to be closed now.
 
 ### Removed
 - Ambient light, the glow around YouTube videos. It was half of 3zT's source and added 777 KB of script to every
