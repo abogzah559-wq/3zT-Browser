@@ -116,5 +116,8 @@ ipcMain.on('tab:dragend', async () => {
   moved();
 });
 
-return { active: () => !!tabDrag, stripHit, snapZone };
+/* the bar that says when the button is let go is not there any more */
+const gone = w => { if (tabDrag && (tabDrag.source === w || tabDrag.mover === w)) stopTabDrag(); };
+
+return { active: () => !!tabDrag, stripHit, snapZone, gone };
 };

@@ -125,7 +125,7 @@ function tint(col) {
 }
 
 /* ---------- compact (bar only) or full (tabs row above the bar) ---------- */
-let stripH = 56, dropHinting = false;
+let stripH = 0, dropHinting = false;   // (0: the browser is told once, whatever it was before)
 function updateFull() {
   const full = !S.isNewtab || S.tabs.length > 1 || dropHinting || S.winCount > 1;   // more than one window: always show tabs so they can be dragged between windows
   document.body.classList.toggle('full', full);

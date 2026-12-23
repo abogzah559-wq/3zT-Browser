@@ -350,6 +350,7 @@ src/
   tabdrag.js           a tab dragged out of the strip, to the edges of the screen or into another window
   presence.js          is anybody at the computer? (the new tab page rests when not)
   giveback.js          memory that closed tabs leave behind is given back when nobody is at the computer
+  barback.js           the toolbar is loaded again when its process ends by itself
   uistate.js           what the toolbar is told as it changes
   requests.js          the look at each network request: the blocker, link cleaning, client hints, sign-in pages
   settings.js          the settings file; store.js reads and saves this and the other JSON files

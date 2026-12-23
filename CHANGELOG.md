@@ -40,8 +40,8 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
 - Downloads of 256 MB and more fetch their parts in an order that leaves no connection without work. On seven test
   networks, 1 GB took between the same time and 39% less.
 - The program that downloads large files ends 45 seconds after the last download, not with the browser. Closing the
-  browser while it runs takes about a third of a second instead of two and a half, up to three where the disk stands
-  still, and the download goes on later from exactly where it was.
+  browser while it runs takes about a third of a second instead of two and a half (a few seconds where the disk stands
+  still), and the download goes on later from exactly where it was.
 - The ad blocker keeps of its lists only the lines it reads: 2.4 MB instead of 3.6. It decides the same, checked on
   200,000 addresses. AdGuard's YouTube rules are read while they arrive, not kept whole in memory first.
 - Everything 3zT remembers while it runs has a limit.
@@ -51,6 +51,8 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
 - TikTok: the buttons, the caption and the eye button jumped or flickered while the window changed size, and could be
   put in place and taken away again over and over. They are placed once, when the page has settled, and stay at their
   distance from the window's edges meanwhile. A page smaller than 900 × 430 keeps TikTok's own layout.
+- A page that closed itself (`window.close()`, as pages for signing in and paying do) left a dead tab behind, and the
+  toolbar stopped following the tabs. Its tab closes with it.
 - A tab dragged to an edge of the screen left an invisible window behind.
 - A large download that stopped because the disk was full could be gone on with and end "complete" with parts missing
   inside, or stop again every time. What it had is taken away at once, and it begins again.
@@ -58,7 +60,7 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
 - A video download whose temporary folder was deleted by something else, or that began on a full disk, stayed "running"
   for ever. It ends with an error.
 - When the process that draws the toolbar ended by itself, the window stayed without one. The toolbar comes back, with
-  its tabs.
+  its tabs and with the question that was open.
 - Titles and addresses written in the other direction lost their beginning when there was no room, not their end.
 
 ## 0.23.0

@@ -87,11 +87,23 @@ async function smoke() {
   let why = '';
   if (!h1 && ex) { try { const c = await connect(ex); const r = await c.send('Runtime.evaluate', { expression: 'location.href + " | " + document.readyState + " | " + (document.body ? document.body.innerText.slice(0, 200) : "no body")', returnByValue: true }); why = JSON.stringify(r).slice(0, 400); c.close(); } catch (e) { why = 'connect: ' + e.message; } }
   ok('website loads', !!h1, h1 ? `"${h1}"` : (ex ? why : 'no example.com tab'));
-  // the bar's process ends by itself: the bar is there again, with the same tabs, and works
-  const bar = `JSON.stringify([...document.querySelectorAll('.tab')].map(e => e.innerText.trim()))`, a = await toolbar(), had = await a.ev(bar); a.send('Page.crash', {}, 500); await sleep(1000); a.close();
-  const back = await poll(async () => { const c = await toolbar(), v = await c.val(bar, 2000); c.close(); return v === had && v; }, 15000), n = JSON.parse(had || '[]').length;
-  await go('about:blank', true); const c = await toolbar(), then = await poll(async () => JSON.parse(await c.ev(bar)).length === n + 1, 5000); c.close();
-  ok('the bar comes back by itself when its process ends, with its tabs, and works', n > 1 && !!back && !!then, `${n} tabs, ${back ? 'back' : 'not back'}, ${then ? 'one more opened' : 'no answer'}`);
+}
+
+/* the bar's process ends by itself: the bar is there again with everything it showed (the tabs, the site's colour, a
+   question that waits), the keyboard is where it was, and it works */
+async function barBack() {
+  const srv = http.createServer((q, r) => { r.setHeader('Content-Type', 'text/html'); r.end(`<!doctype html><meta name="color-scheme" content="dark"><title>green</title><body style="margin:0;background:#006a3c;color:#fff"><input id="i"><script>out = ''; ask = () => navigator.geolocation.getCurrentPosition(() => out = 'given', e => out = 'error ' + e.code)</script>`); });
+  await new Promise(done => srv.listen(0, '127.0.0.1', done)); const url = `http://127.0.0.1:${srv.address().port}/`;
+  const see = `JSON.stringify({ old: !!window.OLD, tabs: [...document.querySelectorAll('.tab')].map(e => e.innerText.trim()), tint: document.documentElement.style.getPropertyValue('--tint'), strip: document.documentElement.style.getPropertyValue('--strip'), question: !document.getElementById('perm').hidden })`;
+  const look = async () => { const c = await toolbar(), v = await c.val(see, 2000); c.close(); try { return JSON.parse(v); } catch (e) { return {}; } };
+  await go(url, true); const c = await connect(await find(url, 30)); await poll(async () => (await look()).tint === 'rgb(0,106,60)', 15000);
+  await c.ev('document.getElementById("i").focus(), ask(), 1', true); await poll(async () => (await look()).question, 8000); const typing = await c.ev('document.hasFocus()'), had = await look();
+  const a = await toolbar(); await a.ev('window.OLD = 1'); a.send('Page.crash', {}, 500); await sleep(1000); a.close();
+  const same = v => v.old === false && ['tabs', 'tint', 'strip', 'question'].every(k => JSON.stringify(v[k]) === JSON.stringify(had[k])), back = await poll(async () => same(await look()), 15000), now = await look();
+  ok('the bar comes back by itself when its process ends, with the tabs, the colour and the open question', had.tabs.length > 1 && had.tint === 'rgb(0,106,60)' && had.question && !!back, JSON.stringify({ had, now }));
+  ok('the keyboard stays with the page meanwhile', !typing || await poll(() => c.ev('document.hasFocus() && document.activeElement.id === "i"'), 3000), typing ? '' : 'the page did not have it before');
+  const b = await toolbar(); await b.ev(`document.querySelector('#perm [data-pc=block]').click(), 1`); const answered = await poll(() => c.ev('out'), 5000); await b.ev(`ui.send('tab', 'new'), 1`);
+  ok('and it works: the question is answered, a tab opens', answered === 'error 1' && await poll(async () => (await look()).tabs.length === had.tabs.length + 1, 5000), answered || 'no answer'); b.close(); c.close(); srv.close();
 }
 
 /* a minimised window has no room on Windows: a page that opens in it, or that was opened a moment before, gets the size the
@@ -780,6 +792,12 @@ async function popups() {
     await click('blank');
     const a3 = await open();
     ok('pop-up blocking: an empty tab a script sends to another site is closed', !a3.includes('later'), JSON.stringify(a3));
+    // a page that closes itself, or that the page it was opened from closes: its tab goes too, and the strip still follows
+    const tabs = async () => { const tb = await toolbar(), v = await tb.ev(`document.querySelectorAll('.tab').length`); tb.close(); return v; }, had = await tabs(), n = [];
+    for (const [name, close] of [['one', () => pc.ev('w.close(), 1')], ['two', async () => { const c = await connect(await find(u => u.endsWith('/two'), 20)); await c.ev('window.close(), 1'); c.close(); }]]) {
+      await pc.ev(`w = window.open('/${name}'), 1`, true); await find(u => u.endsWith('/' + name), 20); await poll(async () => await tabs() === had + 1, 5000); n.push(await tabs()); await close(); await poll(async () => await tabs() === had, 5000); n.push(await tabs());
+    }
+    ok('a page that closes itself takes its tab with it', n.join() === [had + 1, had, had + 1, had].join(), `${had} tabs, then ${n.join(', ')}`);
     pc.close();
   } finally { srv.close(); }
 }
@@ -1302,7 +1320,7 @@ async function store() {
 const ONLY = (process.env.E2E_ONLY || '').split(',').filter(Boolean);
 const TITLE = ['e2e', LANG, KIND, ...ONLY].join(' ');
 const PARTS = {
-  smoke: async () => { await smoke(); await minimised(); await permissions(); },
+  smoke: async () => { await smoke(); await minimised(); await permissions(); await barBack(); },
   downloads,
   media: async () => { if (WIN) await mediaTest(); },
   // arablocn.com (a real third-party site, reported problem) only when diagnosing: E2E_DIAG=1

@@ -188,13 +188,7 @@ class Win {
     this.win.contentView.addChildView(this.ui);
     this.ui.webContents.loadFile(UI_FILE, { query: { lang: settings.data.lang, look: JSON.stringify(winLook(this.win)) } });   // (its first picture is in the right direction)
     this.ui.webContents.on('before-input-event', (e, input) => { if (MENUS.key(this, input) || handleKey(this, input)) e.preventDefault(); });
-    // the bar's process ended by itself (a fault in Chromium, no memory left): it is loaded again, or the window is of no use
-    let fell = 0;
-    this.ui.webContents.on('render-process-gone', (e, d) => {
-      this.bar.stop(); MENUS.gone(this); if (d.reason === 'clean-exit') return;
-      logError('bar', `${d.reason} ${d.exitCode}`); this.uiExpanded = false; this.layout();
-      setTimeout(() => { if (!this.ui.webContents.isDestroyed()) this.ui.webContents.reload(); }, Date.now() - fell > 10000 ? 0 : 5000); fell = Date.now();
-    });
+    require('./barback')(this, { log: logError, newtab: isNewtab, gone: () => { this.bar.stop(); MENUS.gone(this); DRAG.gone(this); } });
     this.ui.webContents.once('dom-ready', () => REQ.askHints(this.ui.webContents).catch(e => console.error('client hints', e.message)));
     this.ui.webContents.once('did-finish-load', () => {
       START.mark('bar'); UPD.settled();
@@ -456,7 +450,7 @@ async function openExternalAsk(tab, url) {
 }
 
 /* ---------- tab views ---------- */
-function destroyView(view) { try { if (!view.webContents.isDestroyed()) view.webContents.close(); } catch (e) {} }
+function destroyView(view) { view.ended = true; try { if (!view.webContents.isDestroyed()) view.webContents.close(); } catch (e) {} }
 
 /* fromOpener: the options Chromium hands over for a window.open / target=_blank page (keeps its opener and request) */
 const pagePrefs = win => ({
@@ -478,6 +472,12 @@ function makeView(tab, fromOpener) {
   const wc = view.webContents;
   if (tab.muted) wc.setAudioMuted(true);
 
+  // the page closed itself, or the page that opened it did (window.close(): signing in, paying): its tab goes with it
+  wc.once('destroyed', () => {
+    if (view.ended || quitting) return;   // (asleep, or its tab or window was closed first: destroyView)
+    const w = tab.win; view.ended = true; tab.view = null;
+    setImmediate(() => { if (w.win.isDestroyed()) return; try { w.win.contentView.removeChildView(view); } catch (e) {} w.closeTab(tab.id); });
+  });
   // links for other programs (mailto:, discord://, steam://...) go to Windows, like in Chrome
   wc.on('will-frame-navigate', d => {
     if (isExternalUrl(d.url)) { d.preventDefault(); openExternalAsk(tab, d.url); }
@@ -1830,7 +1830,12 @@ function setupIpc() {
   // the link a click was on (src/preload-newtab.js): pop-up blocking
   ipcMain.on('pop:gesture', (e, href) => { const t = tabOfWc(e.sender); if (t) t.gesture = { href: String(href || '').slice(0, 2048), t: Date.now() }; });
   ipcMain.on('pip:back', e => { const w = uiWin(e); const t = w && w.active(); if (t && t.pip && pip) pip.exit({ focus: true }); });
-  ipcMain.on('ui:ready', e => { const w = uiWin(e); if (w) { w.bar.start(); MENUS.ready(w); } });
+  // the bar's page is there (again, after its process ended): the site's colour, the state, and what waits for an answer
+  ipcMain.on('ui:ready', e => {
+    const w = uiWin(e); if (!w) return;
+    w.tint = null; w.bar.start(); MENUS.ready(w);
+    const q = w.permQueue && w.permQueue[0]; if (q) { clearTimeout(q.timer); showPermission(w); }
+  });
   ipcMain.on('ui:expand', (e, on) => { const w = uiWin(e); if (!w) return; w.uiExpanded = typeof on === 'number' ? on : !!on; w.layout(); });
   ipcMain.on('win', (e, cmd) => {
     const w = uiWin(e), win = w ? w.win : MEDIA.windowOf(e.sender); if (!win) return;
@@ -2146,7 +2151,7 @@ let ariaClosing = false;
 app.on('before-quit', e => {
   saveAll();
   MEDIA.close();
-  // aria2 first writes down where it stopped (about 100 ms), then the browser quits
+  // aria2 first writes down where it stopped (a third of a second), then the browser quits
   if (dl && dl.ariaRunning() && !ariaClosing) { ariaClosing = true; e.preventDefault(); dl.stopAll().finally(() => app.quit()); }
 });
 // a downloaded update is installed silently once the browser has closed
