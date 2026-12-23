@@ -58,6 +58,8 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
 - Extensions were not at work on the page 3zT started with (Dark Reader on the first page, for one): it opened before the
   scripts they put into pages had been read. It waits for them now, about a tenth of a second where a website answers
   at once. (In five test starts with two extensions, one of them was still late once.)
+- A second large download of the same name (a button pressed twice, two files called `download.zip`) broke the first one
+  when it was still running. Each has a file of its own now.
 - The tab of the new tab page was called by its Arabic name in the English interface.
 - Settings or bookmarks that could not be written because another program held the file are written again a moment later.
 - The first requests of a page could pass the blocker when they came before the word that the page had opened.

@@ -41,6 +41,20 @@ class DownloadManager {
       + [...this.ariaLive.values()].filter(x => !x.rec.paused).length;
   }
 
+  /* does another download that is running write to this file? */
+  running(p, id) {
+    const at = [...this.live].map(([k, item]) => { try { return [k, item.getSavePath()]; } catch (e) { return [k, '']; } });
+    for (const { rec } of this.ariaLive.values()) at.push([rec.id, rec.path]);
+    return at.some(([k, q]) => k !== id && q && q.toLowerCase() === p.toLowerCase());
+  }
+  /* aria2 writes beside the file: until it is done, a name can be promised without being on disk */
+  promised(p, id) { return this.running(p, id) || fs.existsSync(p + '.part'); }
+  free(p, id) {
+    const dir = path.dirname(p), ext = path.extname(p), base = path.basename(p, ext);
+    let n = 0, q = p; while (fs.existsSync(q) || this.promised(q, id)) q = path.join(dir, `${base} (${++n})${ext}`);
+    return q;
+  }
+
   // called from session 'will-download'
   handle(item, opts = {}) {
     const resumed = opts.resumeId && this.get(opts.resumeId);
@@ -54,12 +68,12 @@ class DownloadManager {
     if (opts.partition && !resumed) Object.defineProperties(rec, { partition: { value: opts.partition }, toJSON: { value: () => null } });
     if (resumed && resumed.path) item.setSavePath(resumed.path);
     else {
-      const dir = this.folder();
+      const p = path.join(this.folder(), rec.name);
       if ((this.settings.data.dlAsk !== false || opts.ask) && !opts.silent) {
         // the normal Windows save window, opened by Chromium itself (doesn't block the browser)
-        item.setSaveDialogOptions({ title: this.T('وين تبي تحفظ الملف؟', 'Where do you want to save the file?'), defaultPath: path.join(dir, rec.name) });
+        item.setSaveDialogOptions({ title: this.T('وين تبي تحفظ الملف؟', 'Where do you want to save the file?'), defaultPath: this.promised(p) ? this.free(p) : p });   // (Windows asks about a file that is there)
       } else {
-        item.setSavePath(uniquePath(path.join(dir, rec.name)));
+        item.setSavePath(this.free(p));
       }
     }
     if (!resumed) this.store.data.unshift(rec);
@@ -142,20 +156,19 @@ class DownloadManager {
     try {
       item.pause();
       await this.aria.start();
-      Object.assign(rec, { part: rec.path + '.part', ariaUrl: uri, referrer: /^https?:/i.test(opts.referrer || '') ? opts.referrer : '', ua: opts.ses.getUserAgent() });
-      for (const f of [rec.part, rec.part + '.aria2']) { try { fs.unlinkSync(f); } catch (e) {} }   // leftovers of an earlier try
+      Object.assign(rec, { part: this.free(rec.path + '.part', rec.id), ariaUrl: uri, referrer: /^https?:/i.test(opts.referrer || '') ? opts.referrer : '', ua: opts.ses.getUserAgent() });
       gid = await this.aria.call('addUri', [uri], this.ariaOptions(rec, await this.cookieFor(opts.ses, uri)));
       for (let i = 0; i < 60; i++) {   // up to 15 s for the first bytes
         await new Promise(r => setTimeout(r, 250));
-        if (item.getState() !== 'progressing') { await this.ariaDrop(gid, rec); return back('the Chromium download ended meanwhile'); }
         const s = await this.aria.call('tellStatus', gid, ['status', 'totalLength', 'completedLength', 'errorMessage']);
+        if (item.getState() !== 'progressing') { await this.ariaDrop(gid, rec); return back('the Chromium download ended meanwhile'); }
         if (s.status === 'error' || s.status === 'removed') { await this.ariaDrop(gid, rec); return back('aria2: ' + (s.errorMessage || s.status)); }
         if (+s.totalLength && +s.totalLength !== total) { await this.ariaDrop(gid, rec); return back(`a different file (${s.totalLength} != ${total})`); }
         if (+s.completedLength > 0 || s.status === 'complete') {
           // it works: Chromium's copy goes, aria2 goes on
           rec.engine = 'aria2'; rec.handing = false; rec.canResume = true;
           this.live.delete(rec.id); this.speed.delete(rec.id);
-          this.ariaLive.set(rec.id, { gid, rec });
+          this.ariaLive.set(rec.id, { gid, rec, leaving: Date.now() + 10000 });
           try { item.cancel(); } catch (e) {}
           this.store.save();
           this.ariaWatch();
@@ -193,7 +206,7 @@ class DownloadManager {
       if (!this.ariaLive.size) { clearInterval(this.ariaTimer); this.ariaTimer = null; return; }
       this.ariaBusy = true;
       try {
-        for (const [id, { gid, rec }] of [...this.ariaLive]) {
+        for (const [id, { gid, rec, leaving }] of [...this.ariaLive]) {
           let s;
           try { s = await this.aria.call('tellStatus', gid, ['status', 'totalLength', 'completedLength', 'downloadSpeed', 'errorMessage']); }
           catch (e) {   // aria2 is gone (crashed or killed): what it had stays on disk and can be continued
@@ -203,7 +216,10 @@ class DownloadManager {
           rec.total = +s.totalLength || rec.total; rec.received = +s.completedLength;
           rec.paused = s.status === 'paused'; rec.speed = rec.paused ? 0 : +s.downloadSpeed;
           if (s.status === 'complete') {
+            // Chromium deletes its own copy by name, a moment after it was stopped: the file gets the name after that
+            if (leaving > Date.now() && fs.existsSync(rec.path)) continue;
             this.ariaLive.delete(id);
+            if (fs.existsSync(rec.path) || this.running(rec.path, id)) { rec.path = this.free(rec.path, id); rec.name = path.basename(rec.path); }
             try { await this.aria.call('removeDownloadResult', gid); } catch (e) {}
             try { fs.renameSync(rec.part, rec.path); rec.state = 'completed'; }
             catch (e) { rec.state = 'interrupted'; rec.error = e.message; }
@@ -354,13 +370,6 @@ function pickName(item, hint) {
   const ext = MIME_EXT[String(item.getMimeType() || '').split(';')[0].toLowerCase()];
   if (ext && !path.extname(n)) n += ext;
   return n;
-}
-
-function uniquePath(p) {
-  if (!fs.existsSync(p)) return p;
-  const dir = path.dirname(p), ext = path.extname(p), base = path.basename(p, ext);
-  let n = 1, q; do q = path.join(dir, `${base} (${n++})${ext}`); while (fs.existsSync(q));
-  return q;
 }
 
 module.exports = { DownloadManager, nameFromDisposition, pickName, safeName };
