@@ -221,6 +221,7 @@ class DownloadManager {
             if (!this.aria.running()) { this.ariaLive.delete(id); Object.assign(rec, { state: 'interrupted', speed: 0, paused: false, end: Date.now() }); this.lost(rec); this.notify(rec, 'done'); }
             continue;
           }
+          if (!this.ariaLive.has(id)) continue;   // cancelled while aria2 was answering
           rec.total = +s.totalLength || rec.total; rec.received = +s.completedLength;
           rec.paused = s.status === 'paused'; rec.speed = rec.paused ? 0 : +s.downloadSpeed;
           if (s.status === 'complete') {
@@ -236,8 +237,8 @@ class DownloadManager {
             this.store.save(); this.notify(rec, 'done');
           } else if (s.status === 'error' || s.status === 'removed') {
             this.ariaLive.delete(id);
-            try { await this.aria.call('removeDownloadResult', gid); } catch (e) {}
             if (s.status === 'error') { Object.assign(rec, { state: 'interrupted', canResume: true, error: s.errorMessage || '', speed: 0, paused: false, end: Date.now() }); this.lost(rec); this.store.save(); this.notify(rec, 'done'); }
+            try { await this.aria.call('removeDownloadResult', gid); } catch (e) {}
           } else this.notify(rec, 'update');
         }
         if (Date.now() - lastSave > 3000) { lastSave = Date.now(); this.store.save(); }
@@ -276,7 +277,10 @@ class DownloadManager {
     this.resting = setTimeout(() => { if (this.ariaIdle() && !this.beginning.size && this.ariaRunning()) { this.ariaLive.clear(); this.aria.shutdown(); } }, 45000);
   }
   ariaRunning() { return !!(this.aria && this.aria.running()); }
-  stopAll() { return this.aria ? this.aria.shutdown() : Promise.resolve(); }
+  async stopAll() {
+    if (this.aria) await this.aria.shutdown();
+    for (const { rec } of this.ariaLive.values()) if (rec.partition && !(rec.total && rec.received >= rec.total)) this.dropPart(rec);   // (a private window's: no list is kept to continue it from)
+  }
 
   folder() {
     const d = this.settings.data.dlDir;
@@ -309,7 +313,7 @@ class DownloadManager {
   // continue a download that stopped (also after restarting the browser)
   resumeLater(rec, ses) {
     let offset = 0; try { offset = fs.statSync(rec.path).size; } catch (e) {}
-    const name = String(rec.path).toLowerCase(), other = this.store.data.some(r => r !== rec && r.path && r.path.toLowerCase() === name && r.state !== 'cancelled');   // (the file there now is that one's)
+    const name = String(rec.path).toLowerCase(), other = this.store.data.slice(0, this.store.data.indexOf(rec)).some(r => r.path && r.path.toLowerCase() === name && r.state !== 'cancelled');   // (the file there is the newest one's)
     if (!rec.path || !offset || other || !rec.urlChain || !rec.urlChain.length) { this.fetchAgain(ses, rec.url); this.remove(rec.id); return; }
     this.pendingResume = rec.id;
     ses.createInterruptedDownload({
