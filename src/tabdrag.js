@@ -22,7 +22,7 @@ function stripHit(p, except) {
 function snapZone(p) {
   const d = screen.getDisplayNearestPoint(p), b = d.bounds, wa = d.workArea, E = 6;
   const L = p.x <= b.x + E, R = p.x >= b.x + b.width - 1 - E, T = p.y <= b.y + E, B = p.y >= b.y + b.height - 1 - E;
-  const hw = Math.round(wa.width / 2), hh = Math.round(wa.height / 2);
+  const hw = Math.max(560, Math.round(wa.width / 2)), hh = Math.max(320, Math.round(wa.height / 2));   // (a window is never smaller: on a small screen it would stick out)
   if (T && L) return { x: wa.x, y: wa.y, width: hw, height: hh };
   if (T && R) return { x: wa.x + wa.width - hw, y: wa.y, width: hw, height: hh };
   if (B && L) return { x: wa.x, y: wa.y + wa.height - hh, width: hw, height: hh };

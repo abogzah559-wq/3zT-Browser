@@ -18,7 +18,7 @@ const tab = n => first.ev(`S.tabs.find(t => t.url.endsWith('/p${n}')).id`), home
 const bars = async () => { const out = []; for (const t of (await br.targets()).filter(t => /ui\/toolbar\.html/.test(t.url))) { const c = await connect(t); out.push({ c, urls: await c.ev('S.tabs.map(t => t.url).join(" ")') }); } return out; };
 
 /* out of the strip, over the left edge: the half of the screen is shown before, and taken after */
-const half = { x: area.x, y: area.y, width: Math.round(area.width / 2), height: area.height };
+const w2 = Math.max(560, Math.round(area.width / 2)), h2 = Math.max(320, Math.round(area.height / 2)), half = { x: area.x, y: area.y, width: w2, height: area.height };   // (a window's smallest size)
 await first.ev(`ui.send('tab:dragout', { id: ${await tab(3)}, offX: 200 }), 1`); await poll(async () => (await windows()).length === 2, 5000, 50); await sleep(300);
 await mouse(800, 500); await sleep(200); const out = (await windows()).find(w => !near(w.bounds, home, 2));
 ok('a tab dragged out of the strip is a window that follows the mouse', out && Math.abs(out.bounds.x - 600) < 30 && Math.abs(out.bounds.y - 478) < 30, JSON.stringify(out && out.bounds));
@@ -37,7 +37,7 @@ ok('let go over the strip of another window, it goes in there', back && await po
 
 /* a corner: a quarter; the top edge: all of the screen (without Windows there is nobody here to make a window that large) */
 const drag = async (n, x, y) => { await mouse(700, 400); await first.ev(`ui.send('tab:dragout', { id: ${await tab(n)}, offX: 200 }), 1`); await sleep(500); await mouse(x, y); await sleep(300); await first.ev(`ui.send('tab:dragend'), 1`); await sleep(1200); };
-const quarter = { x: area.x + Math.round(area.width / 2), y: area.y + Math.round(area.height / 2), width: Math.round(area.width / 2), height: Math.round(area.height / 2) };
+const quarter = { x: area.x + area.width - w2, y: area.y + area.height - h2, width: w2, height: h2 };
 await drag(3, all.x + all.width - 2, all.y + all.height - 2); ok('in a corner it takes a quarter', (await windows()).some(w => w.visible && near(w.bounds, quarter)), JSON.stringify(await windows()));
 if (process.platform === 'win32') {
 await drag(2, all.x + 700, all.y + 1);
