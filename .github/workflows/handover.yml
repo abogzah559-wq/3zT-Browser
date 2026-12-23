@@ -1,0 +1,23 @@
+name: Downloads that end while they change hands
+on:
+  push: { branches: ['check/downloads*'] }
+permissions: { contents: read }
+jobs:
+  handover:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy: { fail-fast: false, matrix: { os: [windows-2022, windows-2025], code: [before, now] } }
+    name: ${{ matrix.code }} (${{ matrix.os }})
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 5 }
+      - uses: ./.github/actions/electron
+      - if: matrix.code == 'before'
+        run: git show HEAD~2:src/downloads.js | Out-File -Encoding utf8 src/downloads.js
+      - run: |
+          $env:EXE = "$PWD\electron-bin\electron.exe"; $env:DIR = "$env:RUNNER_TEMP\ds"; $bad = 0
+          Get-ChildItem tools-cache | Select-Object Name, Length
+          node tests/handover.mjs . 150; if ($LASTEXITCODE) { $bad = 1 }
+          $env:SLOW = 20; node tests/handover.mjs . 60; if ($LASTEXITCODE) { $bad = 1 }
+          $env:SAME = 1; $env:CHUNK = 8192; $env:GAP = 3000; $env:SLOW = 50; node tests/handover.mjs . 10; if ($LASTEXITCODE) { $bad = 1 }
+          exit $bad
