@@ -714,7 +714,7 @@ async function passwordBox() {
 async function asleep() {
   const page = (u, n) => `<title>${u}</title><style>body{margin:0}</style><form action=/x><textarea name=t></textarea></form><a href="/${n}/b">b</a> <a href="/${n}/c">c</a><div style="height:6000px;background:linear-gradient(#246,#642)"></div>`;
   const srv = http.createServer((q, r) => { r.writeHead(200, { 'Content-Type': 'text/html', ...(/[13579]\//.test(q.url) ? { 'Cache-Control': 'no-store' } : {}) }); r.end(page(q.url, q.url.split('/')[1])); }).listen(8792, '127.0.0.1');
-  const at = n => `http://127.0.0.1:8792/${n}`, tab = async n => connect(await find(u => u.startsWith(at(n) + '/'), 30));
+  const at = n => `http://127.0.0.1:8792/${n}`, tab = async n => { const x = await find(u => u.startsWith(at(n) + '/'), 30); if (!x) { const t = await toolbar(); console.log('no page for', n, await t.ev('JSON.stringify(S.tabs.map(x => [x.id, x.url, x.discarded, x.loading, x.id === S.activeId]))'), JSON.stringify((await targets()).map(x => [x.type, x.url]))); for (const f of fs.readdirSync(OUT).filter(f => /log/.test(f))) console.log(f, fs.readFileSync(path.join(OUT, f), 'utf8').split('\n').filter(l => /3zT\]|rror/.test(l)).slice(-25).join('\n')); } return connect(x); };
   const ids = async () => { const t = await toolbar(); const v = JSON.parse(await t.ev(`JSON.stringify(S.tabs.filter(x => x.url.startsWith('http://127.0.0.1:8792/')).map(x => [x.id, x.url, x.discarded]))`)); t.close(); return v; };
   try {
     for (let n = 0; n < 10; n++) {

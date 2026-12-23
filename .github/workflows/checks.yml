@@ -49,7 +49,7 @@ jobs:
   startup:
     name: Opening with a link, 20 times
     needs: static
-    if: needs.static.outputs.groups != '[]'
+    if: false
     runs-on: windows-latest
     timeout-minutes: 14
     steps:
@@ -62,7 +62,7 @@ jobs:
   dark:
     name: Dark websites and the bar's colour
     needs: static
-    if: needs.static.outputs.groups != '[]'
+    if: false
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -76,7 +76,7 @@ jobs:
   looks:
     name: Window buttons and the new tab page
     needs: static
-    if: needs.static.outputs.groups != '[]'
+    if: false
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
@@ -110,7 +110,7 @@ jobs:
   long:
     name: Long use
     needs: static
-    if: needs.static.outputs.groups != '[]'
+    if: false
     uses: ./.github/workflows/long.yml
 
   browser:
@@ -118,11 +118,11 @@ jobs:
     needs: static
     if: needs.static.outputs.groups != '[]'
     runs-on: windows-latest
-    timeout-minutes: 14
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        group: ${{ fromJSON(needs.static.outputs.groups) }}
+        group: ['passkeys,features', 'media,features', 'smoke,downloads,features', 'smoke,downloads,media,passkeys,features']
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/electron

@@ -41,7 +41,7 @@ module.exports = ({ tabs, destroy, fast, isNewtab, newtab }) => {
     const p = t.pages, now = p && p.entries[p.index]; t.pages = null;
     if (!now || now.url !== t.url) return load();
     if (now.title && /^https?:/i.test(now.url)) t.title = now.title;   // (it can still say that the page had crashed)
-    wc.navigationHistory.restore(p).catch(() => {});   // (a page that came from a form is asked for plainly, never sent again)
+    console.log('[3zT] wakes', now.url, p.index, p.entries.length); wc.navigationHistory.restore(p).then(() => console.log('[3zT] awake', wc.isDestroyed() ? 'gone' : wc.getURL()), e => console.log('[3zT] wake failed', e.message, wc.isDestroyed() ? 'gone' : wc.getURL()));   // (a page that came from a form is asked for plainly, never sent again)
   }
 
   /* a tab's pages for the session file: read again only when it went somewhere */
