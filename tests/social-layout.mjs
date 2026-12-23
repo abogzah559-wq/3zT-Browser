@@ -21,7 +21,10 @@ const RESTLESS = `<style>[data-e2e="anchoring-player-column"]{transition:width .
   const col = document.querySelector('[data-e2e="anchoring-player-column"]'), host = document.querySelector('[data-e2e="anchoring-chrome-host"]'), parts = host.innerHTML; let t = 0;
   const fit = () => { col.style.width = innerWidth - (innerWidth > 1400 ? 240 : 72) + 'px'; host.innerHTML = parts; host.style.transform = innerWidth < 1100 ? 'translateX(0)' : ''; };
   addEventListener('resize', () => { clearTimeout(t); t = setTimeout(fit, 100); }); fit(); setInterval(() => col.classList.toggle('playing'), 200); }</script>`;
-const srv = http.createServer((q, r) => { r.setHeader('Content-Type', 'text/html; charset=utf-8'); r.end(PAGE + (q.url.includes('restless') ? RESTLESS : '')); }).listen(8804, '127.0.0.1');
+// a side menu: only icons in a small window, and with its own button in a large one
+const MENU = `<div id="menu" style="position:fixed;left:0;top:0;height:100%;background:#222;z-index:9"><div class="css-1-DivToggleTrigger" style="width:20px;height:20px;background:#fff"></div></div><script>{
+  const m = document.getElementById('menu'); let small = false; const fit = () => { m.style.width = innerWidth > 1300 && !small ? '240px' : '72px'; }; addEventListener('resize', fit); fit(); m.firstChild.onclick = () => { small = !small; fit(); }; }</script>`;
+const srv = http.createServer((q, r) => { r.setHeader('Content-Type', 'text/html; charset=utf-8'); r.end(PAGE + (q.url.includes('restless') ? RESTLESS : q.url.includes('menu') ? MENU : '')); }).listen(8804, '127.0.0.1');
 const WATCH = `(() => { const n = window.__n = { placed: 0, marks: 0, moves: 0, batches: 0, log: [] }, de = document.documentElement; let on = de.classList.contains('tzt-placed'), st = '';
   const vars = () => [...de.style].filter(k => k.startsWith('--tzt-')).map(k => k + de.style.getPropertyValue(k)).join(); st = vars();
   new MutationObserver(list => { let hit = false; for (const m of list) if (m.attributeName === 'data-tzt-part') { n.marks++; hit = true; }
@@ -36,10 +39,11 @@ for (const scale of (process.env.SCALES || '1,1.25,1.5').split(',')) for (const 
   const name = `scale ${scale}${restless ? ', a page that does not sit still' : ''}`, url = SITE + (restless ? '?restless' : '');
   freshProfile({ 'settings.json': { memorySaverMin: 0 } });
   const br = launch({ exe, app, port: 9446, env: { TZT_E2E: '1' }, args: [`--force-device-scale-factor=${scale}`, ...(process.platform === 'linux' ? ['--no-sandbox'] : []), url] });
-  const c = await connect(await br.find(new URL(SITE).host)); ok(`${name}: the parts are placed to begin with`, await poll(() => c.ev(`document.documentElement.classList.contains('tzt-placed')`), 15000, 200));
+  const c = await connect(await br.find(new URL(SITE).host));
   // (the page's own size, set through the protocol: the script sees the same resize events as from the window)
   const width = w => c.send('Emulation.setDeviceMetricsOverride', { width: w, height: 760, deviceScaleFactor: 0, mobile: false });
-  await width(1456); await sleep(1500); await c.ev(WATCH); if (process.env.SITE) await c.ev(LATE);
+  await width(1456); ok(`${name}: the parts are placed to begin with`, await poll(() => c.ev(`document.documentElement.classList.contains('tzt-placed')`), 15000, 200));
+  await sleep(1500); await c.ev(WATCH); if (process.env.SITE) await c.ev(LATE);
   for (const shown of [false, true]) {
     if (shown) { await take(c); await c.ev(`document.getElementById('tzt-toggle') && document.getElementById('tzt-toggle').click(), 1`); await sleep(700); const n = await take(c); ok(`${name}: the eye button changes the layout once`, n.batches === 1, JSON.stringify(n)); }
     const steps = []; for (let w = 2560; w >= 560; w -= STEP) steps.push(w); const all = [...steps, ...[...steps].reverse()];
@@ -59,6 +63,16 @@ for (const scale of (process.env.SCALES || '1,1.25,1.5').split(',')) for (const 
     console.log('side menu:', await c.ev(`JSON.stringify([...document.querySelectorAll('button, [role="button"], [class*="oggle"], [class*="ollapse"]')].filter(e => { const r = e.getBoundingClientRect(); return r.width && r.left < 260 && r.top < 90; }).map(e => { const r = e.getBoundingClientRect(); return [e.tagName, e.className, e.getAttribute('data-e2e'), e.getAttribute('aria-label'), Math.round(r.left), Math.round(r.top), Math.round(r.width)].join(' '); }))`));
     for (const w of [2000, 1456, 960, 860]) { await width(w); await sleep(1500); fs.writeFileSync(path.join(OUT, `layout-${new URL(SITE).host}-${w}.png`), Buffer.from((await c.send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64')); }
   }
+  c.close(); await br.stop();
+}
+if (!process.env.SITE) {   // the side menu gives its room to the video, whenever it opens by itself; opened by hand it stays
+  freshProfile({ 'settings.json': { memorySaverMin: 0 } });
+  const br = launch({ exe, app, port: 9446, env: { TZT_E2E: '1' }, args: [...(process.platform === 'linux' ? ['--no-sandbox'] : []), SITE + '?menu'] }), c = await connect(await br.find(new URL(SITE).host));
+  const width = w => c.send('Emulation.setDeviceMetricsOverride', { width: w, height: 760, deviceScaleFactor: 0, mobile: false }), menu = () => c.ev('document.getElementById("menu").offsetWidth');
+  await width(1000); await sleep(2000); const small = await menu(); await width(1600); await sleep(1500); const large = await menu();
+  for (const type of ['mousePressed', 'mouseReleased']) await c.send('Input.dispatchMouseEvent', { type, x: 10, y: 10, button: 'left', clickCount: 1 });
+  await sleep(1000); const opened = await menu(); await width(1700); await sleep(1500); const kept = await menu();
+  ok('a window made larger: the side menu that opens is closed, once', small === 72 && large === 72, `${small}, ${large}`); ok('opened by hand it stays open', opened === 240 && kept === 240, `${opened}, ${kept}`);
   c.close(); await br.stop();
 }
 srv.close();

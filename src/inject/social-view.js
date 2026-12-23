@@ -231,14 +231,13 @@
   // TikTok's side menu is collapsed to its icons once, when the page opens (with TikTok's own button), so the video
   // gets the room. Opened again by hand, it is left open.
   let sidebarDone = false;
+  document.addEventListener('click', (e) => { if (e.isTrusted && SITE === 'tt' && all(TT.sidebarToggle).some((b) => b.contains(e.target))) sidebarDone = true; }, true);
   function collapseSidebar() {
-    if (sidebarDone) return;
-    const tg = first(TT.sidebarToggle);
+    const tg = !sidebarDone && first(TT.sidebarToggle);
     if (!tg) return;
-    sidebarDone = true;
     let menu = tg.parentElement;
     for (let i = 0; menu && i < 8 && menu.getBoundingClientRect().height < window.innerHeight / 2; i++) menu = menu.parentElement;
-    if (menu && menu.getBoundingClientRect().width > 150) tg.click();
+    if (menu && menu.getBoundingClientRect().width > 150) { sidebarDone = true; tg.click(); }   // (in a small window it is narrow by itself)
   }
 
   // where everything goes, or null: the site's own layout stays. Nothing is written here.

@@ -554,14 +554,18 @@ function rest(){
   clearTimeout(storing); storing=setTimeout(putAway,8000);
 }
 /* a video that stands still keeps some 100 MB of pictures ready: a while later it is let go, with the one it stood at in its place.
-   (Its bytes are copied: every drawImage() of a video leaves 12 MB behind in this process.) */
+   (Its bytes are copied: where there is no graphics card every drawImage() of a video leaves 12 MB behind in this process. And
+   made as large as they are shown: a picture that is scaled again looks different from the video.) */
 async function putAway(){
   if(!film||!bgv.getAttribute('src')||bgv.readyState<2) return;
-  const src=film, f=new VideoFrame(bgv), w=f.displayWidth, h=f.displayHeight, bytes=new Uint8ClampedArray(w*h*4);
+  const src=film, f=new VideoFrame(bgv), W=f.displayWidth, H=f.displayHeight, by=Math.min(1,Math.max(innerWidth/W,innerHeight/H)*devicePixelRatio), bytes=new Uint8ClampedArray(W*H*4);
   try{ await f.copyTo(bytes,{format:'RGBA'}); }catch(e){ return; } finally{ f.close(); }
-  if(film!==src||!bgv.paused||!(away||document.hidden)) return;
-  shot.width=w; shot.height=h; shot.getContext('2d',{alpha:false}).putImageData(new ImageData(bytes,w,h),0,0);
-  shot.style.display='block'; stood=bgv.currentTime; bgv.removeAttribute('src'); bgv.load();
+  const b=await createImageBitmap(new ImageData(bytes,W,H),{resizeWidth:Math.round(W*by),resizeHeight:Math.round(H*by),resizeQuality:'low'});
+  if(film===src&&bgv.paused&&(away||document.hidden)){
+    shot.width=b.width; shot.height=b.height; shot.getContext('2d',{alpha:false}).drawImage(b,0,0);
+    shot.style.display='block'; stood=bgv.currentTime; bgv.removeAttribute('src'); bgv.load();
+  }
+  b.close();
 }
 function goOn(touched){
   clearTimeout(asking); if(document.hidden) return; away=false; tick(); document.documentElement.classList.remove('rest');
