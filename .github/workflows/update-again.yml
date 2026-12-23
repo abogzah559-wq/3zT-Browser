@@ -3,24 +3,93 @@ name: Update test, many times
 on:
   push: { branches: ['check/update-again*'] }
 permissions: { contents: read, actions: read, statuses: write }
-env: { BUILT: '51229505305' }
 jobs:
+  build:
+    name: Build
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: python -m pip install pillow
+      # Electron (the version in package.json), the download tools and the cookie-popup rules; checksums verified
+      - uses: ./.github/actions/electron
+        with: { fresh: 'true' }
+
+      - name: Install Inno Setup (6.6+ for the dark wizard)
+        shell: pwsh
+        run: |
+          choco upgrade innosetup -y --no-progress | Select-Object -Last 3
+          $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) { echo "::error title=inno::ISCC.exe not found"; exit 1 }
+          $ver = (& $iscc /? 2>&1 | Select-String 'Inno Setup' | Select-Object -First 1).ToString().Trim()
+          echo "::notice title=inno::$ver"
+          "ISCC=$iscc" >> $env:GITHUB_ENV
+          # Arabic wizard text: comes with Inno Setup; otherwise take it from the Inno Setup source repo
+          $ar = Join-Path (Split-Path $iscc) 'Languages\Arabic.isl'
+          if (Test-Path $ar) { Copy-Item $ar installer\Arabic.isl }
+          else {
+            try { Invoke-WebRequest https://raw.githubusercontent.com/jrsoftware/issrc/main/Files/Languages/Arabic.isl -OutFile installer\Arabic.isl }
+            catch { echo "::error title=inno::Arabic.isl download failed: $_"; exit 1 }
+          }
+
+      - name: Build the setup and the light update
+        shell: pwsh
+        run: |
+          function Setup($v) {
+            python scripts/build_win.py electron-bin
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            $log = & $env:ISCC installer\3zT.iss "/DAppVersion=$v" 2>&1
+            if ($LASTEXITCODE) { $t = ($log | Select-Object -Last 15) -join '%0A'; echo "::error title=iscc::$t"; exit $LASTEXITCODE }
+          }
+          # a "newer" build of the same code, version 9.9.9, used only by the update test
+          $pkg = Get-Content package.json -Raw
+          ($pkg -replace '"version":\s*"[^"]+"', '"version": "9.9.9"') | Set-Content package.json -NoNewline
+          Setup 9.9.9
+          Move-Item dist\3zT-Browser-Setup.exe "$env:RUNNER_TEMP\newer.exe"
+          $pkg | Set-Content package.json -NoNewline
+          git diff --exit-code package.json
+          if ($LASTEXITCODE) { exit 1 }
+
+          $p = $pkg | ConvertFrom-Json
+          Setup $p.version
+          # only for copies whose program file (3zT.exe: icon, Electron) is the same: "exeGen" in package.json, written to resources/exegen.txt
+          $gen = if ($p.exeGen) { $p.exeGen } else { 1 }
+          python scripts/make_app_bundle.py dist/3zT/resources/app dist/3zT-app.json "$($p.devDependencies.electron)+exe$gen"
+          Get-Item dist\3zT-Browser-Setup.exe, dist\3zT-app.json | Format-List Name,Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 3zT-windows
+          compression-level: 0
+          path: |
+            dist/3zT-Browser-Setup.exe
+            dist/3zT-app.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: newer-version
+          compression-level: 0
+          retention-days: 3
+          path: ${{ runner.temp }}/newer.exe
+
   again:
+    needs: build
     runs-on: windows-2025
-    timeout-minutes: 24
+    timeout-minutes: 26
     strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14] } }
-    name: once more ${{ matrix.n }}
+    name: repaired ${{ matrix.n }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: '22' }
       - uses: actions/download-artifact@v4
-        with: { name: 3zT-windows, path: built, run-id: '${{ env.BUILT }}', github-token: '${{ github.token }}' }
+        with: { name: 3zT-windows, path: built }
       - uses: actions/download-artifact@v4
-        with: { name: newer-version, path: newer, run-id: '${{ env.BUILT }}', github-token: '${{ github.token }}' }
+        with: { name: newer-version, path: newer }
       - name: Update, four times over
-        timeout-minutes: 20
-        env: { GH_TOKEN: '${{ github.token }}', WHERE: 'more ${{ matrix.n }}' }
+        timeout-minutes: 23
+        env: { GH_TOKEN: '${{ github.token }}', WHERE: 'repaired ${{ matrix.n }}' }
         run: |
           New-Item -ItemType Directory -Force tests\out | Out-Null
           Set-Content -Path beat.ps1 -Value @'
@@ -28,7 +97,7 @@ jobs:
           $sent = ''; $at = [DateTime]::MinValue; $failed = 0; $boot = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime
           while ($true) {
             $said = @(Get-Content tests\out\said.log -ErrorAction SilentlyContinue | Where-Object { $_ -match '^(PASS|FAIL|ROUND)' }); $l = ($said | Select-Object -Last 1) -replace '  - .*', ''
-            $rm = @(Get-ChildItem tests\out\silent-*.log -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_ -ErrorAction SilentlyContinue } | Where-Object { $_ -match 'RestartManager|Restart Manager|Shutting down|applications using|restart' }) | Select-Object -Last 2
+            $rm = @(Get-ChildItem tests\out\silent-*.log -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_ -ErrorAction SilentlyContinue } | Where-Object { $_ -match 'RestartManager|Shutting down|applications using|still running' }) | Select-Object -Last 2
             $rm = ($rm | ForEach-Object { $_ -replace '^\S+ (\S+)\s+', '$1 ' }) -join ' / '
             $now = @(Get-Service | Where-Object { $was[$_.Name] -eq 'Running' -and $_.Status -ne 'Running' } | ForEach-Object { $_.Name }) -join ','
             $t = "$(Get-Date -Format HH:mm:ss) $l | stopped: $now | $rm"; Add-Content tests\out\beat.log $t
@@ -55,4 +124,4 @@ jobs:
           Stop-Process -Id $beat.Id -ErrorAction SilentlyContinue; exit $bad
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: 'more-${{ matrix.n }}', path: tests/out/ }
+        with: { name: 'repaired-${{ matrix.n }}', path: tests/out/ }
