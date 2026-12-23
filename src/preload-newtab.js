@@ -257,8 +257,8 @@ function website(page, fold) {
     addEventListener('load', () => setTimeout(() => { for (const v of document.querySelectorAll('video')) look(v); }, 1500), { once: true });
   })();
 
-  /* ================= faster clicks: while the mouse is on a link, connect to its site
-     (address lookup + secure connection are done before you click, like Chrome) ================= */
+  /* ================= faster clicks: while the mouse is on a link, connect to its site (address lookup + secure
+     connection are done before you click, like Chrome); a page of the same website is loaded ahead (page/ahead.js) ================= */
   (() => {
     const seen = new Set(); let t = 0;
     const warm = a => {
@@ -268,7 +268,11 @@ function website(page, fold) {
       ipcRenderer.send('net:warm', u.origin);
     };
     const link = e => (e.target && e.target.closest ? e.target.closest('a[href]') : null);
-    addEventListener('pointerover', e => { if (!e.isTrusted) return; clearTimeout(t); const a = link(e); if (a) t = setTimeout(() => warm(a), 60); }, { capture: true, passive: true });
+    let ahead = page.ahead && !(navigator.connection && navigator.connection.saveData) && need('ahead');
+    addEventListener('pointerover', e => {
+      if (!e.isTrusted) return; clearTimeout(t); const a = link(e); if (!a) return; t = setTimeout(() => warm(a), 60);
+      if (ahead && a.origin === location.origin) { ahead(a); ahead = null; }
+    }, { capture: true, passive: true });
     addEventListener('pointerdown', e => { if (!e.isTrusted) return; const a = link(e); if (a) warm(a); }, { capture: true, passive: true });
   })();
 
@@ -283,29 +287,6 @@ function website(page, fold) {
   const translate = need('translate'); let language = '';
   ipcRenderer.on('tr:start', (e, l) => { language = l; translate(() => language); });
   ipcRenderer.on('tr:stop', () => { language = ''; });
-
-  /* --- very fast mode: start loading a link the moment the mouse rests on it --- */
-  if (page.fast) {
-    const done = new Set();
-    const SKIP = /log-?out|sign-?out|log-?off|delete|remove|unsubscribe|cart|checkout|\.(zip|exe|msi|rar|7z|pdf|mp4|mkv|iso)(\?|$)/i;
-    const prefetch = href => {
-      try {
-        const u = new URL(href, location.href);
-        if (u.origin !== location.origin || !/^https?:$/.test(u.protocol) || SKIP.test(u.href)) return;
-        u.hash = ''; const k = u.href;
-        if (k === location.href.split('#')[0] || done.has(k) || done.size > 40) return;
-        done.add(k);
-        const l = document.createElement('link'); l.rel = 'prefetch'; l.href = k; (document.head || document.documentElement).appendChild(l);
-      } catch (e) {}
-    };
-    let hoverT = 0;
-    document.addEventListener('mouseover', e => {
-      const a = e.target && e.target.closest && e.target.closest('a[href]'); if (!a) return;
-      clearTimeout(hoverT); hoverT = setTimeout(() => prefetch(a.href), 65);
-    }, { capture: true, passive: true });
-    document.addEventListener('mouseout', () => clearTimeout(hoverT), { capture: true, passive: true });
-    document.addEventListener('mousedown', e => { const a = e.target && e.target.closest && e.target.closest('a[href]'); if (a) prefetch(a.href); }, { capture: true, passive: true });
-  }
 
   /* memory saver: a page holding text the user typed and has not sent is not put to sleep (main.js, canSleep).
      Only the state change is reported, never the text. */

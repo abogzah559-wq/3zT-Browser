@@ -1,6 +1,12 @@
 <!-- Arabic release notes, shown inside the browser ("Updated" note → Details) for the Arabic interface.
      Not part of the public changelog; the release workflow embeds the matching section as a hidden comment. -->
 
+## 0.24.0
+
+- الصفحات تفتح أسرع داخل نفس الموقع: إذا وقفت الماوس على رابط، يبدأ المتصفح يحمّل صفحته قبل ما تضغط. وما يسوي كذا مع روابط الخروج والسلة والملفات، ولا وأنت على البطارية.
+- شغل المتصفح داخل المواقع صار أخف بكثير، وشريط التبويبات ما عاد ينرسم من جديد مع كل حركة.
+- السجل صار ينحفظ بدون ما يوقف المتصفح ولا لحظة، وسجلك القديم ينتقل لحاله.
+
 ## 0.23.0
 
 - المتصفح صار يفتح أسرع: النافذة تطلع أول، والباقي يتحمّل وراها.

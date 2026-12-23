@@ -12,7 +12,7 @@
  * for then (`page:part`), and nothing waits for it.
  *   host: what it needs of the browser (main.js)
  */
-const { ipcMain, session } = require('electron');
+const { ipcMain, session, powerMonitor } = require('electron');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
@@ -69,7 +69,7 @@ function ytCfg() {
 function siteParts(h, out) {
   const d = settings.data, social = socialSite(h);
   let late = '';
-  out.fast = host.fast;
+  out.ahead = !isYT(h) && !social && (ownLinks.get(siteOf(h) || h) || 0) < 3 && (host.fast || !powerMonitor.isOnBatteryPower());
   out.fold = d.adblock !== false && !allowed(h);
   out.after = d.reader !== false || (d.cookiePopups !== false && !allowed(h));
   if (isYT(h) || (process.env.TZT_E2E && h === 'yt.localhost')) late += code('youtube-idle');   // (the tests' stand-in for YouTube)
@@ -124,9 +124,18 @@ ipcMain.on('page:boot', (e, named) => {
   EXT.whenRead(() => { try { e.returnValue = out; } catch (x) {} });   // (the first page of a start; it may be gone by then)
 });
 
+/* websites that answer clicks on their links themselves: nothing is loaded ahead there (page/ahead.js). Site -> how many
+   clicks more it answered than it left to the browser */
+const ownLinks = new Map();
+ipcMain.on('ahead:click', (e, own) => {
+  const h = senderHost(e), k = siteOf(h) || h; if (!k) return;
+  if (ownLinks.size > 500) ownLinks.clear();
+  ownLinks.set(k, Math.max(0, (ownLinks.get(k) || 0) + (own ? 1 : -1)));
+});
+
 /* the parts a page asks for later, with what they need to know */
 const PARTS = {
-  passwords: () => ({}), translate: () => ({}),
+  passwords: () => ({}), translate: () => ({}), ahead: () => ({ wait: host.fast ? 65 : 100 }),
   'empty-slots': (h, top) => ({ collapse: top && settings.data.adblock !== false && !allowed(h) }),
   'after-load': h => ({ reader: settings.data.reader !== false, cookies: settings.data.cookiePopups !== false && !allowed(h) })
 };

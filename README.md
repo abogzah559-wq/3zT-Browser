@@ -119,6 +119,10 @@ delete it.
   play/pause and a seek bar; on YouTube and YouTube Music also previous/next track. The tab stays in the
   strip and shows a "bring it back" note in its place.
 - Address bar with history, previous searches and Google suggestions; preconnects to likely targets.
+- The page of a link on the same website is loaded ahead once the mouse has rested on it (Chromium's prefetch, one at a
+  time), and opened from memory when it is clicked. Not for links that do something (signing out, a cart, a vote, a
+  file), not on battery in the normal mode, not with data saving on, and not on websites that open their links
+  themselves. Electron keeps no pages for going back (bfcache) and does not open a page it rendered ahead (prerender).
 - Page and frame loads carry the engine's User-Agent Client Hints (`Sec-CH-UA`…), which Electron otherwise sends
   only with subresources; their absence on navigations is what bot checks flag as automated traffic.
 - In-page translation (Google Translate), find in page, per-site zoom, printing, full screen,
@@ -336,7 +340,10 @@ src/
                        goes back to the version before when an update cannot start, and loads main.js
   main.js              main process: windows, tabs, toolbar state, settings, permissions, IPC,
                        reader view, tab previews and search
+  uistate.js           what the toolbar is told as it changes
+  requests.js          the look at each network request: the blocker, link cleaning, client hints, sign-in pages
   settings.js          the settings file; store.js reads and saves this and the other JSON files
+  history.js           the history (history.ndjson: a line for each visit)
   startlog.js          how long each start took (logs/startup.jsonl)
   extensions.js        extensions from Chrome, the Web Store and folders (ext-import.js adapts them to Electron,
                        crx.js opens a downloaded package)
@@ -346,9 +353,11 @@ src/
   default-browser.js   3zT as a browser of Windows
   pip.js               picture in picture: the tab's page moves into a small framed window showing only
                        the video (ui/pip.html draws the frame and controls, preload-pip.js its bridge)
-  preload-newtab.js    preload for every tab: the internal pages' API, and in websites the isolated-world
-                       features (YouTube, TikTok/Instagram quality, passkey policy, reader detection,
-                       cookie-popup handling)
+  preload-newtab.js    preload for every tab: the internal pages' API, and in websites what every page uses, in a world of
+                       its own (dark websites, link hints, text being typed)
+  pageboot.js          what a page is answered when it opens, and the parts it asks for later
+  page/                those parts: YouTube, TikTok/Instagram quality, passkeys, fingerprinting, passwords, translation,
+                       reader view, cookie popups, empty ad slots, loading the next page ahead
   preload-ui.js        allow-listed bridge for the toolbar
   features.js          SponsorBlock, Return YouTube Dislike, Clean YouTube, Twitch
   adblock.js           EasyList / EasyPrivacy host matcher with resource types
@@ -512,7 +521,7 @@ Everything is stored locally in `%APPDATA%\3zT Browser`:
 | Path | Contents |
 |---|---|
 | `settings.json` | Settings |
-| `bookmarks.json`, `history.json`, `favicons.json` | Bookmarks, history, site icons (kept at 32 px) |
+| `bookmarks.json`, `history.ndjson`, `favicons.json` | Bookmarks, history, site icons (kept at 32 px) |
 | `session.json` | Open windows and tabs |
 | `downloads.json` | Downloads list |
 | `dark-sites.json` | Which of the last 2,000 websites are dark by themselves (cleared with the history), and those you want as they were made |

@@ -620,6 +620,36 @@ async function clientHints() {
   } finally { srv.close(); }
 }
 
+/* the next page of the same website is on its way before its link is clicked - and nothing that does something is */
+async function nextPage() {
+  const LINKS = ['/next', '/vote?id=3&how=up', '/logout', '/setup.zip', '/other?x', '/own'];
+  let seen = [];
+  const srv = http.createServer((q, r) => {
+    if (q.url !== '/favicon.ico') seen.push(`${q.url} ${q.headers['sec-purpose'] ? 'ahead' : 'asked'}`);
+    // (as many websites: nothing stored, and no scripts but its own)
+    r.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store', 'Content-Security-Policy': "script-src 'nonce-x'; require-trusted-types-for 'script'" });
+    setTimeout(() => r.end(`<title>${q.url}</title><style>a{display:block;height:50px}</style>${LINKS.map(l => `<a href="${l}">${l}</a>`).join('')}<a href="http://localhost:8793/away">away</a>
+      <script nonce=x>document.links[5].onclick = e => { e.preventDefault(); history.pushState(0, '', '/in-place'); };</script>`), q.url.startsWith('/first') ? 0 : 500);
+  }).listen(8793, '127.0.0.1');
+  try {
+    await go('http://127.0.0.1:8793/first', true); let c = await connect(await find(u => u.includes(':8793/first'), 30)); await sleep(1500);
+    const mouse = (type, x, y) => c.send('Input.dispatchMouseEvent', { type, x, y, ...(type === 'mouseMoved' ? {} : { button: 'left', clickCount: 1 }) });
+    const over = async (i, ms = 900) => {
+      const [x, y] = JSON.parse(await c.ev(`(() => { const r = document.links[${i}].getBoundingClientRect(); return JSON.stringify([Math.round(r.left + 20), Math.round(r.top + 15)]); })()`));
+      await mouse('mouseMoved', 600, 500); await mouse('mouseMoved', x, y); await sleep(ms); return [x, y];
+    };
+    const click = async at => { for (const type of ['mousePressed', 'mouseReleased']) await mouse(type, ...at); };
+    seen = []; for (const i of [1, 2, 3, 6]) await over(i);
+    ok('loading ahead: a vote, signing out, a file and another website are never asked for without a click', !seen.length, JSON.stringify(seen));
+    await over(4); const at = await over(0), t = Date.now(); await click(at);
+    const there = await poll(() => c.ev(`location.pathname === '/next' && document.readyState !== 'loading' && JSON.stringify(performance.getEntriesByType('navigation')[0].deliveryType)`).catch(() => ''), 5000, 10), ms = Date.now() - t;
+    ok('loading ahead: the page of the link under the mouse is there when it is clicked, asked for once', /prefetch/.test(there || '') && ms < 400 && JSON.stringify(seen) === '["/other?x ahead","/next ahead"]', `${ms} ms (the website takes 500), ${JSON.stringify(seen)}`);
+    await click(await over(5)); await sleep(400); await click(await over(5)); await sleep(500); seen = []; await over(4);
+    ok('loading ahead: stops on a website that opens its links itself', !seen.length && await c.ev(`location.pathname`) === '/in-place', JSON.stringify(seen));
+    c.close();
+  } finally { srv.close(); }
+}
+
 /* pop-up ads: a script opening another site on a click is stopped; a link, the same site, and sign-in windows are not */
 async function popups() {
   const page = `<title>pop</title><style>button,a{display:block;width:300px;height:60px;margin:8px}</style>
@@ -1176,7 +1206,7 @@ const PARTS = {
   media: async () => { if (WIN) await mediaTest(); },
   // arablocn.com (a real third-party site, reported problem) only when diagnosing: E2E_DIAG=1
   passkeys: async () => { if (WIN && process.env.E2E_DIAG) await arablocn(); if (WIN) await passkeys(); },
-  features: async () => { makeClip(); await clientHints(); await popups(); await adSlots(); await tint(); await darkSwitch(); await song(); await ytIdle(); await privacy(); await features(); },
+  features: async () => { makeClip(); await clientHints(); await nextPage(); await popups(); await adSlots(); await tint(); await darkSwitch(); await song(); await ytIdle(); await privacy(); await features(); },
   social: async () => { makeClip(); await socialView(); },
   store: async () => { if (STORE) await store(); }
 };

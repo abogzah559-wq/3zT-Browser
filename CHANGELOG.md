@@ -2,6 +2,24 @@
 
 All notable changes to 3zT, newest first. Release notes are generated from this file.
 
+## 0.24.0
+
+### Added
+- The next page of a website is loaded ahead when the mouse rests on its link, one at a time, and opened from memory
+  when it is clicked. Links that do something (signing out, a cart, a vote, a file) are never asked for without a click,
+  and nothing is loaded ahead on battery, with data saving on, or on websites that open their links themselves.
+
+### Changed
+- A web page waits for one short answer of the browser instead of two or more; what a page does not use at once (passwords, translation,
+  empty ad slots, reader view, cookie popups) reaches it when it is needed. What 3zT puts into a page is a quarter of
+  what it was, and frames of the page's own website ask nothing.
+- The browser looks at a network request once, not twice, unless a page is opened.
+- The toolbar is told what changed, not everything again: with 30 tabs, about 1% of what was sent before while a page
+  loads. A tab keeps its element, so nothing in the strip is made anew.
+- Files are saved while the browser goes on (only closing it waits for them), always beside the file and then renamed
+  over it. History is one line added for each page instead of a file of up to 1 MB written whole. The history of the
+  versions before is taken over; its old file stays beside it, as `history.json.bak`, for one version.
+
 ## 0.23.0
 
 ### Added
