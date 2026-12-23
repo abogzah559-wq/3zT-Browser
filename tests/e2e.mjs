@@ -650,6 +650,39 @@ async function nextPage() {
   } finally { srv.close(); }
 }
 
+/* a tab that slept comes back as it was: where it was scrolled to, its back pages, and what was in its form */
+async function asleep() {
+  const page = (u, n) => `<title>${u}</title><style>body{margin:0}</style><form action=/x><textarea name=t></textarea></form><a href="/${n}/b">b</a> <a href="/${n}/c">c</a><div style="height:6000px;background:linear-gradient(#246,#642)"></div>`;
+  const srv = http.createServer((q, r) => { r.writeHead(200, { 'Content-Type': 'text/html', ...(/[13579]\//.test(q.url) ? { 'Cache-Control': 'no-store' } : {}) }); r.end(page(q.url, q.url.split('/')[1])); }).listen(8792, '127.0.0.1');
+  const at = n => `http://127.0.0.1:8792/${n}`, tab = async n => connect(await find(u => u.startsWith(at(n) + '/'), 30));
+  const ids = async () => { const t = await toolbar(); const v = JSON.parse(await t.ev(`JSON.stringify(S.tabs.filter(x => x.url.startsWith('http://127.0.0.1:8792/')).map(x => [x.id, x.url, x.discarded]))`)); t.close(); return v; };
+  try {
+    for (let n = 0; n < 10; n++) {
+      await go(at(n) + '/a', true); let c = await tab(n); await poll(() => c.ev(`document.readyState === 'complete'`), 8000, 100); await sleep(200);   // (a page left before it has loaded is no page to go back to)
+      for (const l of ['b', 'c']) { await c.ev(`document.querySelector('a[href$="/${l}"]').click(),1`, true).catch(() => {}); await poll(() => c.ev(`location.pathname.endsWith('/${l}') && document.readyState === 'complete'`).catch(() => false), 8000, 100); await sleep(200); }
+      await c.ev(`document.forms[0].t.value = 'text ${n}', scrollTo(0, ${1000 + n * 300}), 1`); c.close();
+    }
+    await go('3zt://tasks', true); const tasks = await connect(await find('tasks.html', 30)); await sleep(1500);
+    for (const [id] of await ids()) await tasks.ev(`tzt.sleepTab(${id})`);
+    const slept = (await ids()).filter(x => x[2]).length, back = []; tasks.close();
+    for (const [id, url] of await ids()) {
+      const t = await toolbar(); await t.ev(`ui.send('tab', 'activate', ${id}), 1`); const n = +url.split('/')[3], c = await tab(n);
+      const v = JSON.parse(await poll(() => c.ev(`document.readyState === 'complete' && scrollY > 0 && JSON.stringify([Math.round(scrollY), history.length, document.forms[0].t.value, location.pathname])`).catch(() => ''), 6000, 100) || '[]');
+      await t.ev(`ui.send('tab', 'back'), 1`); const b = await poll(() => c.ev(`location.pathname.endsWith('/b') && 1`).catch(() => 0), 5000, 100);
+      back.push(Math.abs(v[0] - (1000 + n * 300)) <= 50 && v[1] === 3 && v[2] === 'text ' + n && v[3] === `/${n}/c` && !!b ? 'ok' : JSON.stringify([n, v, b])); c.close(); t.close();
+    }
+    ok('tabs that slept come back where they were scrolled to, with their back pages and the text in their forms', slept === 10 && back.filter(x => x === 'ok').length === 10, `${slept} slept, ${back.join(' ')}`);
+    // and after a restart: the back pages, without what was typed
+    await sleep(1500); await br.quit(); const file = fs.readFileSync(path.join(PROFILE, 'session.json'), 'utf8'); await start();
+    const t = await toolbar(); await poll(() => t.ev('S.tabs.length > 5'), 10000, 200);
+    const [id, url] = (await ids())[0]; await t.ev(`ui.send('tab', 'activate', ${id}), 1`); const c = await tab(url.split('/')[3]); await poll(() => c.ev(`document.readyState === 'complete'`), 8000, 100);
+    await poll(() => t.ev('S.canGoBack'), 5000, 100); await t.ev(`ui.send('tab', 'back'), 1`);
+    const b = await poll(() => c.ev(`location.pathname.endsWith('/a') && location.pathname`).catch(() => ''), 6000, 100);
+    ok('after a restart a tab still goes back to the pages before; nothing typed is in the session file', b === `/${url.split('/')[3]}/a` && !/text \d|pageState/.test(file), `${url} → ${b}, ${file.length} characters`);
+    await t.ev(`S.tabs.filter(x => x.url.startsWith('http://127.0.0.1:8792/') || !x.url).slice(1).forEach(x => ui.send('tab', 'close', x.id)), 1`); c.close(); t.close();
+  } finally { srv.close(); }
+}
+
 /* pop-up ads: a script opening another site on a click is stopped; a link, the same site, and sign-in windows are not */
 async function popups() {
   const page = `<title>pop</title><style>button,a{display:block;width:300px;height:60px;margin:8px}</style>
@@ -1206,7 +1239,7 @@ const PARTS = {
   media: async () => { if (WIN) await mediaTest(); },
   // arablocn.com (a real third-party site, reported problem) only when diagnosing: E2E_DIAG=1
   passkeys: async () => { if (WIN && process.env.E2E_DIAG) await arablocn(); if (WIN) await passkeys(); },
-  features: async () => { makeClip(); await clientHints(); await nextPage(); await popups(); await adSlots(); await tint(); await darkSwitch(); await song(); await ytIdle(); await privacy(); await features(); },
+  features: async () => { makeClip(); await clientHints(); await nextPage(); await asleep(); await popups(); await adSlots(); await tint(); await darkSwitch(); await song(); await ytIdle(); await privacy(); await features(); },
   social: async () => { makeClip(); await socialView(); },
   store: async () => { if (STORE) await store(); }
 };

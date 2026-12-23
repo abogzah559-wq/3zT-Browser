@@ -7,10 +7,11 @@
  * colour, or none.
  */
 const { hostOf } = require('./urls');
+const Kept = require('./kept');
 
 const WORLD = 1998, AGAIN_MS = 400;
-const cache = new Map();   // "host state" -> [r,g,b], or 'none'
-const last = new Map();    // host -> the state its last page had: what a new page of it is taken for until it has told
+const cache = new Kept(500);   // "host state" -> [r,g,b], or 'none'
+const last = new Kept(500);    // host -> the state its last page had: what a new page of it is taken for until it has told
 const light = c => (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) / 255 > 0.6;
 
 /* <meta name="theme-color"> as [r,g,b], two frames after now (what was just decided is on screen by then) */
@@ -63,7 +64,6 @@ async function read(tab, key, shown) {
     if (!still()) return;                            // read again when it is shown again
     if (col === undefined) { dark.missed = (dark.missed || 0) + 1; return; }
     if (!col && Array.isArray(theme)) col = theme;   // (Chromium darkens light sites, but not their declared colour)
-    if (cache.size > 500) { cache.clear(); last.clear(); }             // (a long session: kept small)
     cache.set(key, col && !(darkPage && light(col)) ? col : 'none');
   } catch (e) { dark.missed = (dark.missed || 0) + 1; } finally { tab.tintBusy = false; }
 }

@@ -111,6 +111,13 @@ const ms = v => Math.max(0, v / 1e6 - 10);   // (the timer itself runs every 10 
 const DO = {
   read: async () => ({ ...c, started: T0, preloadBytes, for: Date.now() - c.at, loop: { p50: ms(loop.percentile(50)), p99: ms(loop.percentile(99)), max: ms(loop.max) }, heap: v8.getHeapStatistics().used_heap_size, processes: app.getAppMetrics().map(p => ({ pid: p.pid, type: p.type, name: p.name || p.serviceName || '', privateKB: p.memory.privateBytes, workingSetKB: p.memory.workingSetSize })), pages: await pages() }),
   reset: async () => { reset(); await pages(true); return {}; },
+  // everything that is listened to for as long as the browser runs, and what is open
+  listeners: () => {
+    const { nativeTheme, powerMonitor, screen, session } = electron, count = o => o.eventNames().reduce((a, e) => a + o.listenerCount(e), 0);
+    global.gc && global.gc();
+    return { app: count(app), ipcMain: count(ipcMain), nativeTheme: count(nativeTheme), powerMonitor: count(powerMonitor), screen: count(screen), session: count(session.defaultSession), process: count(process),
+      contents: webContents.getAllWebContents().length, windows: BaseWindow.getAllWindows().length, heap: Math.round(v8.getHeapStatistics().used_heap_size / 104857.6) / 10 };
+  },
   heap: q => { global.gc && global.gc(); return { file: v8.writeHeapSnapshot(q.get('file')) }; },
   windows: () => ({ windows: BaseWindow.getAllWindows().map(w => ({ visible: w.isVisible(), bounds: w.getBounds(), title: w.getTitle() })), contents: webContents.getAllWebContents().map(w => ({ type: w.getType(), pid: w.getOSProcessId(), url: w.getURL().slice(0, 160) })) }),
   size: q => { const w = BaseWindow.getAllWindows().find(x => x.isVisible()); w.setSize(+q.get('w'), +q.get('h')); return w.getBounds(); }

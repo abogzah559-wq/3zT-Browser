@@ -6,6 +6,7 @@
 const { app, session, dialog, nativeImage, webContents } = require('electron');
 const fs = require('fs');
 const path = require('path');
+const Kept = require('./kept');
 const { settings, T } = require('./settings');
 const { profiles, readExtStorage } = require('./chrome-import');
 const EXT = require('./ext-import');
@@ -32,7 +33,7 @@ async function loadExtensionDir(dir) {
   // websites only: never our new tab / toolbar (file:// pages)
   return extApi().loadExtension(folderOf(dir), { allowFileAccess: false });
 }
-const icons = new Map();   // path + version -> its picture (the bar asks for it with every change)
+const icons = new Kept(100);   // path + version -> its picture (the bar asks for it with every change)
 function extIcon(ext) {
   const key = ext.path + ' ' + ext.version;
   if (!icons.has(key)) icons.set(key, readIcon(ext));

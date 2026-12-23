@@ -8,6 +8,7 @@
 const { app, BrowserWindow, dialog, ipcMain, net, screen, session, shell } = require('electron');
 const fs = require('fs');
 const path = require('path');
+const Kept = require('./kept');
 const { pathToFileURL } = require('url');
 const { settings, T } = require('./settings');
 const { site: siteOf } = require('./domains');
@@ -56,7 +57,7 @@ function open(url, partition) {
   mw.loadFile(MEDIA_FILE);
   return mw;
 }
-const mediaSaved = new Set();     // jobs already added to the downloads list
+const mediaSaved = new Kept(500); // jobs already added to the downloads list
 const trimOwners = new Map();     // list id -> { proc } of a running trim (for Cancel)
 /* The preview player can't send a site's own headers, so for such a site it plays ztpv://p/<random> instead: that is
    answered here with the site's file, fetched with those headers (seeking works: the Range header is passed on).
@@ -90,7 +91,7 @@ function mediaEngine() {
     log: (...a) => console.log('[3zT media]', ...a),
     onChange: job => {
       if (job && job.state === 'done' && job.file && !mediaSaved.has(job.id)) {
-        mediaSaved.add(job.id);
+        mediaSaved.set(job.id, true);
         const rec = host.dl().addFile({ name: path.basename(job.file), path: job.file, url: job.url, partition: job.partition || null });
         rec.winId = job.winId || null;
         host.dlNotify(rec, 'start'); host.dlNotify(rec, 'done');

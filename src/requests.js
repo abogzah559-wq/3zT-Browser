@@ -8,6 +8,7 @@
 const { app, webContents } = require('electron');
 const { settings } = require('./settings');
 const { hostOf } = require('./urls');
+const Kept = require('./kept');
 
 const FIREFOX_UA = process.platform === 'win32'
   ? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:145.0) Gecko/20100101 Firefox/145.0'
@@ -37,15 +38,14 @@ function pageOf(d) {
 
 /* ---------- addresses asked for by sending a form ----------
    A download from one can't be fetched again by another program, so it stays in Chromium (downloads.js) */
-const nonGet = new Map();
-function noteNonGet(u) { nonGet.set(u, Date.now()); if (nonGet.size > 200) nonGet.delete(nonGet.keys().next().value); }
+const nonGet = new Kept(200);
 const posted = chain => chain.some(u => { const t = nonGet.get(u); return t && Date.now() - t < 10 * 60000; });
 
 /* ---------- before a request is sent ---------- */
 let saving = null;   // the running total is kept in memory and written at most once a minute
 function before(d, cb) {
   const { url, resourceType: type, method } = d;
-  if (method !== 'GET' && method !== 'HEAD') noteNonGet(url);
+  if (method !== 'GET' && method !== 'HEAD') nonGet.set(url, Date.now());
   if (type === 'mainFrame') {
     // a page about to open: without the tracking parts of its address (utm_source, fbclid...), or straight to the
     // real address of a tracking redirect

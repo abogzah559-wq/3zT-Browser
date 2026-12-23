@@ -14,6 +14,7 @@
  */
 const { ipcMain, session, powerMonitor } = require('electron');
 const crypto = require('crypto');
+const Kept = require('./kept');
 const fs = require('fs');
 const path = require('path');
 const { settings } = require('./settings');
@@ -126,10 +127,9 @@ ipcMain.on('page:boot', (e, named) => {
 
 /* websites that answer clicks on their links themselves: nothing is loaded ahead there (page/ahead.js). Site -> how many
    clicks more it answered than it left to the browser */
-const ownLinks = new Map();
+const ownLinks = new Kept(500);
 ipcMain.on('ahead:click', (e, own) => {
   const h = senderHost(e), k = siteOf(h) || h; if (!k) return;
-  if (ownLinks.size > 500) ownLinks.clear();
   ownLinks.set(k, Math.max(0, (ownLinks.get(k) || 0) + (own ? 1 : -1)));
 });
 
