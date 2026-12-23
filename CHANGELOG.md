@@ -19,6 +19,17 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
 - Files are saved while the browser goes on (only closing it waits for them), always beside the file and then renamed
   over it. History is one line added for each page instead of a file of up to 1 MB written whole. The history of the
   versions before is taken over; its old file stays beside it, as `history.json.bak`, for one version.
+- A tab that went to sleep comes back as it was: scrolled to the same place, with its back and forward pages and what was
+  typed into its forms. It used to be loaded again from the top. What was typed stays in memory only.
+- The new tab page stands still when nobody has touched the computer for a minute, when its window is minimised or when
+  another window covers it, and goes on from the same picture at the first touch. Its video gives back the memory it
+  holds while it stands still.
+- The program that downloads large files ends 45 seconds after the last download, not with the browser.
+- AdGuard's YouTube rules are read while they arrive; reading the list in one piece took some 150 MB for half a minute.
+- Everything 3zT remembers while it runs has a limit, so a session of days takes no more than one of hours.
+
+### Fixed
+- A tab dragged to an edge of the screen left an invisible window behind.
 
 ## 0.23.0
 

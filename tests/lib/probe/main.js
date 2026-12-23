@@ -107,6 +107,7 @@ async function pages(clear) {
 
 app.on('second-instance', () => c.second.push(Date.now()));
 
+let cover;
 const ms = v => Math.max(0, v / 1e6 - 10);   // (the timer itself runs every 10 ms)
 const DO = {
   read: async () => ({ ...c, started: T0, preloadBytes, for: Date.now() - c.at, loop: { p50: ms(loop.percentile(50)), p99: ms(loop.percentile(99)), max: ms(loop.max) }, heap: v8.getHeapStatistics().used_heap_size, processes: app.getAppMetrics().map(p => ({ pid: p.pid, type: p.type, name: p.name || p.serviceName || '', privateKB: p.memory.privateBytes, workingSetKB: p.memory.workingSetSize })), pages: await pages() }),
@@ -124,6 +125,13 @@ const DO = {
   cursor: q => { const p = { x: +q.get('x'), y: +q.get('y') }; electron.screen.getCursorScreenPoint = () => p; return { ...p, area: electron.screen.getDisplayNearestPoint(p).workArea, all: electron.screen.getDisplayNearestPoint(p).bounds }; },
   heap: q => { global.gc && global.gc(); return { file: v8.writeHeapSnapshot(q.get('file')) }; },
   windows: () => ({ windows: BaseWindow.getAllWindows().map(w => ({ visible: w.isVisible(), bounds: w.getBounds(), title: w.getTitle() })), contents: webContents.getAllWebContents().map(w => ({ type: w.getType(), pid: w.getOSProcessId(), url: w.getURL().slice(0, 160) })) }),
+  // the browser's window put away, or another one over all of it (on=0: gone again)
+  minimise: q => { const w = BaseWindow.getAllWindows().find(x => x.isVisible() || x.isMinimized()); if (q.get('on') === '0') { w.restore(); w.focus(); } else w.minimize(); return {}; },
+  cover: q => {
+    if (q.get('on') === '0') { cover.destroy(); return {}; }
+    const w = BaseWindow.getAllWindows().find(x => x.isVisible()), { workArea } = electron.screen.getDisplayMatching(w.getBounds());
+    cover = new BaseWindow({ ...workArea, frame: false, backgroundColor: '#336699', show: false }); cover.setBounds(workArea); cover.show(); return { cover: cover.getBounds(), browser: w.getBounds() };
+  },
   size: q => { const w = BaseWindow.getAllWindows().find(x => x.isVisible()); w.setSize(+q.get('w'), +q.get('h')); return w.getBounds(); }
 };
 if (process.env.TZT_PROBE) http.createServer(async (q, r) => {

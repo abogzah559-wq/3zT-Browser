@@ -51,11 +51,16 @@ process and background page.
 - **No background services.** No account, sync, telemetry, component updater or Chromium background
   networking (`--disable-background-networking`); no media-router or optimization-hints services.
 - **Load on demand.** Features such as the reader view and the video downloader load their code only
-  when they are used, and the downloader's tools run only while a job is active.
-- **Sleeping tabs.** Tabs left unused for a configurable time (5–60 minutes) release their memory and
-  reload when selected. A tab is kept awake while it plays sound, uses the camera, microphone or screen, is
-  starting a download, or holds text typed into the page and not yet sent. Pinned tabs wait twice as long. When
-  the computer runs short of memory, the idle tab using the most sleeps first.
+  when they are used, and the downloader's tools run only while a job is active. The engine for large files ends
+  45 seconds after the last one.
+- **Still when nobody looks.** The new tab page stops moving when the computer has not been touched for a minute, when
+  its window is minimised or when another window covers it, gives back the memory of its video, and goes on from the
+  same picture at the first touch. What 3zT adds to web pages rests while a tab is hidden.
+- **Sleeping tabs.** Tabs left unused for a configurable time (5–60 minutes) release their memory. When
+  selected they come back scrolled to the same place, with their back and forward pages. A tab is kept awake while it
+  plays sound, uses the camera, microphone or screen, is starting a download, or holds text typed into the page and not
+  yet sent. Pinned tabs wait twice as long. When the computer runs short of memory, the idle tab using the most sleeps
+  first.
 
 Two performance modes are available in Settings:
 
@@ -139,7 +144,7 @@ delete it.
   fonts can be from Google Fonts, installed on the computer or a file of your own. The clock and the date are centred by
   their visible shape with every font.
 - A moving background (a video, a picture of your own, or one of the drawn themes). It stops while the page is not on
-  screen.
+  screen, and while nobody is at the computer.
 - The search box sends to Google, and its AI button (or Ctrl+Enter) to an assistant: ChatGPT, Gemini or Google AI, chosen
   from the list beside it. Gemini takes no text from an address, so the text is copied and the page says to paste it. A
   picture pasted into the box is handled the same way.
@@ -340,10 +345,14 @@ src/
                        goes back to the version before when an update cannot start, and loads main.js
   main.js              main process: windows, tabs, toolbar state, settings, permissions, IPC,
                        reader view, tab previews and search
+  tabsleep.js          tabs that sleep and come back as they were
+  tabdrag.js           a tab dragged out of the strip, to the edges of the screen or into another window
+  presence.js          is anybody at the computer? (the new tab page rests when not)
   uistate.js           what the toolbar is told as it changes
   requests.js          the look at each network request: the blocker, link cleaning, client hints, sign-in pages
   settings.js          the settings file; store.js reads and saves this and the other JSON files
   history.js           the history (history.ndjson: a line for each visit)
+  kept.js              a list with a limit, for everything that is remembered while the browser runs
   startlog.js          how long each start took (logs/startup.jsonl)
   extensions.js        extensions from Chrome, the Web Store and folders (ext-import.js adapts them to Electron,
                        crx.js opens a downloaded package)
@@ -383,8 +392,8 @@ src/
   inject/              scripts injected into Twitch (third-party) and TikTok / Instagram
   vendor/              Readability, tldts, Chrome Web Store support; Autoconsent (added at build time)
 scripts/               build_win.py, fetch_tools.mjs, fetch_autoconsent.mjs, make_app_bundle.py, sign-update.mjs, latest-json.mjs, check-commits.mjs
-tests/                 e2e.mjs, songid.mjs, social.mjs, update-test.mjs, upgrade.mjs, contract.mjs, startup.mjs, adblock.mjs, crx.mjs, dark.mjs, looks.mjs,
-                       media-tools.mjs, media-real.mjs, bench.mjs, speed.mjs, resources.mjs, dark-sites.mjs, site-check.mjs, site-report.mjs, fp-check.mjs; lib/ starts and stops browsers for them
+tests/                 e2e.mjs, songid.mjs, social.mjs, social-layout.mjs, history.mjs, ytrules.mjs, update-test.mjs, upgrade.mjs, contract.mjs, startup.mjs, adblock.mjs, crx.mjs, dark.mjs, looks.mjs,
+                       kill.mjs, leaks.mjs, dragging.mjs, rest.mjs, soak.mjs, media-tools.mjs, media-real.mjs, bench.mjs, speed.mjs, resources.mjs, dark-sites.mjs, site-check.mjs, site-report.mjs, fp-check.mjs; lib/ starts and stops browsers for them
 installer/             Inno Setup script, wizard images, in-app release notes (Arabic)
 ```
 

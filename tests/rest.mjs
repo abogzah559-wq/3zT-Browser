@@ -37,6 +37,13 @@ await sleep(300); const after = +await c.ev('bgv.currentTime'); ok('from where i
 await probe('idle&s=57'); await c.ev('present(), 1'); await poll(() => c.ev('bgv.paused'), 8000, 100); await probe('idle&s=100');
 await c.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 300, y: 300 }); await c.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 320, y: 330 });
 ok('a touch on the page itself does the same', await poll(() => c.ev('!bgv.paused'), 1000, 20));
+if (process.platform === 'win32') for (const how of ['minimise', 'cover']) {
+  await probe('idle&s=0'); await poll(() => c.ev('!bgv.paused && !document.hidden'), 8000, 100);
+  const r = await probe(how), rested = await poll(() => c.ev('document.hidden && bgv.paused'), 10000, 100), still = {};
+  for (const t of THEMES.slice(0, 8)) { await theme(c, t); await sleep(300); still[t] = await moves(c); }
+  ok(how === 'cover' ? 'another window over all of it: the page rests' : 'the window is minimised: the page rests', !!rested && !Object.values(still).some(Boolean), JSON.stringify({ ...r, still }));
+  await theme(c, 'anime'); const t0 = Date.now(); await probe(how + '&on=0'); ok('and goes on when it is seen again', await poll(() => c.ev('!document.hidden && !bgv.paused && bgv.readyState > 2'), 5000, 20), `${Date.now() - t0} ms`);
+}
 const settings = await c.ev(`JSON.stringify(S)`);
 
 if (sides[1]) {

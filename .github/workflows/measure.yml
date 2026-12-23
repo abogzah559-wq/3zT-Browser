@@ -34,7 +34,7 @@ jobs:
           what=$(echo "$WHAT" | sed -E 's#^check/##; s#-.*##')
           case $what in
             measure) list='["start","start weak","link","second","pages","pages weak","browse","exit","speed"]' ;;
-            lightness|noise) list='["L1 clean","L1 heavy","L2 clean","L2 heavy","L3","L4","L5","L6","L7","L8"]' ;;
+            lightness|noise) list='["L1 clean","L1 heavy","L2 clean","L2 heavy","L3","L4","L5","L6","L7","L8","rest"]' ;;
             soak) list='["clean","heavy"]' ;;
           esac
           # check/lightness-L4-L5: only those
@@ -70,9 +70,10 @@ jobs:
           if ($env:WHAT -eq 'noise') { $env:ROUNDS = 5; $env:ONLY_MEASURE = 1 }
           # memory with many pages open swings by 60 MB from one start to the next: three turns leave the middle to chance
           if ($env:WHAT -eq 'lightness' -and $what -in 'L4', 'L5') { $env:ROUNDS = if ($what -eq 'L4') { 9 } else { 7 } }
-          if ($env:WHAT -eq 'soak') { $env:PROFILE = $what; node tests/soak.mjs . }
+          if ($env:WHAT -eq 'soak') { $env:PROFILE = $what; $env:MINUTES = 300; node tests/soak.mjs . }
           elseif ($what -eq 'speed') { $env:PASSES = 3; node tests/speed.mjs dist\3zT\3zT.exe "$env:ProgramFiles\Google\Chrome\Application\chrome.exe" none base\dist\3zT\3zT.exe }
           elseif ($env:WHAT -eq 'measure') { node tests/measure.mjs $what . base }
+          elseif ($what -eq 'rest') { node tests/rest.mjs . base }
           else { node tests/lightness.mjs $what . base }
           exit $LASTEXITCODE
       - name: Artifact name

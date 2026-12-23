@@ -6,6 +6,7 @@
 // alone until they sleep and then opened again, a download, the window resized, quick switching between tabs.
 // Every minute it notes memory by kind of process, delays of the main process, what the toolbar uses, how much was
 // sent to it, and errors in the log. MINUTES (default 120), PROFILE (clean or heavy). Writes tests/out/soak.json.
+// Three hours and longer: memory may not grow after the first hour, and has to come back when the tabs are closed.
 import fs from 'node:fs';
 import path from 'node:path';
 import { OUT, sleep, profileDir, launch, connect } from './lib/browser.mjs';
@@ -23,22 +24,23 @@ const real = GLOBAL.slice(0, 60).flatMap((u, i) => (ARABIC[i] ? [u, ARABIC[i]] :
 fs.rmSync(LOG, { force: true });
 await makeProfile(KIND, { dir: path.join(profileDir(), 'soak'), active: site.url + '/p0', settings: { dlAsk: false } });
 const br = launch({ ...side.probe, env: { TZT_PROBE: 9601 }, port: 9444, profile: path.join(profileDir(), 'soak'), log: 'soak.log' }), bar = await br.toolbar();
-await sleep(20000); await probe('reset');
+await sleep(60000); await probe('reset');
 const go = (u, newTab = true) => bar.ev(`ui.send('tab','go',${JSON.stringify({ text: u, newTab })}),1`), tab = (cmd, id) => bar.ev(`ui.send('tab','${cmd}',${id}),1`);
 const ids = async () => JSON.parse((await bar.ev('JSON.stringify(S.tabs.map(t => t.id))')) || '[]');
 
-const minutes = [], begun = Date.now(), over = () => Date.now() - begun > MINUTES * 60000;
-let at = 0;
+const minutes = [], begun = Date.now(), toolbar = (await probe('windows')).contents.find(c => /\/ui\/toolbar\.html/.test(c.url)).pid, over = () => Date.now() - begun > MINUTES * 60000;
+let at = 0, woken = 0;
 async function note() {
   const r = await probe('read', 120000).catch(() => null); if (!r) return void minutes.push({ min: Math.round((Date.now() - begun) / 60000), silent: true });
   await probe('reset');
-  const u = br.usage(), mem = {}; for (const p of r.processes) mem[p.name || p.type] = Math.round((mem[p.name || p.type] || 0) + (p.privateKB || p.workingSetKB) / 1024);
+  const u = br.usage(), mem = {}; for (const p of r.processes) { const k = p.pid === toolbar ? 'Toolbar' : p.name || p.type; mem[k] = Math.round((mem[k] || 0) + (p.privateKB || p.workingSetKB) / 1024); }
   // what websites' and extensions' own workers report ("Extension Error" and its lines) is counted on its own
   const log = fs.existsSync(LOG) ? fs.readFileSync(LOG, 'utf8') : '', own = log.replace(/Extension Error:.*(\r?\n(  .*|$))*/gm, '');
   const m = { min: Math.round((Date.now() - begun) / 60000), tabs: (await ids()).length, processes: u.n, memory: u.priv, byKind: mem, mainHeap: Math.round(r.heap / 1048576), barHeap: Math.round((await bar.ev('performance.memory.usedJSHeapSize')) / 1048576),
     delay99: Math.round(r.loop.p99), delayMax: Math.round(r.loop.max), toBarKB: Math.round(Object.entries(r.sent).filter(([k]) => k.startsWith('toolbar ')).reduce((a, [, x]) => a + x.bytes, 0) / 1024), errors: (own.match(/uncaught|unhandled|TypeError|ReferenceError/gi) || []).length, theirs: (log.match(/Extension Error:/g) || []).length };
   minutes.push(m); console.log(JSON.stringify(m)); fs.writeFileSync(path.join(OUT, 'soak.json'), JSON.stringify({ kind: KIND, minutes }, null, 1));
 }
+await sleep(10000); await note();   // how it is before anything was opened
 const timer = setInterval(() => note().catch(e => console.log(e.message)), 60000);
 
 while (!over()) {
@@ -50,14 +52,16 @@ while (!over()) {
     const open = (await ids()).filter(x => !start.includes(x)); if (i % 5 === 4) for (const x of open.slice(1, 4)) await tab('close', x);
   }
   await go(`${site.url}/big.bin?mb=60`); await sleep(5000);
-  const all = await ids(); for (let i = 0; i < 40; i++) { await tab('activate', all[i % all.length]); await sleep(150); }
+  // (the ones left from the rounds before have gone to sleep: this wakes them)
+  const pages = async () => (await probe('windows')).contents.length, was = await pages(), all = await ids(); for (let i = 0; i < 40; i++) { await tab('activate', all[i % all.length]); await sleep(150); }
+  woken += Math.max(0, await pages() - was);
   for (const [w, h] of [[900, 700], [1366, 768], [1700, 950], [1366, 768]]) { await probe(`size&w=${w}&h=${h}`); await sleep(1500); }
   await tab('activate', start[0]); await sleep(60000);
-  const now = (await ids()).filter(x => !start.includes(x)); for (const x of now.slice(0, Math.max(0, now.length - 8))) await tab('close', x);   // (the last 8 stay, and go to sleep)
+  for (const x of (await ids()).filter(x => x !== start[0]).slice(0, -8)) await tab('close', x);   // (the last 8 stay, and go to sleep)
 }
 clearInterval(timer); await sleep(5000);
 for (const x of (await ids()).slice(1)) await tab('close', x);
-await sleep(60000); await note();
+await sleep(120000); await note();
 
 const good = minutes.filter(m => !m.silent), hours = (good.at(-1).min - good[Math.min(20, good.length - 1)].min) / 60 || 1, grow = k => Math.round((avg(good.slice(-15), k) - avg(good.slice(15, 30), k)) / hours);
 function avg(a, k) { return a.length ? a.reduce((x, m) => x + (typeof k === 'function' ? k(m) : m[k]), 0) / a.length : 0; }
@@ -66,5 +70,14 @@ table(`soak ${KIND} ${MINUTES} min`, `| | first half hour | last quarter of an h
   + `\nErrors in the log: ${good.at(-1).errors} (of extensions and websites: ${good.at(-1).theirs}). Minutes without an answer: ${minutes.length - good.length}. At the end, one tab: ${good.at(-1).memory} MB, ${good.at(-1).processes} processes.\n`);
 ok('no errors in the log', good.at(-1).errors === 0, String(good.at(-1).errors)); ok('the browser answered every minute', minutes.length === good.length);
 ok('main process delay stays under 30 ms (99%)', good.slice(5).every(m => m.delay99 <= 30), `highest ${Math.max(...good.slice(5).map(m => m.delay99))} ms`);
+const first = good[0].memory, last = good.at(-1).memory, long = MINUTES >= 180, later = good.filter(m => m.min >= 60).slice(0, -1);
+// megabytes per hour: the straight line closest to every minute after the first hour
+const slope = k => { const x = later.map(m => m.min / 60), y = later.map(k), mx = x.reduce((a, b) => a + b, 0) / x.length, my = y.reduce((a, b) => a + b, 0) / y.length; return Math.round(10 * x.reduce((a, v, i) => a + (v - mx) * (y[i] - my), 0) / x.reduce((a, v) => a + (v - mx) ** 2, 0)) / 10; };
+console.log(`Tabs woken: ${woken}. Memory before anything was opened ${first} MB, two minutes after everything was closed ${last} MB`, JSON.stringify([good[0].byKind, good.at(-1).byKind]));
+if (MINUTES >= 45) ok('tabs slept and were woken', woken > 0, String(woken));
+if (long) {
+  for (const [n, k] of [['the main process', main], ['the toolbar', m => m.byKind.Toolbar || 0]]) { const v = slope(k); ok(`memory of ${n} does not grow after the first hour (3 MB an hour)`, v <= 3, `${v} MB an hour`); }
+  ok('with everything closed the memory comes back (15%)', last <= first * 1.15, `${first} -> ${last} MB`);
+}
 bar.close(); await br.quit(); site.stop();
 process.exit(process.env.ONLY_MEASURE ? (report('soak'), 0) : report('soak'));
