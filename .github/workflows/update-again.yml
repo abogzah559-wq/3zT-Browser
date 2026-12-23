@@ -1,0 +1,47 @@
+name: Update test, many times
+# the machine running it was lost three times in twenty: each one says where it is while it runs
+on:
+  push: { branches: ['check/update-again*'] }
+permissions: { contents: read, actions: read, statuses: write }
+env: { BUILT: '51229505305' }
+jobs:
+  again:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 16
+    strategy: { fail-fast: false, matrix: { os: [windows-2022, windows-2025], n: [1, 2, 3, 4, 5, 6, 7, 8] } }
+    name: ${{ matrix.os }} ${{ matrix.n }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - uses: actions/download-artifact@v4
+        with: { name: 3zT-windows, path: built, run-id: '${{ env.BUILT }}', github-token: '${{ github.token }}' }
+      - uses: actions/download-artifact@v4
+        with: { name: newer-version, path: newer, run-id: '${{ env.BUILT }}', github-token: '${{ github.token }}' }
+      - name: Install
+        run: Start-Process built\3zT-Browser-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/TASKS=desktopicon' -Wait
+      - name: Update
+        timeout-minutes: 11
+        env: { GH_TOKEN: '${{ github.token }}', WHERE: '${{ matrix.os }} ${{ matrix.n }}' }
+        run: |
+          New-Item -ItemType Directory -Force tests\out | Out-Null
+          Set-Content -Path beat.ps1 -Value @'
+          param($log)
+          while ($true) {
+            $l = (Get-Content $log -ErrorAction SilentlyContinue | Where-Object { $_ -match '^(PASS|FAIL)' } | Select-Object -Last 1)
+            $m = Get-CimInstance Win32_OperatingSystem; $d = (Get-PSDrive C).Free / 1GB
+            $p = Get-Process; $top = ($p | Group-Object Name | Sort-Object Count -Descending | Select-Object -First 3 | ForEach-Object { "$($_.Count) $($_.Name)" }) -join ', '
+            $t = "$(Get-Date -Format HH:mm:ss) free $([int]($m.FreePhysicalMemory / 1024)) MB, C $([int]$d) GB, $($p.Count) processes ($top); $l"
+            Add-Content tests\out\beat.log $t
+            gh api -X POST "repos/$env:GITHUB_REPOSITORY/statuses/$env:GITHUB_SHA" -f state=pending -f "context=$env:WHERE" -f "description=$($t.Substring(0, [Math]::Min(139, $t.Length)))" --silent 2>$null
+            Start-Sleep 12
+          }
+          '@
+          $beat = Start-Process pwsh -ArgumentList '-NoProfile', '-File', 'beat.ps1', 'tests\out\said.log' -PassThru -WindowStyle Hidden
+          node tests/update-test.mjs built\3zT-app.json newer\newer.exe 9.9.9 2>&1 | Tee-Object tests\out\said.log; $code = $LASTEXITCODE
+          Stop-Process -Id $beat.Id -ErrorAction SilentlyContinue
+          Get-Process | Where-Object { $_.StartTime -gt (Get-Date).AddMinutes(-12) } | Select-Object Id, Name, StartTime, Path | Format-Table -AutoSize | Out-String -Width 200
+          exit $code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'again-${{ matrix.os }}-${{ matrix.n }}', path: tests/out/ }
