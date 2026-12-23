@@ -1656,9 +1656,9 @@ const YTR = {
   // a list is used only if its checksum is right and www.youtube.com has enough rules, including the three
   // that answer YouTube's current ad-blocker checks
   // (null: a valid list, but without those rules - then the other address is tried)
-  checkList(text) {
-    if (!YTRULES.checksum(text).ok) throw new Error('filter list: checksum does not match');
-    const parsed = YTRULES.parse(text), www = YTRULES.pick(parsed, 'www.youtube.com'), mk = YTRULES.markers(www);
+  checkList(parsed) {
+    if (!parsed.checksum.ok) throw new Error('filter list: checksum does not match');
+    const www = YTRULES.pick(parsed, 'www.youtube.com'), mk = YTRULES.markers(www);
     if (www.length < 15 || !mk.adStatus || !mk.timeout || !mk.abnormality) {
       console.warn('[3zT] YouTube rules: ' + www.length + ' rules for www.youtube.com, needed rules ' + JSON.stringify(mk));
       return null;
@@ -1682,9 +1682,12 @@ const YTR = {
           return false;
         }
         if (!r.ok) throw new Error('filter list: HTTP ' + r.status);
-        const text = await r.text();
-        parsed = this.checkList(text);
-        res = { etag: r.headers.get('etag') || '', version: (/^! Version: *(\S+)/m.exec(text) || [])[1] || '' };
+        // read as it arrives: in one piece it took 150 MB, and everything waited for it
+        const list = new YTRULES.List(), text = new TextDecoder();
+        for await (const piece of r.body) list.push(text.decode(piece, { stream: true }));
+        list.push(text.decode());
+        const all = list.end(); parsed = this.checkList(all);
+        res = { etag: r.headers.get('etag') || '', version: all.version };
       }
       if (!parsed) throw new Error('filter list: no list with the YouTube rules needed');
       // the scriptlet library, downloaded together with every new list
