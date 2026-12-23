@@ -11,11 +11,11 @@ const {
 } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const os = require('os');
 const { pathToFileURL } = require('url');
 const PROFILE = require('./profile');
 const { settings, early, T } = require('./settings');
-const makeStore = require('./store');
+const { makeStore, put } = require('./store');
+const Kept = require('./kept');
 const START = require('./startlog');
 const { hostOf, normUrl } = require('./urls');
 const { AdBlocker } = require('./adblock');
@@ -30,6 +30,7 @@ const YTRULES = require('./ytrules');
 const WINDOWS = require('./default-browser');
 const DARK = require('./darkmode');
 const TINT = require('./striptint');
+const { UiState } = require('./uistate');
 const makeDownloaderWindows = require('./downloaderwin');
 
 if (process.platform === 'win32') app.setAppUserModelId(PROFILE.appId);
@@ -124,9 +125,9 @@ const shownUrl = u => (isNewtab(u) ? '' : isHistory(u) ? '3zt://history' : isTas
 /* what is kept between runs: the windows need only the last session, the rest is read while they open */
 const sessionStore = makeStore('session.json', { windows: [] });
 const bookmarks = makeStore('bookmarks.json', { children: [] }, { later: true });
-const history = makeStore('history.json', [], { later: true });
+const history = new (require('./history').History)();
 const favStore = makeStore('favicons.json', {}, { later: true, wait: 15000 });
-const stores = () => [settings, bookmarks, history, sessionStore, favStore, DARK.store, ...(dl ? [dl.store] : [])];
+const stores = () => [settings, bookmarks, history, sessionStore, favStore, DARK.store, ...(dl ? [dl.store] : []), ...(passwordStore ? [passwordStore.disk] : [])];
 const adblock = new AdBlocker(path.join(app.getPath('userData'), 'adblock'));
 let dl = null;             // downloads (src/downloads.js)
 let socialLayout = null;   // where TikTok's parts are (src/sociallayout.js)
@@ -163,7 +164,11 @@ class Win {
     this.uiExpanded = false;
     this.stripH = 56;
     this.htmlFs = false;
-    this.stateTimer = null;
+    this.bar = new UiState({   // what its toolbar is told
+      send: (name, v) => { if (!this.win.isDestroyed() && !this.ui.webContents.isDestroyed()) this.ui.webContents.send(name, v); },
+      rows: () => { this.applyTint(); return this.tabs.map(x => this.uiRow(x)); }, page: () => this.uiPage(),
+      counts: () => ({ blocked: (this.active() || {}).blocked || 0, blockedTotal: settings.data.adBlockedTotal || 0 })
+    });
     this.tint = null;          // colour last sent to the bar
 
     const b = opts.bounds && onScreen(opts.bounds) ? opts.bounds : null;
@@ -182,7 +187,9 @@ class Win {
     this.ui.setBackgroundColor('#00000000');
     this.win.contentView.addChildView(this.ui);
     this.ui.webContents.loadFile(UI_FILE, { query: { lang: settings.data.lang, look: JSON.stringify(winLook(this.win)) } });   // (its first picture is in the right direction)
-    this.ui.webContents.on('before-input-event', (e, input) => { if (handleKey(this, input)) e.preventDefault(); });
+    this.ui.webContents.on('before-input-event', (e, input) => { if (MENUS.key(this, input) || handleKey(this, input)) e.preventDefault(); });
+    this.ui.webContents.on('render-process-gone', () => { this.bar.stop(); MENUS.gone(this); });
+    this.ui.webContents.once('dom-ready', () => REQ.askHints(this.ui.webContents).catch(e => console.error('client hints', e.message)));
     this.ui.webContents.once('did-finish-load', () => {
       START.mark('bar'); UPD.settled();
       const t = this.active(); if (t && isNewtab(t.url)) this.focusAddress();
@@ -191,14 +198,14 @@ class Win {
     const w = this.win;
     // (after a start with a link the other windows' tabs are asleep until their window is used)
     w.on('focus', () => { lastFocused = this; const t = this.active(); if (t && t.discarded && w.isFocused()) this.activate(t.id); });
-    w.on('blur', () => { setTimeout(() => { if (!BrowserWindow.getFocusedWindow() && !wins.some(x => !x.win.isDestroyed() && x.win.isFocused())) closeExtPopup(); }, 150); });
+    w.on('blur', () => { MENUS.leave(this); setTimeout(() => { if (!BrowserWindow.getFocusedWindow() && !wins.some(x => !x.win.isDestroyed() && x.win.isFocused())) closeExtPopup(); }, 150); });
     for (const ev of ['move', 'minimize']) w.on(ev, () => closeExtPopup());
-    for (const ev of ['resize', 'restore']) w.on(ev, () => this.layout());
+    for (const ev of ['resize', 'restore']) w.on(ev, () => { this.layout(); MENUS.leave(this, true); });
     // moved by its bar (Windows' own move): a one-tab window dropped on another window's tabs joins it
     w.on('will-move', () => {
-      if (tabDrag || this.tabs.length !== 1) return;
+      if (DRAG.active() || this.tabs.length !== 1) return;
       const p = screen.getCursorScreenPoint();
-      const hit = snapZone(p) ? null : stripHit(p, this);
+      const hit = DRAG.snapZone(p) ? null : DRAG.stripHit(p, this);
       if (hit !== this.nativeHover) { if (this.nativeHover && !this.nativeHover.ui.webContents.isDestroyed()) this.nativeHover.ui.webContents.send('drop-hint', null); this.nativeHover = hit; }
       if (hit) hit.ui.webContents.send('drop-hint', p.x - hit.win.getContentBounds().x);
     });
@@ -207,7 +214,7 @@ class Win {
       if (!target || target.win.isDestroyed()) return;
       target.ui.webContents.send('drop-hint', null);
       const p = screen.getCursorScreenPoint();
-      if (stripHit(p, this) !== target || this.tabs.length !== 1) return;
+      if (DRAG.stripHit(p, this) !== target || this.tabs.length !== 1) return;
       const t = this.tabs[0];
       let index = target.tabs.length;
       try { index = await target.ui.webContents.executeJavaScript(`tabIndexAt(${p.x - target.win.getContentBounds().x})`); } catch (err) {}
@@ -219,7 +226,7 @@ class Win {
       if (!quitting && wins.length === 1) { quitting = true; saveSession(); }
     });
     w.on('closed', () => {
-      clearTimeout(this.stateTimer); this.stateTimer = null;
+      this.bar.stop(); MENUS.gone(this);
       for (const q of (this.permQueue || []).slice()) { clearTimeout(q.timer); q.resolve({ choice: 'ignore', pick: null }); }
       this.permQueue = [];
       // private session: its permission answers, downloads list and media jobs go with its last window
@@ -259,7 +266,7 @@ class Win {
     const w = this.win; if (w.isDestroyed() || this.ui.webContents.isDestroyed()) return;
     const { width, height } = this.size(), t = this.active();
     if (t && t.view && !t.pip) t.view.setBounds(this.pageArea(t));
-    this.ui.setVisible(!this.htmlFs);
+    this.ui.setVisible(!this.htmlFs || this.uiExpanded === true);   // (over a video on the whole screen: only a menu or a question)
     // the tab's page is in the picture-in-picture window: the bar covers its place with a note (toolbar.js)
     const uh = (t && t.pip) || this.uiExpanded === true ? height : typeof this.uiExpanded === 'number' ? Math.min(height, this.uiExpanded)
       : this.stripH;
@@ -276,26 +283,21 @@ class Win {
     this.ui.webContents.send('tint', col);
   }
 
-  pushState() {
-    if (!this.uiReady || this.stateTimer || this.win.isDestroyed()) return;
-    this.stateTimer = setTimeout(() => { this.stateTimer = null; this.sendState(); }, 16);
+  pushState() { this.bar.soon(); }
+  uiRow(x) {
+    return {
+      id: x.id,
+      title: x.title || (isNewtab(x.url) ? T('تبويب جديد', 'New tab') : isHistory(x.url) ? T('السجل', 'History') : isTasks(x.url) ? T('مدير المهام', 'Task manager') : isPasswords(x.url) ? T('كلمات السر', 'Passwords') : isSettings(x.url) ? T('الإعدادات', 'Settings') : isDownloads(x.url) ? T('التنزيلات', 'Downloads') : shownUrl(x.url)),
+      url: shownUrl(x.url), favicon: isInternal(x.url) ? 'app' : (x.favicon || ''),
+      loading: !!x.loading, discarded: !!x.discarded, muted: !!x.muted, pinned: !!x.pinned,
+      audible: !!(x.view && !x.view.webContents.isDestroyed() && x.view.webContents.isCurrentlyAudible())
+    };
   }
-  sendState() {
-    if (this.win.isDestroyed() || this.ui.webContents.isDestroyed()) return;
-    this.applyTint();
-    const t = this.active();
-    const wc = t && t.view ? t.view.webContents : null;
-    const url = t ? t.url : '';
-    this.ui.webContents.send('state', {
+  uiPage() {
+    const t = this.active(), wc = t && t.view ? t.view.webContents : null, url = t ? t.url : '';
+    return {
       winId: this.id, winCount: wins.filter(x => !x.win.isDestroyed() && x.private === this.private).length,
       private: this.private,
-      tabs: this.tabs.map(x => ({
-        id: x.id,
-        title: x.title || (isNewtab(x.url) ? T('تبويب جديد', 'New tab') : isHistory(x.url) ? T('السجل', 'History') : isTasks(x.url) ? T('مدير المهام', 'Task manager') : isPasswords(x.url) ? T('كلمات السر', 'Passwords') : isSettings(x.url) ? T('الإعدادات', 'Settings') : isDownloads(x.url) ? T('التنزيلات', 'Downloads') : shownUrl(x.url)),
-        url: shownUrl(x.url), favicon: isInternal(x.url) ? 'app' : (x.favicon || ''),
-        loading: !!x.loading, discarded: !!x.discarded, muted: !!x.muted, pinned: !!x.pinned,
-        audible: !!(x.view && !x.view.webContents.isDestroyed() && x.view.webContents.isCurrentlyAudible())
-      })),
       activeId: this.activeId,
       pipHere: !!(t && t.pip),
       url: shownUrl(url),
@@ -307,7 +309,7 @@ class Win {
       canGoForward: !!(wc && wc.navigationHistory.canGoForward()),
       bookmarked: !!(url && /^https?:/i.test(url) && bookmarks.loaded && findBookmark(url)),
       buttons: winLook(this.win),
-      fullscreen: this.win.isFullScreen(),
+      fullscreen: this.win.isFullScreen(), alone: this.htmlFs,
       lang: settings.data.lang,
       memorySaverMin: settings.data.memorySaverMin,
       restoreTabs: settings.data.restoreTabs,
@@ -317,8 +319,6 @@ class Win {
       closedCount: closedStack.length,
       adblock: settings.data.adblock !== false,
       adSiteOff: !!(url && /^https?:/i.test(url) && settings.data.adAllow.includes(AdBlocker.site(hostOf(url) || ''))),
-      blocked: (t && t.blocked) || 0,
-      blockedTotal: settings.data.adBlockedTotal || 0,
       adRules: adblock.ruleCount,
       perm: (() => {
         const o = PERM.originOf(url); if (!o || !perms) return null;
@@ -326,7 +326,7 @@ class Win {
         const asked = t && t.permAskedOrigin === o && t.permAsked ? [...t.permAsked] : [];
         return { origin: o, site, asked, denied: t && t.permOrigin === o && t.permDenied ? [...t.permDenied] : [] };
       })(),
-      asMade: DARK_PAGES && /^https?:/i.test(url) ? DARK.chosen(new URL(url).hostname, this.darkSites) : null,
+      asMade: DARK_PAGES && /^https?:/i.test(url) ? DARK.chosen(hostOf(url), this.darkSites) : null,
       ytAds: settings.data.ytAds !== false,
       media: !!(t && (t.media || t.mediaSeen) && /^https?:/i.test(url)),
       reader: !!(t && t.readerable && /^https?:/i.test(url) && settings.data.reader !== false), readerOn: isReader(url),
@@ -334,7 +334,7 @@ class Win {
       isDefault: WINDOWS.isDefault(), canDefault: process.platform === 'win32',
       pinned: webOpen ? EXT.pinnedExtensions() : [],
       versions: { app: app.getVersion(), chrome: process.versions.chrome }
-    });
+    };
   }
 
   createTab(url, opts = {}) {
@@ -343,7 +343,7 @@ class Win {
       discarded: false, muted: false, lastActive: Date.now(), win: this
     };
     if (opts.pinned) tab.pinned = true;
-    if (opts.discarded) { tab.discarded = true; tab.title = opts.title || ''; tab.favicon = cachedFavicon(tab.url); }
+    if (opts.discarded) { tab.discarded = true; tab.title = opts.title || ''; tab.favicon = cachedFavicon(tab.url); SLEEP.fromTrail(tab, opts.trail); }
     else if (opts.fromOpener) { tab.openedByPage = true; makeView(tab, opts.fromOpener); }   // Chromium loads it itself (POST, Referer, opener)
     else { makeView(tab); loadInto(tab, tab.url); }
     this.insertTab(tab, opts);
@@ -437,15 +437,12 @@ async function openExternalAsk(tab, url) {
   try {
     let name = ''; try { name = (app.getApplicationNameForProtocol(url) || '').replace(/\.exe$/i, ''); } catch (e) {}
     const shown = name || scheme;
-    const w = tab.win && !tab.win.win.isDestroyed() ? tab.win.win : undefined;
-    const r = await dialog.showMessageBox(w, {
-      type: 'question', title: '3zT', buttons: [T(`فتح ${shown}`, `Open ${shown}`), T('إلغاء', 'Cancel')], defaultId: 0, cancelId: 1, noLink: true,
-      message: T(`تبي تفتح ${shown}؟`, `Open ${shown}?`),
+    const r = await MENUS.ask(tab.win, { ok: T(`فتح ${shown}`, `Open ${shown}`), title: T(`تبي تفتح ${shown}؟`, `Open ${shown}?`),
       detail: T(`${site} يبي يفتح هذا البرنامج.`, `${site} wants to open this application.`),
-      checkboxLabel: T(`اسمح لـ ${site} يفتح روابط ${shown} دايماً`, `Always allow ${site} to open ${shown} links`)
+      check: T(`اسمح لـ ${site} يفتح روابط ${shown} دايماً`, `Always allow ${site} to open ${shown} links`)
     });
-    if (r.response !== 0) return;
-    if (r.checkboxChecked) { allowed.push(key); settings.save(); }
+    if (!r.ok) return;
+    if (r.check) { allowed.push(key); settings.save(); }
     await shell.openExternal(url);
   } catch (e) {
     console.warn('[3zT] external link', e && e.message);
@@ -458,8 +455,7 @@ function destroyView(view) { try { if (!view.webContents.isDestroyed()) view.web
 /* fromOpener: the options Chromium hands over for a window.open / target=_blank page (keeps its opener and request) */
 const pagePrefs = win => ({
   preload: PRELOAD_TAB,            // gives an API only to our own internal pages (checked inside)
-  nodeIntegrationInSubFrames: true,   // only so the preload also reaches iframes (passkey fix); Node stays off, sandbox on
-  additionalArguments: ['--3zt-pk=' + pkMode()],   // frames read passkeys on/off from here (no message per frame); the page itself asks live
+  nodeIntegrationInSubFrames: true,   // only so the preload also reaches iframes (passkeys, fingerprinting protection); Node stays off, sandbox on
   partition: win.partition,
   contextIsolation: true, sandbox: true, nodeIntegration: false,
   plugins: true,                   // built-in PDF viewer
@@ -507,9 +503,10 @@ function makeView(tab, fromOpener) {
   wc.on('did-start-loading', () => { tab.loading = true; upd(); });
   wc.on('did-stop-loading', () => { tab.loading = false; upd(); });
   wc.on('page-title-updated', (e, title) => {
+    if (tab.failed) return;   // (that of the page that says so: the tab has its name, and in the history the page keeps its own)
     tab.title = title; upd();
     if (tab.win.private) return;
-    const h = history.data; if (h.length && h[h.length - 1].url === tab.url) { h[h.length - 1].title = title; history.save(); }
+    history.retitle(tab.url, title);
   });
   wc.on('page-favicon-updated', (e, favs) => {
     const u = favs && favs[0]; if (!u) return;
@@ -519,14 +516,14 @@ function makeView(tab, fromOpener) {
   });
   const nav = (e, url, inPage) => {
     if (url && url !== 'about:blank') tab.committed = true;
-    if (!inPage) { tab.mediaSeen = false; tab.readerable = false; tab.navSeq = (tab.navSeq || 0) + 1; }   // a new document: it reports its own videos / article again
+    if (!inPage) { tab.failed = false; tab.mediaSeen = false; tab.readerable = false; tab.navSeq = (tab.navSeq || 0) + 1; }   // a new document: it reports its own videos / article again
     tab.media = knownMediaPage(url);
     const wasFlush = isNewtab(tab.url);
-    tab.url = url;
+    tab.url = url; tab.trail = undefined;
     view.setBackgroundColor(isNewtab(url) ? '#000000' : PAGE_BG);
     if (isInternal(url)) { tab.favicon = ''; tab.title = ''; }
     else tab.favicon = cachedFavicon(isReader(url) ? readerSrc(url) : url) || '';
-    if (!tab.win.private) addHistory(url, wc.getTitle());
+    if (!tab.win.private) history.add(url, wc.getTitle());
     if (wasFlush !== isNewtab(url) && tab.id === tab.win.activeId) tab.win.layout();
     upd(); saveSessionSoon();
   };
@@ -545,16 +542,16 @@ function makeView(tab, fromOpener) {
   wc.on('dom-ready', () => { if (isNewtab(tab.url)) wc.send('strip', tab.win.stripH); tab.siteFontKey = null; applySiteFont(tab); translateOnLoad(tab); });
   wc.on('did-navigate-in-page', (e, url, isMain) => { if (isMain) nav(e, url, true); });
   wc.on('audio-state-changed', upd);
-  wc.on('context-menu', (e, p) => contextMenu(tab, p));
+  wc.on('context-menu', (e, p) => MENUS.page(tab, p));
   wc.on('input-event', (e, i) => { if (extPopup && (i.type === 'mouseDown' || i.type === 'keyDown')) closeExtPopup(); });
-  wc.on('before-input-event', (e, input) => { if (handleKey(tab.win, input)) e.preventDefault(); });
+  wc.on('before-input-event', (e, input) => { if (MENUS.key(tab.win, input) || handleKey(tab.win, input)) e.preventDefault(); });
   wc.on('found-in-page', (e, r) => { const w = tab.win; if (w.ui && !w.ui.webContents.isDestroyed()) w.ui.webContents.send('found', { active: r.activeMatchOrdinal, matches: r.matches }); });
-  wc.on('enter-html-full-screen', () => { if (tab.pip) return; const w = tab.win; w.htmlFs = true; w.win.setFullScreen(true); w.layout(); });
-  wc.on('leave-html-full-screen', () => { const w = tab.win; w.htmlFs = false; w.win.setFullScreen(false); w.layout(); });
+  wc.on('enter-html-full-screen', () => { if (tab.pip) return; const w = tab.win; w.htmlFs = true; w.win.setFullScreen(true); w.layout(); w.pushState(); });
+  wc.on('leave-html-full-screen', () => { const w = tab.win; w.htmlFs = false; w.win.setFullScreen(false); w.layout(); w.pushState(); });
   wc.on('render-process-gone', (e, d) => { if (d.reason !== 'clean-exit') { tab.title = T('تعطلت الصفحة، حدّثها', 'Page crashed, reload it'); upd(); } });
   wc.on('did-fail-load', (e, code, desc, url, isMain) => {
-    if (!isMain || code === -3) return;
-    tab.title = T('تعذّر فتح الصفحة', 'Could not open page'); upd();
+    if (!isMain || code === -3 || !desc) return;   // (without a description: the page is there, only the rest of it did not come)
+    tab.failed = true; tab.title = T('تعذّر فتح الصفحة', 'Could not open page'); upd(); require('./failed')(wc, code, desc, url);
   });
   tab.view = view;
   tab.discarded = false;
@@ -566,53 +563,15 @@ function loadInto(tab, url) {
   const view = tab.view, wc = view.webContents, own = PAGES.find(([is]) => is(url));
   view.setBackgroundColor(isNewtab(url) ? '#000000' : PAGE_BG);
   tab.waiting = '';
-  if (own) wc.loadFile(own[1]).catch(() => {});
-  else if (webOpen || isReader(url)) wc.loadURL(url).catch(() => {});
+  if (own || webOpen || isReader(url)) SLEEP.wake(tab, wc, () => (own ? wc.loadFile(own[1]) : wc.loadURL(url)).catch(() => {}));
   else {
     tab.waiting = url; tab.loading = true; askWeb();
     web.then(() => { if (tab.view === view && tab.waiting === url && !wc.isDestroyed()) loadInto(tab, url); });
   }
 }
 
-/* memory saver: tabs you haven't looked at for a while go to sleep (their RAM is freed).
-   Never a tab that is playing sound, in picture-in-picture, using the camera, microphone or screen, still
-   starting a download, or holding text typed into the page that was not sent. (force: the sleep button in the
-   task manager, which only skips the active tab, sound and developer tools.) */
-function canSleep(t) {
-  if (!t.view || t.id === t.win.activeId || t.pip) return false;
-  const wc = t.view.webContents;
-  if (wc.isDestroyed() || wc.isCurrentlyAudible() || wc.isDevToolsOpened()) return false;
-  return !t.capture && !t.dlBusy && !t.typed;
-}
-function discard(t, force) {
-  if (!t.view || t.id === t.win.activeId || t.pip) return false;
-  const wc = t.view.webContents;
-  if (wc.isCurrentlyAudible() || wc.isDevToolsOpened()) return false;
-  if (!force && !canSleep(t)) return false;
-  destroyView(t.view);
-  t.view = null; t.discarded = true; t.loading = false; t.typed = false; t.capture = false; t.dlBusy = 0;
-  t.win.pushState();
-  return true;
-}
-const LOW_MEMORY = 0.12;   // free share of the computer's memory below which the largest idle tab sleeps early
-setInterval(() => {
-  const min = settings && settings.data.memorySaverMin;
-  if (!min || FAST) return;   // very fast mode: tabs never sleep, switching is instant
-  const now = Date.now();
-  // pinned tabs are usually kept for a reason: they wait twice as long
-  for (const t of allTabs()) if (t.view && t.lastActive < now - min * 60000 * (t.pinned ? 2 : 1)) discard(t);
-  // the computer is short of memory: the tab using the most goes first (idle for at least two minutes)
-  if (os.freemem() / os.totalmem() >= LOW_MEMORY) return;
-  const pidMem = new Map();
-  try { for (const m of app.getAppMetrics()) pidMem.set(m.pid, (m.memory && m.memory.workingSetSize) || 0); } catch (e) { return; }
-  let big = null, bigMem = 0;
-  for (const t of allTabs()) {
-    if (!canSleep(t) || t.lastActive > now - 120000) continue;
-    let mem = 0; try { mem = pidMem.get(t.view.webContents.getOSProcessId()) || 0; } catch (e) {}
-    if (mem > bigMem) { big = t; bigMem = mem; }
-  }
-  if (big) discard(big);
-}, 30000);
+const SLEEP = require('./tabsleep')({ tabs: allTabs, destroy: destroyView, fast: FAST, isNewtab, newtab: NEWTAB_URL });
+const clearHistory = async () => { DARK.forget(); SLEEP.forget(); closedStack.length = 0; saveSessionSoon(); await history.clear(); };
 
 /* ---------- session restore (all normal windows) ---------- */
 let sessTimer = null;
@@ -624,7 +583,7 @@ function saveSession() {
     windows: open.map(w => ({
       bounds: w.win.isMaximized() || w.win.isFullScreen() ? (w.win.getNormalBounds ? w.win.getNormalBounds() : w.win.getBounds()) : w.win.getBounds(),
       maximized: w.win.isMaximized(),
-      tabs: w.tabs.map(t => ({ url: isNewtab(t.url) ? '' : t.url, title: t.title, pinned: !!t.pinned || undefined })),
+      tabs: w.tabs.map(t => ({ url: isNewtab(t.url) ? '' : t.url, title: t.title, pinned: !!t.pinned || undefined, trail: SLEEP.trail(t) })),
       active: Math.max(0, w.tabs.findIndex(t => t.id === w.activeId))
     })),
     // closed tabs survive a restart, so Ctrl+Shift+T still brings them back
@@ -633,15 +592,6 @@ function saveSession() {
   sessionStore.flush();
 }
 
-/* ---------- history ---------- */
-function addHistory(url, title) {
-  if (!/^https?:/i.test(url)) return;
-  const h = history.data;
-  if (h.length && h[h.length - 1].url === url) { h[h.length - 1].t = Date.now(); }
-  else h.push({ url, title: title || '', t: Date.now() });
-  if (h.length > 8000) h.splice(0, h.length - 8000);
-  history.save();
-}
 
 /* ---------- favicons: Chrome's own icons + icons of pages you visit ---------- */
 function cachedFavicon(url) {
@@ -653,7 +603,7 @@ async function storeFavicon(tab, iconUrl) {
   try {
     let data = iconUrl;
     if (!/^data:/i.test(iconUrl)) {
-      const r = await tab.view.webContents.session.fetch(iconUrl);
+      const r = await tab.view.webContents.session.fetch(iconUrl, { headers: REQ.hintsFor(iconUrl) });
       if (!r.ok) return;
       const type = (r.headers.get('content-type') || '').split(';')[0].trim() || 'image/x-icon';
       if (!/^image\//i.test(type)) return;
@@ -769,7 +719,7 @@ function openExtPopup(w, id, rect) {
   const t = w.active(); if (t && t.view) t.view.webContents.focus();
   const pop = new BrowserWindow({
     parent: w.win, frame: false, focusable: false, skipTaskbar: true, resizable: false, show: false,
-    width: 360, height: 500, backgroundColor: '#202124', roundedCorners: true,
+    width: 360, height: 500, backgroundColor: '#18181f', roundedCorners: true,
     webPreferences: { contextIsolation: true, sandbox: true }
   });
   extPopup = pop;
@@ -885,7 +835,7 @@ async function togglePip(wc, x, y) {
   return r;
 }
 function handleKey(w, i) {
-  if (i.type !== 'keyDown' || !w) return false;
+  if (i.type !== 'keyDown' || !w || MENUS.asking(w)) return false;   // (nothing else happens before the question is answered)
   const c = i.control || i.meta, k = (c || i.alt) ? shortcutKey(i) : (i.key || '').toLowerCase();
   const t = w.active(); const wc = t && t.view && t.view.webContents;
   if (c && !i.shift && k === 't') { w.createTab(); return true; }
@@ -942,7 +892,7 @@ function cycle(w, dir) { if (w.tabs.length < 2) return; const i = w.tabs.findInd
    and only if its page changed since. Kept in memory only, at most 40 (the oldest go), never for incognito. */
 let readerDocs = null;
 const forgetReader = tabId => { if (readerDocs) for (const [k, v] of readerDocs) if (v.tabId === tabId) readerDocs.delete(k); };
-const thumbs = new Map();   // tabId -> { url, seq, img (data URL), t }
+const thumbs = new Kept(40);   // tabId -> { url, seq, img (data URL), t }
 async function captureThumb(w) {
   const t = w && w.active();
   if (!t || !t.view || t.pip || w.private || t.discarded || !/^https?:/i.test(t.url || '')) return;   // websites only (never the passwords page or other own pages)
@@ -954,7 +904,6 @@ async function captureThumb(w) {
     const sm = img.resize({ width: 320, quality: 'good' });
     thumbs.delete(t.id);
     thumbs.set(t.id, { url: t.url, seq: t.navSeq || 0, img: 'data:image/jpeg;base64,' + sm.toJPEG(72).toString('base64'), t: Date.now() });
-    while (thumbs.size > 40) thumbs.delete(thumbs.keys().next().value);
   } catch (e) {}
 }
 /* ---------- tab search (Ctrl+Shift+A): every tab in every window, then the recently closed ones ---------- */
@@ -1035,7 +984,7 @@ function translateOnLoad(tab) {
   if (AdBlocker.site(hostOf(tab.url) || '') !== tab.translateSite) { tab.translateSite = null; return; }   // left the site
   tab.view.webContents.send('tr:start', trLang());
 }
-const trCache = new Map();
+const trCache = new Kept(20000);
 async function trFetch(texts, tl) {
   const body = new URLSearchParams(); for (const q of texts) body.append('q', q);
   const r = await net.fetch(`https://translate.googleapis.com/translate_a/t?client=gtx&sl=auto&tl=${tl}&format=text`, { method: 'POST', body: body.toString(), headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' } });
@@ -1056,63 +1005,9 @@ async function trBatch(texts, tl) {
       part.forEach((k, j) => { const v = typeof res[j] === 'string' ? res[j] : null; out[k] = v; if (v !== null) trCache.set(tl + '\u0000' + texts[k], v); });
     } catch (e) { console.warn('[3zT] translate', e.message); }
   }
-  if (trCache.size > 20000) trCache.clear();
   return out;
 }
 
-/* ---------- right-click menus ---------- */
-function contextMenu(tab, p) {
-  const wc = tab.view.webContents, w = tab.win;
-  const items = [];
-  if (p.misspelledWord) {
-    for (const s of (p.dictionarySuggestions || []).slice(0, 5)) items.push({ label: s, click: () => wc.replaceMisspelling(s) });
-    if (items.length) items.push({ type: 'separator' });
-  }
-  if (p.linkURL) {
-    items.push({ label: T('فتح الرابط في تبويب جديد', 'Open link in new tab'), click: () => w.createTab(p.linkURL, { activate: false, after: tab.id }) });
-    items.push({ label: T('فتح الرابط في نافذة جديدة', 'Open link in new window'), click: () => newWindow({ url: p.linkURL }) });
-    if (!w.private) items.push({ label: T('فتح الرابط في نافذة متخفية', 'Open link in incognito window'), click: () => newWindow({ url: p.linkURL, private: true }) });
-    if (/^https?:/i.test(p.linkURL)) items.push({ label: T('حفظ الرابط باسم…', 'Save link as…'), click: () => { dlAskFor.add(p.linkURL); wc.downloadURL(p.linkURL); } });
-    items.push({ label: T('نسخ الرابط', 'Copy link'), click: () => clipboard.writeText(linkCleaner && settings.data.cleanLinks !== false ? linkCleaner.clean(p.linkURL) : p.linkURL) });
-    items.push({ type: 'separator' });
-  }
-  if (p.mediaType === 'image' && p.srcURL) {
-    items.push({ label: T('فتح الصورة في تبويب جديد', 'Open image in new tab'), click: () => w.createTab(p.srcURL, { activate: false, after: tab.id }) });
-    items.push({ label: T('نسخ الصورة', 'Copy image'), click: () => wc.copyImageAt(p.x, p.y) });
-    items.push({ label: T('حفظ الصورة', 'Save image'), click: () => wc.downloadURL(p.srcURL) });
-    items.push({ label: T('نسخ عنوان الصورة', 'Copy image address'), click: () => clipboard.writeText(p.srcURL) });
-    items.push({ type: 'separator' });
-  }
-  if (p.mediaType === 'video') items.push({ label: T('صورة داخل صورة', 'Picture in picture') + '\tAlt+P', click: () => togglePip(wc, p.x, p.y) });
-  if ((p.mediaType === 'video' || p.mediaType === 'audio') && p.srcURL && /^https?:/i.test(p.srcURL)) {
-    items.push({ label: p.mediaType === 'video' ? T('حفظ الفيديو باسم…', 'Save video as…') : T('حفظ الصوت باسم…', 'Save audio as…'), click: () => wc.downloadURL(p.srcURL) });
-    items.push({ label: T('نسخ عنوان الملف', 'Copy media address'), click: () => clipboard.writeText(p.srcURL) });
-    items.push({ type: 'separator' });
-  }
-  if (p.isEditable) {
-    items.push({ label: T('قص', 'Cut'), role: 'cut', enabled: p.editFlags.canCut });
-    items.push({ label: T('نسخ', 'Copy'), role: 'copy', enabled: p.editFlags.canCopy });
-    items.push({ label: T('لصق', 'Paste'), role: 'paste', enabled: p.editFlags.canPaste });
-    items.push({ label: T('تحديد الكل', 'Select all'), role: 'selectAll' });
-    items.push({ type: 'separator' });
-  } else if (p.selectionText && p.selectionText.trim()) {
-    const s = p.selectionText.trim();
-    items.push({ label: T('نسخ', 'Copy'), role: 'copy' });
-    items.push({ label: T('ابحث في Google عن "', 'Search Google for "') + (s.length > 24 ? s.slice(0, 24) + '…' : s) + '"', click: () => w.createTab(toUrl(s), { after: tab.id }) });
-    items.push({ type: 'separator' });
-  }
-  items.push({ label: T('رجوع', 'Back'), enabled: wc.navigationHistory.canGoBack(), click: () => wc.navigationHistory.goBack() });
-  items.push({ label: T('للأمام', 'Forward'), enabled: wc.navigationHistory.canGoForward(), click: () => wc.navigationHistory.goForward() });
-  items.push({ label: T('تحديث', 'Reload'), click: () => wc.reload() });
-  items.push({ type: 'separator' });
-  if (/^https?:/i.test(tab.url)) {
-    items.push({ label: T('ترجمة الصفحة', 'Translate page'), click: () => translate(w) });
-    items.push({ label: T('طباعة…', 'Print…'), click: () => wc.print({}, () => {}) });
-    items.push({ label: T('عرض مصدر الصفحة', 'View page source'), click: () => w.createTab('view-source:' + tab.url, { after: tab.id }) });
-  }
-  items.push({ label: T('فحص العنصر', 'Inspect'), click: () => wc.inspectElement(p.x, p.y) });
-  Menu.buildFromTemplate(items).popup({ window: w.win });
-}
 /* pin / unpin: pinned tabs are small, stay at the start and come back after a restart */
 function togglePin(w, t) {
   const i = w.tabs.indexOf(t); if (i < 0) return;
@@ -1121,25 +1016,6 @@ function togglePin(w, t) {
   const pins = w.tabs.filter(x => x.pinned).length;
   w.tabs.splice(t.pinned ? pins : pins, 0, t);
   w.pushState(); saveSessionSoon();
-}
-function tabMenu(w, id) {
-  const t = w.tab(id); if (!t) return;
-  const i = w.tabs.indexOf(t);
-  const wc = t.view && t.view.webContents;
-  const right = T('على اليسار', 'to the right'); // RTL: "after" is to the left
-  Menu.buildFromTemplate([
-    { label: T('تبويب جديد بجانبه', 'New tab next to it'), click: () => w.createTab(NEWTAB_URL, { after: t.id }) },
-    { type: 'separator' },
-    { label: T('تحديث', 'Reload'), enabled: !!wc, click: () => wc && wc.reload() },
-    { label: T('تكرار', 'Duplicate'), click: () => w.createTab(t.url, { after: t.id }) },
-    { label: t.pinned ? T('إلغاء تثبيت التبويب', 'Unpin tab') : T('تثبيت التبويب', 'Pin tab'), click: () => togglePin(w, t) },
-    { label: t.muted ? T('تشغيل صوت الموقع', 'Unmute site') : T('كتم صوت الموقع', 'Mute site'), click: () => toggleMute(t) },
-    { label: T('نقل إلى نافذة جديدة', 'Move to new window'), enabled: w.tabs.length > 1, click: () => detachToNewWindow(t) },
-    { type: 'separator' },
-    { label: T('إغلاق', 'Close'), click: () => w.closeTab(t.id) },
-    { label: T('إغلاق التبويبات الأخرى', 'Close other tabs'), enabled: w.tabs.length > 1, click: () => { for (const x of w.tabs.slice()) if (x !== t) w.closeTab(x.id); } },
-    { label: T('إغلاق التبويبات ', 'Close tabs ') + right, enabled: i < w.tabs.length - 1, click: () => { for (const x of w.tabs.slice(i + 1)) w.closeTab(x.id); } }
-  ]).popup({ window: w.win });
 }
 function toggleMute(t) {
   t.muted = !t.muted;
@@ -1151,74 +1027,17 @@ function detachToNewWindow(t, at) {
   const nb = from.win.isMaximized() || from.win.isFullScreen() ? (from.win.getNormalBounds ? from.win.getNormalBounds() : from.win.getBounds()) : from.win.getBounds();
   const bounds = { width: nb.width, height: nb.height, x: at ? at.x : nb.x + 40, y: at ? at.y : nb.y + 40 };
   const nw = new Win({ bounds, private: from.private });
-  if (from.private) nw.partition = from.partition;   // keep the same incognito session
+  if (from.private) { nw.partition = from.partition; nw.darkSites = from.darkSites; }   // keep the same incognito session
   from.releaseTab(t);
   nw.adoptTab(t);
   if (!from.tabs.length) from.win.close();
   return nw;
 }
 
-/* ---------- dragging a tab out of the strip / onto another window ---------- */
-let tabDrag = null;
-function stripHit(p, except) {
-  for (const w of [lastFocused, ...wins]) {
-    if (!w || w === except || w.win.isDestroyed() || !w.win.isVisible() || w.win.isMinimized()) continue;
-    if (w.private !== (except && except.private)) continue;   // never mix incognito and normal tabs
-    const b = w.win.getContentBounds();
-    if (p.x >= b.x && p.x < b.x + b.width && p.y >= b.y && p.y < b.y + Math.max(w.stripH, 56)) return w;
-  }
-  return null;
-}
-/* Windows-style snapping for a window we move ourselves: screen edges = halves, corners = quarters, top = maximize */
-function snapZone(p) {
-  const d = screen.getDisplayNearestPoint(p), b = d.bounds, wa = d.workArea, E = 6;
-  const L = p.x <= b.x + E, R = p.x >= b.x + b.width - 1 - E, T = p.y <= b.y + E, B = p.y >= b.y + b.height - 1 - E;
-  const hw = Math.round(wa.width / 2), hh = Math.round(wa.height / 2);
-  if (T && L) return { x: wa.x, y: wa.y, width: hw, height: hh };
-  if (T && R) return { x: wa.x + wa.width - hw, y: wa.y, width: hw, height: hh };
-  if (B && L) return { x: wa.x, y: wa.y + wa.height - hh, width: hw, height: hh };
-  if (B && R) return { x: wa.x + wa.width - hw, y: wa.y + wa.height - hh, width: hw, height: hh };
-  if (L) return { x: wa.x, y: wa.y, width: hw, height: wa.height };
-  if (R) return { x: wa.x + wa.width - hw, y: wa.y, width: hw, height: wa.height };
-  if (T) return Object.assign({ max: true }, wa);
-  return null;
-}
-let snapGhost = null;
-function showSnapGhost(r) {
-  if (!r) { if (snapGhost && !snapGhost.isDestroyed()) snapGhost.hide(); return; }
-  if (!snapGhost || snapGhost.isDestroyed()) {
-    snapGhost = new BrowserWindow({ show: false, frame: false, transparent: true, focusable: false, skipTaskbar: true, resizable: false, hasShadow: false, alwaysOnTop: true,
-      webPreferences: { sandbox: true, contextIsolation: true } });
-    snapGhost.setIgnoreMouseEvents(true);
-    snapGhost.loadURL('data:text/html,' + encodeURIComponent('<body style="margin:0;background:transparent"><div style="position:fixed;inset:6px;border-radius:10px;background:rgba(138,180,248,.18);border:2px solid rgba(138,180,248,.75);backdrop-filter:blur(2px)"></div>'));
-  }
-  const b = { x: r.x, y: r.y, width: r.width, height: r.height };
-  snapGhost.setBounds(b);
-  if (!snapGhost.isVisible()) snapGhost.showInactive();
-}
-function dragTick() {
-  if (!tabDrag) return;
-  const p = screen.getCursorScreenPoint();
-  const mw = tabDrag.mover;
-  if (mw.win.isDestroyed()) { stopTabDrag(); return; }
-  mw.win.setPosition(Math.round(p.x - tabDrag.offX), Math.round(p.y - tabDrag.offY));
-  const hit = stripHit(p, mw);
-  tabDrag.snap = hit ? null : snapZone(p);
-  showSnapGhost(tabDrag.snap);
-  if (hit !== tabDrag.hover) {
-    if (tabDrag.hover && !tabDrag.hover.ui.webContents.isDestroyed()) tabDrag.hover.ui.webContents.send('drop-hint', null);
-    tabDrag.hover = hit;
-  }
-  if (hit) hit.ui.webContents.send('drop-hint', p.x - hit.win.getContentBounds().x);
-}
-function stopTabDrag() {
-  if (!tabDrag) return null;
-  clearInterval(tabDrag.timer);
-  showSnapGhost(null);
-  try { if (!tabDrag.mover.ui.webContents.isDestroyed()) tabDrag.mover.ui.webContents.send('being-moved', false); } catch (e) {}
-  if (tabDrag.hover && !tabDrag.hover.ui.webContents.isDestroyed()) tabDrag.hover.ui.webContents.send('drop-hint', null);
-  const d = tabDrag; tabDrag = null; return d;
-}
+// (the right-click menus and the questions of the browser)
+const MENUS = require('./menus')({ windows: () => [lastFocused, ...wins].filter(w => w && !w.win.isDestroyed()), uiWin: e => uiWin(e), newWindow: o => newWindow(o), askWhere: u => dlAskFor.set(u, true),
+  clean: u => (linkCleaner && settings.data.cleanLinks !== false ? linkCleaner.clean(u) : u), pip: (wc, x, y) => togglePip(wc, x, y), toUrl, translate, newtab: NEWTAB_URL, togglePin, toggleMute, detach: t => detachToNewWindow(t) });
+const DRAG = require('./tabdrag')({ windows: () => [lastFocused, ...wins], uiWin: e => uiWin(e), detach: detachToNewWindow, moved: saveSessionSoon });
 
 /* ---------- task manager: memory + CPU of every process ---------- */
 function openTasks(w) {
@@ -1261,40 +1080,9 @@ function taskRows() {
 }
 
 /* ---------- permissions + downloads for a session ---------- */
-/* Google blocks sign-in from Electron-based browsers ("this browser may not be secure").
-   Only on Google's sign-in pages we look like Firefox (which Google allows); every other site sees Chrome. */
-const FIREFOX_UA = process.platform === 'win32'
-  ? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:145.0) Gecko/20100101 Firefox/145.0'
-  : 'Mozilla/5.0 (X11; Linux x86_64; rv:145.0) Gecko/20100101 Firefox/145.0';
 const pkMode = () => (process.env.TZT_NO_PASSKEY_FIX ? 'nofix' : settings.data.passkeys ? 'on' : 'off');
-const SIGNIN_HOST = /^accounts\.(google|youtube)\.com$/i;
-/* Client hints on page loads. Chromium tells every secure request which browser it is (Sec-CH-UA, -Mobile,
-   -Platform: the same as navigator.userAgentData). Electron leaves them off page and frame loads (it sends them
-   only with a page's images, scripts and data), so to a website the page itself arrived from a "Chrome" with no
-   hints: what scripts and bots look like. Cloudflare and many video sites judge exactly those requests, hence the
-   "verify you are human" pages and refused players. The values are the engine's own, copied from its first request
-   that has them (kept for the next start, per Chromium version): nothing is invented, only completed. */
-const CH = {
-  v: null,
-  load() { const c = settings && settings.data.clientHints; if (c && c.chrome === process.versions.chrome && c.ua) this.v = c; },
-  fill(h, url) {
-    let ua = null, mob = null, plat = null;
-    for (const k of Object.keys(h)) { const l = k.toLowerCase(); if (l === 'sec-ch-ua') ua = h[k]; else if (l === 'sec-ch-ua-mobile') mob = h[k]; else if (l === 'sec-ch-ua-platform') plat = h[k]; }
-    if (ua) {
-      if (!this.v && mob && plat) { this.v = { chrome: process.versions.chrome, ua, mobile: mob, platform: plat }; settings.data.clientHints = this.v; settings.save(); }
-      return;
-    }
-    if (!this.v) this.load();
-    // secure addresses only, like Chromium (this computer's own addresses count as secure)
-    if (this.v && /^(https:|http:\/\/(127\.0\.0\.1|localhost|\[::1\])[:/])/i.test(url)) { h['sec-ch-ua'] = this.v.ua; h['sec-ch-ua-mobile'] = this.v.mobile; h['sec-ch-ua-platform'] = this.v.platform; }
-  }
-};
-let adSaveTimer = null;
-/* addresses just requested with POST (a form): a download from them can't be fetched again by another
-   program, so it stays in Chromium (src/downloads.js) */
-const nonGet = new Map();
-function noteNonGet(u) { nonGet.set(u, Date.now()); if (nonGet.size > 200) nonGet.delete(nonGet.keys().next().value); }
-const wasNonGet = chain => chain.some(u => { const t = nonGet.get(u); return t && Date.now() - t < 10 * 60000; });
+/* what every request passes through: the ad blocker, clean links, headers (src/requests.js) */
+const REQ = require('./requests')({ tabOfWc, adblock, cleaner: () => linkCleaner, isYTAny: h => SITES.isYTAny(h), blocked: tab => { tab.blocked = (tab.blocked || 0) + 1; if (tab.id === tab.win.activeId) tab.win.bar.countSoon(); } });
 let acceptLangs = '';
 function acceptLanguages() {
   if (acceptLangs) return acceptLangs;
@@ -1314,50 +1102,7 @@ function setupSession(ses) {
   // the languages sites are told you read: the same list the pages themselves read (navigator.languages: the
   // browser's language, then Windows' preferred languages); Electron sent only the first one in the header
   try { ses.setUserAgent(app.userAgentFallback, acceptLanguages()); } catch (e) {}
-  ses.webRequest.onBeforeSendHeaders({ urls: ['http://*/*', 'https://*/*'] }, (d, cb) => {
-    const h = d.requestHeaders;
-    if (SIGNIN_HOST.test(hostOf(d.url) || '')) {
-      h['User-Agent'] = FIREFOX_UA;
-      for (const k of Object.keys(h)) if (/^sec-ch-ua/i.test(k)) delete h[k];   // Firefox sends no client hints
-      return cb({ requestHeaders: h });
-    }
-    CH.fill(h, d.url);
-    cb({ requestHeaders: h });
-  });
-  const AD_STATUS = /^https?:\/\/([a-z0-9-]+\.)*doubleclick\.net\/instream\/ad_status\.js(\?|$)/i;
-  ses.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }, (d, cb) => {
-    if (d.method && d.method !== 'GET' && d.method !== 'HEAD') noteNonGet(d.url);
-    // a page about to open: without the tracking parts of its address (utm_source, fbclid...), or straight to the
-    // real address of a tracking redirect
-    if (d.resourceType === 'mainFrame' && d.method === 'GET' && linkCleaner && settings.data.cleanLinks !== false) {
-      const c = linkCleaner.clean(d.url);
-      if (c !== d.url) { if (process.env.TZT_E2E) console.log('[3zT] link cleaned', d.url.slice(0, 160)); return cb({ redirectURL: c }); }
-    }
-    if (settings.data.adblock === false || d.resourceType === 'mainFrame') return cb({});
-    let page = '';
-    try { page = d.frame && d.frame.top ? d.frame.top.url : (d.webContents ? d.webContents.getURL() : ''); } catch (e) {}
-    if (!page) { try { page = d.webContents ? d.webContents.getURL() : ''; } catch (e) {} }
-    if (!/^https?:/i.test(page)) return cb({});            // only websites (not our own pages)
-    const ph = hostOf(page);
-    if (ph && settings.data.adAllow.includes(AdBlocker.site(ph))) return cb({});
-    if (!adblock.shouldBlock(d.url, page, d.resourceType)) return cb({});
-    // YouTube loads this one-line script (it only sets google_ad_status = 1) to see whether ads can load; when it
-    // is blocked, the player waits (slow start, "Experiencing interruptions?"). Chromium refuses a stand-in from
-    // here (data: redirects are "unsafe"), so on YouTube this one file is let through.
-    if (AD_STATUS.test(d.url) && isYTAny(ph)) return cb({});
-    const t = d.webContents && tabOfWc(d.webContents);
-    if (t) { t.blocked = (t.blocked || 0) + 1; if (t.id === t.win.activeId) t.win.pushState(); }
-    // a blocked picture or frame: the page folds the element away instead of keeping an empty box
-    if (t && (d.resourceType === 'image' || d.resourceType === 'subFrame')) {
-      const f = d.frame || d.webContents.mainFrame, url = d.url.slice(0, 4096);
-      // (for a frame, to the page it sits in)
-      for (const x of d.resourceType === 'subFrame' ? [f.parent, f] : [f]) if (x) try { x.send('ad:blocked', url); } catch (e) {}
-    }
-    // the running total: counted in memory, written to disk at most once a minute (not on every blocked request)
-    settings.data.adBlockedTotal = (settings.data.adBlockedTotal || 0) + 1;
-    if (!adSaveTimer) adSaveTimer = setTimeout(() => { adSaveTimer = null; settings.save(); }, 60000);
-    cb({ cancel: true });
-  });
+  REQ.watch(ses);
   setupPermissions(ses);
   ses.on('will-download', (e, item, wc) => {
     const resumeId = dl.takeResume();
@@ -1365,7 +1110,7 @@ function setupSession(ses) {
     const hk = (wc ? wc.id : 0) + ' ' + item.getURL(); const hint = dlNames.get(hk); dlNames.delete(hk); if (process.env.TZT_DEBUG_DL) console.log('[3zT] will-download', item.getURL(), JSON.stringify(item.getFilename()), !!hint);
     const askNow = dlAskFor.delete(item.getURL());
     let referrer = ''; try { referrer = wc && !wc.isDestroyed() ? wc.getURL() : ''; } catch (e) {}
-    const rec = dl.handle(item, { resumeId, ask: askNow, ses, referrer, posted: wasNonGet(item.getURLChain() || []), nameHint: hint && Date.now() - hint.t < 15000 ? hint.name : '', partition: ses !== session.defaultSession ? ((t && t.win.partition) || partitionOfSession(ses) || 'private') : null });
+    const rec = dl.handle(item, { resumeId, ask: askNow, ses, referrer, posted: REQ.posted(item.getURLChain() || []), nameHint: hint && Date.now() - hint.t < 15000 ? hint.name : '', partition: ses !== session.defaultSession ? ((t && t.win.partition) || partitionOfSession(ses) || 'private') : null });
     rec.winId = (() => { const w = (t && t.win) || focusedWin(); return w ? w.id : null; })();
     // the tab a download started from stays awake until the download is handed over or finished
     if (t) { t.dlBusy = (t.dlBusy || 0) + 1; item.once('done', () => { t.dlBusy = Math.max(0, (t.dlBusy || 1) - 1); }); }
@@ -1544,11 +1289,10 @@ function partOfSender(e) { const t = tabOfWc(e.sender); return t && t.win.privat
 const samePart = (r, part) => (r.partition || null) === (part || null);
 const dlBlankTabs = new Map();   // download id -> empty tab that only started it
 /* names pages give their downloads (<a download="ملف.pdf">): Electron loses names that are not plain English */
-const dlNames = new Map();       // '<tab webContents id> <absolute href>' -> { name, t }
-const dlNameRate = new Map();
-const dlAskFor = new Set();      // "Save link as…": always asks where, like Chrome
+const dlNames = new Kept(50);    // '<tab webContents id> <absolute href>' -> { name, t }
+const dlNameRate = new Kept(100);
+const dlAskFor = new Kept(50);   // "Save link as…": always asks where, like Chrome
 ipcMain.on('dl:name', (e, d) => {
-  e.returnValue = true;
   if (!tabOfWc(e.sender) || !d || typeof d.href !== 'string' || typeof d.name !== 'string') return;
   // a few per second at most (a page cannot flood the browser)
   const now = Date.now(), r = dlNameRate.get(e.sender.id) || { t: now, n: 0 };
@@ -1558,7 +1302,6 @@ ipcMain.on('dl:name', (e, d) => {
   if (!/^(blob|data):$/.test(href.protocol) && href.origin !== page.origin) return;
   const name = d.name.trim().slice(0, 200); if (!name) return;
   dlNames.set(e.sender.id + ' ' + href.href, { name, t: now }); if (process.env.TZT_DEBUG_DL) console.log('[3zT] dl:name', href.href, name);
-  if (dlNames.size > 50) dlNames.delete(dlNames.keys().next().value);
 });
 function closeBlankTab(id) {
   const t = dlBlankTabs.get(id); dlBlankTabs.delete(id);
@@ -1649,7 +1392,7 @@ function setupReaderIpc() {
     t.mediaSeen = true; if (t.id === t.win.activeId) t.win.pushState();
   });
 }
-const dragIcons = new Map();   // file path -> its Windows icon (filled when the list shows it)
+const dragIcons = new Kept(200);   // file path -> its Windows icon (filled when the list shows it)
 function setupDownloadIpc() {
   const okPage = e => { try { return isDownloads(e.senderFrame.url); } catch (x) { return false; } };
   // drag a finished download out of the list onto a website, the desktop or a folder (a real Windows drag)
@@ -1675,11 +1418,11 @@ function setupDownloadIpc() {
     const ok = dl.action(id, cmd, ses); dlNotify(r || { id }, 'refresh'); return ok;
   });
   // the bar's download list: this run's downloads only (they leave the list when the browser closes)
-  const iconCache = new Map();
+  const iconCache = new Kept(200);
   const fileIcon = async r => {
     if (!r.path || r.state !== 'completed') return '';
     if (iconCache.has(r.path)) return iconCache.get(r.path);
-    let u = ''; try { if (fs.existsSync(r.path)) { const im = await app.getFileIcon(r.path, { size: 'normal' }); if (dragIcons.size > 200) dragIcons.clear(); dragIcons.set(r.path, im); u = im.toDataURL(); } } catch (x) {}
+    let u = ''; try { if (fs.existsSync(r.path)) { const im = await app.getFileIcon(r.path, { size: 'normal' }); dragIcons.set(r.path, im); u = im.toDataURL(); } } catch (x) {}
     iconCache.set(r.path, u); return u;
   };
   ipcMain.handle('dl:session', async e => {
@@ -1687,7 +1430,7 @@ function setupDownloadIpc() {
     const part = uiWin(e).private ? uiWin(e).partition : null;
     return Promise.all(dl.sessionList().filter(r => samePart(r, part)).slice(0, 30).map(async r => ({
       id: r.id, name: r.name, state: r.state, paused: !!r.paused, received: r.received || 0, total: r.total || 0, speed: r.speed || 0,
-      canResume: r.canResume !== false, exists: r.state === 'completed' && r.path ? fs.existsSync(r.path) : true, icon: await fileIcon(r)
+      canResume: r.canResume !== false, error: r.error === 'proxy' ? r.error : '', exists: r.state === 'completed' && r.path ? fs.existsSync(r.path) : true, icon: await fileIcon(r)
     })));
   });
   ipcMain.on('dl:uiAct', (e, id, cmd) => {
@@ -1704,7 +1447,7 @@ function setupDownloadIpc() {
   ipcMain.handle('dl:icon', async (e, id) => {
     if (!okPage(e)) return '';
     const r = dl.get(id); if (!r || !r.path || !fs.existsSync(r.path)) return '';
-    try { const im = await app.getFileIcon(r.path, { size: 'normal' }); if (dragIcons.size > 200) dragIcons.clear(); dragIcons.set(r.path, im); return im.toDataURL(); } catch (x) { return ''; }
+    try { const im = await app.getFileIcon(r.path, { size: 'normal' }); dragIcons.set(r.path, im); return im.toDataURL(); } catch (x) { return ''; }
   });
 }
 
@@ -1769,37 +1512,11 @@ function setupPasswordIpc() {
     importedFile = null;
     try { await shell.trashItem(file); return true; } catch (err) { return false; }
   });
-  // YouTube ad blocking: asked by the page preload before YouTube's own scripts run
-  ipcMain.on('signin:ua', e => { e.returnValue = FIREFOX_UA; });
   ipcMain.handle('tr:batch', async (e, texts, tl) => {
     if (!tabOfWc(e.sender) || !Array.isArray(texts)) return [];
     return trBatch(texts.slice(0, 400).map(x => String(x).slice(0, 5000)), tl === 'en' ? 'en' : 'ar');
   });
-  // YouTube ad blocking: on? and AdGuard's YouTube rules if they are here (see YTR)
-  ipcMain.on('yt:adblock', e => {
-    const t = tabOfWc(e.sender);
-    const on = !!(t && settings.data.adblock !== false && settings.data.ytAds !== false && !settings.data.adAllow.includes('youtube.com'));
-    e.returnValue = { on, rules: on && YTR.ready() };
-  });
-  ipcMain.on('yt:rules', e => {
-    const t = tabOfWc(e.sender);
-    const ok = t && isYTAny(senderHost(e)) && settings.data.adblock !== false && settings.data.ytAds !== false && !settings.data.adAllow.includes('youtube.com');
-    e.returnValue = ok ? { main: YTR.code('main', senderHost(e)) } : null;
-    if (ok && process.env.TZT_E2E && e.returnValue) console.log('[3zT] yt rules injected', senderHost(e));
-  });
-  // what a page reads about the browser (chromeCode in preload-newtab.js): the permissions this frame's site was
-  // refused for good
-  ipcMain.on('site:look', e => {
-    const out = { blocked: [] };
-    try {
-      const origin = PERM.originOf((e.senderFrame && e.senderFrame.url) || '');
-      const t = tabOfWc(e.sender);
-      if (origin && t && perms) out.blocked = Object.entries(perms.site(origin, partOf(t))).filter(([, v]) => v === 'block').map(([k]) => k);
-    } catch (x) {}
-    e.returnValue = out;
-  });
-  ipcMain.on('yt:restricted', (e, url) => { const t = tabOfWc(e.sender); if (t && isYTAny(senderHost(e))) ytRestricted(t, String(url || '')); });
-  setupSiteIpc();
+  ipcMain.on('yt:restricted', (e, url) => { const t = tabOfWc(e.sender); if (t && SITES.isYTAny(SITES.senderHost(e))) ytRestricted(t, String(url || '')); });
 }
 
 /* YouTube error 151 ("Video unavailable ... network administrator restrictions", Restricted Mode) served to a
@@ -1863,14 +1580,14 @@ const YTR = {
   },
   ready() { return !!this.code('main', 'www.youtube.com'); },
   meta() { try { return JSON.parse(fs.readFileSync(path.join(this.dir(), 'meta.json'), 'utf8')); } catch (e) { return {}; } },
-  writeMeta(m) { const f = path.join(this.dir(), 'meta.json'); fs.writeFileSync(f + '.tmp', JSON.stringify(m)); fs.renameSync(f + '.tmp', f); },
+  writeMeta(m) { return put(path.join(this.dir(), 'meta.json'), JSON.stringify(m)); },
   size() { let n = 0; for (const h of this.HOSTS) n += this.code('main', h).length; return n; },
   // a list is used only if its checksum is right and www.youtube.com has enough rules, including the three
   // that answer YouTube's current ad-blocker checks
   // (null: a valid list, but without those rules - then the other address is tried)
-  checkList(text) {
-    if (!YTRULES.checksum(text).ok) throw new Error('filter list: checksum does not match');
-    const parsed = YTRULES.parse(text), www = YTRULES.pick(parsed, 'www.youtube.com'), mk = YTRULES.markers(www);
+  checkList(parsed) {
+    if (!parsed.checksum.ok) throw new Error('filter list: checksum does not match');
+    const www = YTRULES.pick(parsed, 'www.youtube.com'), mk = YTRULES.markers(www);
     if (www.length < 15 || !mk.adStatus || !mk.timeout || !mk.abnormality) {
       console.warn('[3zT] YouTube rules: ' + www.length + ' rules for www.youtube.com, needed rules ' + JSON.stringify(mk));
       return null;
@@ -1889,15 +1606,17 @@ const YTR = {
         const etag = i === 0 && this.ready() && meta.filterEtag;
         const r = await get(this.FILTERS[i], etag ? { 'If-None-Match': meta.filterEtag } : {});
         if (r.status === 304) {
-          fs.mkdirSync(this.dir(), { recursive: true });
-          this.writeMeta(Object.assign({}, meta, { t: Date.now() }));
+          await this.writeMeta(Object.assign({}, meta, { t: Date.now() }));
           console.log('[3zT] YouTube rules', 'checked', Math.round(this.size() / 1024) + ' KB');
           return false;
         }
         if (!r.ok) throw new Error('filter list: HTTP ' + r.status);
-        const text = await r.text();
-        parsed = this.checkList(text);
-        res = { etag: r.headers.get('etag') || '', version: (/^! Version: *(\S+)/m.exec(text) || [])[1] || '' };
+        // read as it arrives: in one piece it took 150 MB, and everything waited for it
+        const list = new YTRULES.List(), text = new TextDecoder();
+        for await (const piece of r.body) list.push(text.decode(piece, { stream: true }));
+        list.push(text.decode());
+        const all = list.end(); parsed = this.checkList(all);
+        res = { etag: r.headers.get('etag') || '', version: all.version };
       }
       if (!parsed) throw new Error('filter list: no list with the YouTube rules needed');
       // the scriptlet library, downloaded together with every new list
@@ -1913,15 +1632,14 @@ const YTR = {
       }
       if (counts['www.youtube.com'].ok < 15 || counts['www.youtube.com'].failed > 3) throw new Error('rules for www.youtube.com: ' + JSON.stringify(counts['www.youtube.com']));
       for (const f of skipped) console.warn('[3zT] YouTube rule skipped: ' + f.slice(0, 80));
-      fs.mkdirSync(this.dir(), { recursive: true });
       let changed = false, size = 0;
       for (const h of this.HOSTS) {
-        const f = this.file(h), code = out[h];
+        const code = out[h];
         if (code !== this.code('main', h)) changed = true;   // (read before the file is replaced)
-        fs.writeFileSync(f + '.tmp', code); fs.renameSync(f + '.tmp', f);
+        await put(this.file(h), code);
         this._code[h] = code; size += code.length;
       }
-      this.writeMeta({ t: Date.now(), filterVersion: res.version, filterEtag: res.etag, libVersion: lib.version, counts });
+      await this.writeMeta({ t: Date.now(), filterVersion: res.version, filterEtag: res.etag, libVersion: lib.version, counts });
       for (const f of this.OLD) { try { fs.unlinkSync(path.join(this.dir(), f)); } catch (e) {} }
       console.log('[3zT] YouTube rules', changed ? 'updated' : 'checked', Math.round(size / 1024) + ' KB');
       return changed;
@@ -1931,92 +1649,18 @@ const YTR = {
 };
 
 /* ---------- built-in site features (were extensions) ---------- */
-const senderHost = e => { try { return new URL(e.senderFrame.url).hostname; } catch (x) { return ''; } };
-const isYT = h => /(^|\.)youtube\.com$/i.test(h), isYTAny = h => /(^|\.)youtube(-nocookie)?\.com$/i.test(h), isTwitch = h => /(^|\.)twitch\.tv$/i.test(h);
-// TikTok or Instagram (and, in the tests only, a local stand-in for TikTok)
-const socialSite = host => (/(^|\.)tiktok\.com$/i.test(host || '') || (process.env.TZT_E2E && host === 'tt.localhost') ? 'tiktok'
-  : /(^|\.)instagram\.com$/i.test(host || '') ? 'instagram' : null);
-/* the private window a popup window belongs to, if it does */
-const privateOf = wc => wins.find(w => w.private && w.partition && session.fromPartition(w.partition) === wc.session);
-const darkOf = (win, host) => (DARK_PAGES ? DARK.stateOf(host, win && win.darkSites) || 'new' : 'off');
-const topFrame = e => { try { return e.senderFrame.parent === null; } catch (x) { return false; } };
-function siteCfg(host) {
-  const d = settings.data, adsOn = d.adblock !== false;
-  return {
-    fast: FAST, lang: d.lang,
-    pk: pkMode(),
-    yt: isYT(host) ? { clean: ytCleanAttrs(), cleanCss: FEAT.YT_CLEAN_CSS, sponsor: d.sponsorBlock !== false ? (d.sbCats || []) : [],
-      maxQuality: d.ytMaxQuality !== false, dislikes: d.ytDislikes !== false } : null,
-    twitch: isTwitch(host) && adsOn && d.twitchAds !== false && !d.adAllow.includes('twitch.tv'),
-    cookies: d.cookiePopups !== false && !!host && !d.adAllow.includes(AdBlocker.site(host)),
-    // TikTok / Instagram: highest quality (its own setting) and no sponsored posts (with the ad blocker, like YouTube's ads)
-    social: (() => {
-      const site = socialSite(host);
-      if (!site) return null;
-      const hq = d.hqVideo !== false, ads = adsOn && !d.adAllow.includes(site + '.com');
-      return hq || ads ? { site, hq, ads } : null;
-    })(),
-    // TikTok / Instagram layout (src/inject/social-view.js)
-    view: !!socialSite(host) && d.socialView !== false,
-    reader: d.reader !== false,
-    // empty ad slots left behind by the blocker are folded away (see preload-newtab.js)
-    collapse: adsOn && !!host && !d.adAllow.includes(AdBlocker.site(host)),
-    ytTest: !!process.env.TZT_E2E && host === 'yt.localhost',   // the tests' stand-in for YouTube
-    fp: fpSeed(host)
-  };
-}
-/* fingerprinting protection: a number per site (and per run of the browser) that decides the tiny changes made to
-   what a page reads back from drawings and sound (preload-newtab.js, fpCode). Same site: the same changes all along,
-   so nothing flickers; another site: other changes, so the two can't match their readings. 0 = off. */
-const FP_KEY = require('crypto').randomBytes(16);
-function fpSeed(host) {
-  const d = settings.data;
-  if (d.fpProtect === false || d.adblock === false || !host) return 0;
-  const site = AdBlocker.site(host) || host;
-  if (d.adAllow.includes(site)) return 0;
-  return require('crypto').createHmac('sha256', FP_KEY).update(site).digest().readUInt32LE(0) || 1;
-}
-function ytCleanAttrs() {
-  const on = settings.data.ytClean || {}, out = {};
-  for (const [id, attrs] of Object.entries(FEAT.YT_CLEAN)) for (const a of attrs) out[a] = !!on[id];
-  return out;
-}
-function setupSiteIpc() {
-  ipcMain.on('site:cfg', (e, named) => {   // (Electron does not know the address yet in a window opened by a page of the same site)
-    const t = tabOfWc(e.sender), host = senderHost(e) || (t ? '' : String(named || ''));
-    if (!topFrame(e) || !host) { e.returnValue = {}; return; }   // (the first answer is the one that is sent)
-    if (!t) { e.returnValue = { pk: pkMode(), fp: fpSeed(host), dark: darkOf(privateOf(e.sender), host) }; return; }   // a popup window
-    t.dark = { state: darkOf(t.win, host), sure: false };
-    e.returnValue = { ...siteCfg(host), dark: t.dark.state };
-  });
-  // the page has found out whether it is dark (darkmode.js), and is on screen
-  ipcMain.on('dark:is', (e, state, learn) => {
-    const t = tabOfWc(e.sender), host = senderHost(e); if (!t || !host || !topFrame(e) || !['native', 'forced', 'reader', 'light', 'off'].includes(state)) return;
-    if (learn) DARK.learn(host, state, t.win.darkSites);
-    t.dark = { state, sure: true };
-    if (t.id === t.win.activeId) t.win.applyTint();
-  });
-  // frames inside a page follow the page you are on: its site decides the protection's changes, and whether it is shown as it was made
-  ipcMain.on('frame:cfg', e => {
-    const t = tabOfWc(e.sender); let top = ''; try { top = new URL(e.senderFrame.top.url).hostname; } catch (x) {}
-    const w = t ? t.win : privateOf(e.sender);
-    e.returnValue = { fp: fpSeed(top), dark: !DARK_PAGES ? '' : DARK.chosen(top, w && w.darkSites) ? 'light' : 'new' };
-  });
-  ipcMain.on('site:code', (e, name) => {
-    const h = senderHost(e);
-    const ok = (name === 'twitch' && isTwitch(h)) || ((name === 'socialView' || name === 'socialCss') && !!socialSite(h));
-    // the layout script gets the current names of TikTok's parts (kept up to date from GitHub, src/sociallayout.js)
-    e.returnValue = !ok ? '' : name === 'socialView' ? FEAT.code(name).trim().replace(/;?$/, '') + '(' + JSON.stringify(socialLayout ? socialLayout.rules : require('./sociallayout').merge(null)) + ');' : FEAT.code(name);
-  });
-  ipcMain.handle('ac:get', e => {
-    const d = settings.data, url = (() => { try { return e.senderFrame.url; } catch (x) { return ''; } })(), host = senderHost(e);
-    if (!tabOfWc(e.sender) || e.senderFrame !== e.sender.mainFrame || !/^https?:/i.test(url) || d.cookiePopups === false || d.adAllow.includes(AdBlocker.site(host))) return null;
-    return AC.forPage(url);
-  });
-  ipcMain.on('ac:done', (e, cmp) => { if (process.env.TZT_TEST) console.log('[3zT] cookie popup answered:', String(cmp).slice(0, 60)); });
-  ipcMain.handle('ryd:get', (e, id) => (isYT(senderHost(e)) && settings.data.ytDislikes !== false ? FEAT.rydVotes(id) : null));
-  ipcMain.handle('sb:get', (e, id) => (isYT(senderHost(e)) && settings.data.sponsorBlock !== false ? FEAT.sbSegments(id, settings.data.sbCats) : []));
-}
+/* everything a website's document gets of the browser: src/pageboot.js */
+const SITES = require('./pageboot')({
+  wins, tabOfWc, fast: FAST, darkPages: DARK_PAGES, firefoxUA: REQ.FIREFOX_UA, signInHost: REQ.SIGNIN_HOST, pkMode, originOf: PERM.originOf, perms: () => perms,
+  ytRules: h => YTR.ready() && YTR.code('main', h),
+  socialRules: () => (socialLayout ? socialLayout.rules : require('./sociallayout').merge(null))
+});
+ipcMain.handle('ac:get', e => {
+  const d = settings.data, url = (() => { try { return e.senderFrame.url; } catch (x) { return ''; } })(), host = SITES.senderHost(e);
+  if (!tabOfWc(e.sender) || e.senderFrame !== e.sender.mainFrame || !/^https?:/i.test(url) || d.cookiePopups === false || d.adAllow.includes(AdBlocker.site(host))) return null;
+  return AC.forPage(url);
+});
+ipcMain.on('ac:done', (e, cmp) => { if (process.env.TZT_TEST) console.log('[3zT] cookie popup answered:', String(cmp).slice(0, 60)); });
 /* "Thmanyah on every site": the installed Thmanyah font over each website's own text.
    Icons drawn with icon fonts (Material, Font Awesome and similar) and code keep their font. */
 const SITE_FONT_CSS = ['Light:300', 'Regular:400', 'Medium:500', 'Bold:600 700', 'Black:800 900']
@@ -2033,14 +1677,6 @@ function applySiteFont(tab) {
   if (on && !tab.siteFontKey) {
     tab.siteFontKey = 'pending';
     wc.insertCSS(SITE_FONT_CSS, { cssOrigin: 'author' }).then(k => { tab.siteFontKey = k; }).catch(() => { tab.siteFontKey = null; });
-  }
-}
-/* tell open YouTube tabs about changed switches */
-function pushSiteCfg() {
-  for (const t of allTabs()) {
-    if (!t.view || t.view.webContents.isDestroyed()) continue;
-    const h = hostOf(t.url || '') || '';
-    if (isYT(h)) t.view.webContents.send('site:update', siteCfg(h));
   }
 }
 /* ---------- the music button: what song is playing (src/songid.js) ---------- */
@@ -2153,6 +1789,8 @@ function setupSongIpc() {
 /* ---------- IPC ---------- */
 const uiWin = e => winOfUi(e.sender);
 const internalPage = e => { try { return isInternal(e.senderFrame.url); } catch (x) { return false; } };
+require('./presence')({ internalPage });
+require('./giveback')({ bars: () => wins.map(w => w.ui.webContents).filter(wc => !wc.isDestroyed()) });
 // the passwords page itself, in the main frame of its tab: the only page that may list, show or delete passwords
 const passwordsPage = e => { try { return e.senderFrame === e.sender.mainFrame && !!e.senderFrame.url && isPasswords(e.senderFrame.url); } catch (x) { return false; } };
 const settingsPage = e => { try { return isSettings(e.senderFrame.url); } catch (x) { return false; } };
@@ -2186,7 +1824,7 @@ function setupIpc() {
   // the link a click was on (src/preload-newtab.js): pop-up blocking
   ipcMain.on('pop:gesture', (e, href) => { const t = tabOfWc(e.sender); if (t) t.gesture = { href: String(href || '').slice(0, 2048), t: Date.now() }; });
   ipcMain.on('pip:back', e => { const w = uiWin(e); const t = w && w.active(); if (t && t.pip && pip) pip.exit({ focus: true }); });
-  ipcMain.on('ui:ready', e => { const w = uiWin(e); if (w) { w.uiReady = true; w.sendState(); } });
+  ipcMain.on('ui:ready', e => { const w = uiWin(e); if (w) { w.bar.start(); MENUS.ready(w); } });
   ipcMain.on('ui:expand', (e, on) => { const w = uiWin(e); if (!w) return; w.uiExpanded = typeof on === 'number' ? on : !!on; w.layout(); });
   ipcMain.on('win', (e, cmd) => {
     const w = uiWin(e), win = w ? w.win : MEDIA.windowOf(e.sender); if (!win) return;
@@ -2215,7 +1853,7 @@ function setupIpc() {
       case 'focusPage': if (wc) wc.focus(); break;
       case 'translate': translate(w); break;
       case 'mute': { const x = w.tab(arg); if (x) toggleMute(x); break; }
-      case 'menu': tabMenu(w, arg); break;
+      case 'menu': if (arg) MENUS.tab(w, +arg.id, { x: +arg.x, y: +arg.y }); break;
       case 'history': w.createTab(HISTORY_URL); break;
       case 'print': if (wc) wc.print({}, () => {}); break;
       case 'tasks': openTasks(w); break;
@@ -2229,11 +1867,11 @@ function setupIpc() {
       }
       case 'darkSite': {   // this site as it was made, or darkened automatically again
         if (!t || !/^https?:/i.test(t.url)) break;
-        const at = x => new URL(x.url).hostname, site = h => siteOf(h) || h, host = at(t);
+        const at = x => (URL.canParse(x.url) ? new URL(x.url).hostname : ''), site = h => siteOf(h) || h, host = at(t); if (!host) break;
         DARK.toggle(host, w.darkSites);
         for (const x of allTabs()) {   // (what is chosen in a private window stays in it)
-          if (!x.view || !/^https?:/i.test(x.url) || site(at(x)) !== site(host) || w.darkSites && x.win !== w) continue;
-          const state = darkOf(x.win, at(x)), wc = x.view.webContents;
+          if (!x.view || !/^https?:/i.test(x.url) || site(at(x)) !== site(host) || w.darkSites && x.win.darkSites !== w.darkSites) continue;
+          const state = SITES.darkOf(x.win, at(x)), wc = x.view.webContents;
           for (const f of wc.mainFrame.framesInSubtree) f.send('dark:set', f === wc.mainFrame || state === 'light' ? state : 'new');
         }
         w.pushState(); break;
@@ -2262,51 +1900,6 @@ function setupIpc() {
   });
   ipcMain.on('find:stop', e => { const w = uiWin(e); if (w) w.findText = ''; const t = w && w.active(); if (t && t.view) t.view.webContents.stopFindInPage('clearSelection'); });
 
-  /* tab dragged out of the strip: split into its own window, follow the mouse */
-  ipcMain.on('tab:dragout', (e, a) => {
-    const w = uiWin(e);
-    if (process.env.TZT_DEBUG) console.log('[drag] out', a, !!w, !!tabDrag);
-    if (!w || tabDrag) return;
-    const t = w.tab(a.id); if (!t) return;
-    const p = screen.getCursorScreenPoint();
-    let mover;
-    if (w.tabs.length === 1) {
-      mover = w;                       // only tab: the whole window moves
-      if (w.win.isMaximized()) w.win.unmaximize();
-      if (w.win.isFullScreen()) w.win.setFullScreen(false);
-    } else {
-      mover = detachToNewWindow(t, { x: p.x - 200, y: p.y - 20 });
-    }
-    const b = mover.win.getBounds();
-    // keep the mouse over the tab's spot in the new window (roughly the strip, near the middle)
-    const offX = Math.min(b.width - 60, Math.max(60, a.offX != null ? a.offX : b.width / 2));
-    tabDrag = { mover, tabId: t.id, offX, offY: 22, hover: null, source: w };
-    tabDrag.timer = setInterval(dragTick, 8);
-    dragTick();
-    // the moving window sits under the mouse, so on Windows it is the one that hears the button being let go
-    try { mover.ui.webContents.send('being-moved', true); } catch (err) {}
-  });
-  ipcMain.on('tab:dragend', async () => {
-    const d = stopTabDrag(); if (!d) return;
-    const p = screen.getCursorScreenPoint();
-    const target = stripHit(p, d.mover);
-    const t = d.mover.tab(d.tabId);
-    if (target && t && d.mover.tabs.length === 1) {
-      let index = target.tabs.length;
-      try { index = await target.ui.webContents.executeJavaScript(`tabIndexAt(${p.x - target.win.getContentBounds().x})`); } catch (err) {}
-      d.mover.releaseTab(t);
-      target.adoptTab(t, index);
-      d.mover.win.close();
-      target.win.focus();
-    } else if (!d.mover.win.isDestroyed()) {
-      const z = snapZone(p);
-      if (z && z.max) d.mover.win.maximize();
-      else if (z) d.mover.win.setBounds({ x: z.x, y: z.y, width: z.width, height: z.height });
-      d.mover.win.show(); d.mover.win.focus();
-    }
-    saveSessionSoon();
-  });
-
   const SWITCHES = new Set(['sponsorBlock', 'ytMaxQuality', 'ytDislikes', 'cookiePopups', 'hqVideo', 'socialView', 'twitchAds', 'restoreTabs', 'hwAccel', 'darkPages', 'adblock', 'ytAds', 'dlAsk', 'passkeys', 'cleanLinks', 'fpProtect', 'reader']);
   ipcMain.on('set', (e, key, val) => {
     const dlPage = (() => { try { return isDownloads(e.senderFrame.url); } catch (x) { return false; } })();
@@ -2314,7 +1907,7 @@ function setupIpc() {
     if (SWITCHES.has(key)) settings.data[key] = !!val;
     if (key === 'perfMode' && ['normal', 'fast'].includes(val)) settings.data.perfMode = val;
     if (key === 'sbCats' && Array.isArray(val)) settings.data.sbCats = val.filter(c => FEAT.SB_CATS.includes(c));
-    if (key === 'ytClean' && val && typeof val === 'object') { const o = {}; for (const k of Object.keys(FEAT.YT_CLEAN)) if (val[k]) o[k] = true; settings.data.ytClean = o; pushSiteCfg(); }
+    if (key === 'ytClean' && val && typeof val === 'object') { const o = {}; for (const k of Object.keys(FEAT.YT_CLEAN)) if (val[k]) o[k] = true; settings.data.ytClean = o; SITES.push(allTabs()); }
     if (key === 'lang' && (val === 'ar' || val === 'en')) settings.data.lang = val;
     if (key === 'winSide' && ['auto', 'left', 'right'].includes(val)) settings.data.winSide = val;
     if (key === 'winY' && val >= -4 && val <= 54) settings.data.winY = Math.round(val);
@@ -2367,7 +1960,7 @@ function setupIpc() {
     if (!internalPage(e) && !uiWin(e)) return [];
     await history.ready;
     const q = String(text || '').toLowerCase(), out = [], seen = new Set();
-    const h = history.data;
+    const h = history.list;
     for (let i = h.length - 1; i >= 0 && out.length < (max || 600); i--) {
       const it = h[i];
       if (q && !(it.url.toLowerCase().includes(q) || (it.title || '').toLowerCase().includes(q) || safeDecode(it.url).toLowerCase().includes(q))) continue;
@@ -2376,16 +1969,16 @@ function setupIpc() {
     }
     return out;
   });
-  ipcMain.handle('history:delete', (e, url) => {
+  ipcMain.handle('history:delete', async (e, url) => {
     if (!internalPage(e)) return false;
-    history.data = history.data.filter(x => x.url !== url);
+    await history.remove(url); SLEEP.forget(url); saveSessionSoon();
     if (URL.canParse(url)) DARK.forget(new URL(url).hostname);
     return true;
   });
-  ipcMain.handle('history:clear', e => { if (!internalPage(e)) return false; history.data = []; history.flush(); DARK.forget(); return true; });
+  ipcMain.handle('history:clear', async e => { if (!internalPage(e)) return false; await clearHistory(); return true; });
 
   // warm up a connection to a site you are about to open (link under the mouse, address being typed)
-  const warmed = new Map();
+  const warmed = new Kept(300);
   ipcMain.on('net:warm', (e, origin) => {
     const w = uiWin(e), t = w ? w.active() : tabOfWc(e.sender);
     if (!t || !t.view || t.view.webContents.isDestroyed()) return;
@@ -2394,16 +1987,17 @@ function setupIpc() {
     if (settings.data.adblock !== false && adblock.shouldBlock(u.origin + '/', t.url)) return;   // never for ad/tracker hosts
     const now = Date.now(), last = warmed.get(u.origin) || 0;
     if (now - last < 20000) return;
-    warmed.set(u.origin, now); if (warmed.size > 300) warmed.clear();
+    warmed.set(u.origin, now);
     try { t.view.webContents.session.preconnect({ url: u.origin, numSockets: 1 }); } catch (x) {}
   });
   // your own past searches (typed in the address bar or on Google), newest first
-  ipcMain.handle('search:history', (e, text, max) => {
+  ipcMain.handle('search:history', async (e, text, max) => {
     if (!uiWin(e)) return [];
+    await history.ready;
     // the searches you make most often first, then the latest ones
     const q = String(text || '').trim().toLowerCase(), n = max || 6;
     const all = new Map();   // key -> { s, count, last }
-    for (const it of history.data) {
+    for (const it of history.list) {
       if (!/^https:\/\/(www\.)?google\.[a-z.]+\/search\?/i.test(it.url)) continue;
       let s = '', sp = null; try { sp = new URL(it.url).searchParams; s = (sp.get('q') || '').trim(); } catch (x) {}
       // only real searches: no Google AI Mode chats (udm=50), no long questions
@@ -2434,7 +2028,7 @@ function setupIpc() {
     if (!internalPage(e)) return false;
     const t = allTabs().find(x => x.id === id); if (!t) return false;
     if (t.id === t.win.activeId) return false;
-    return discard(t, true);
+    return SLEEP.sleep(t, true);
   });
 
   ipcMain.on('misc', (e, cmd) => { const w = uiWin(e); if (w) runMisc(w, cmd); });
@@ -2451,12 +2045,8 @@ async function runMisc(w, cmd) {
     if (cmd === 'fullscreen') w.win.setFullScreen(!w.win.isFullScreen());
     if (cmd === 'relaunch') { saveAll(); relaunch(); app.exit(0); }
     if (cmd === 'clearData') {
-      const r = await dialog.showMessageBox(w.win, {
-        type: 'warning', buttons: [T('مسح', 'Clear'), T('إلغاء', 'Cancel')], defaultId: 1, cancelId: 1, title: '3zT',
-        message: T('مسح السجل والكاش والكوكيز؟ (بيطلعك من حساباتك في المواقع)', 'Clear history, cache and cookies? (signs you out of sites)')
-      });
-      if (r.response !== 0) return;
-      history.data = []; history.flush(); DARK.forget();
+      if (!(await MENUS.ask(w, { risky: true, ok: T('مسح', 'Clear'), title: T('مسح السجل والكاش والكوكيز؟', 'Clear history, cache and cookies?'), detail: T('بيطلعك من حساباتك في المواقع.', 'This signs you out of websites.') })).ok) return;
+      await clearHistory();
       await session.defaultSession.clearCache();
       await session.defaultSession.clearStorageData({ storages: ['cookies', 'cachestorage', 'serviceworkers', 'shadercache', 'websql'] });
       return true;
@@ -2541,8 +2131,8 @@ app.on('second-instance', (e, argv) => {
 });
 function saveAll() {
   if (!quitting) { quitting = true; saveSession(); }
-  if (adSaveTimer) settings.save();
-  for (const s of stores()) s.flush();
+  REQ.flush();
+  for (const s of stores()) s.end();
 }
 /* open again once this copy has closed (without the link it was started with: that is a tab now) */
 const relaunch = () => app.relaunch({ args: process.argv.slice(1).filter(a => !WINDOWS.urlFromArgv(['', a])) });
@@ -2550,7 +2140,7 @@ let ariaClosing = false;
 app.on('before-quit', e => {
   saveAll();
   MEDIA.close();
-  // aria2 first closes cleanly (a few hundred ms), then the browser quits
+  // aria2 first writes down where it stopped (about 100 ms), then the browser quits
   if (dl && dl.ariaRunning() && !ariaClosing) { ariaClosing = true; e.preventDefault(); dl.stopAll().finally(() => app.quit()); }
 });
 // a downloaded update is installed silently once the browser has closed
@@ -2585,7 +2175,7 @@ function openWindows(link) {
     const here = link && s === saved[at];
     const w = new Win({ bounds: s.bounds, maximized: s.maximized, show: link && !here ? 'behind' : true });
     const act = Math.min(s.active || 0, s.tabs.length - 1);
-    s.tabs.forEach(t => w.createTab(t.url || NEWTAB_URL, { activate: false, discarded: true, title: t.title, pinned: !!t.pinned }));
+    s.tabs.forEach(t => w.createTab(t.url || NEWTAB_URL, { activate: false, discarded: true, title: t.title, pinned: !!t.pinned, trail: t.trail }));
     if (!link) w.activate(w.tabs[act].id);
     else if (!here) { w.activeId = w.tabs[act].id; w.pushState(); }
     else { const same = w.tabs.find(t => t.url === link); if (same) w.activate(same.id); else w.createTab(link); }
@@ -2621,17 +2211,17 @@ function forgetAmbient() {
 
 /* what the first website needs to find in place */
 async function prepareForWeb() {
+  SITES.warm();
   // big downloads go to aria2, shipped next to the video tools (resources/tools)
   const toolsDir = app.isPackaged ? path.join(process.resourcesPath, 'tools') : path.join(SRC, '..', 'tools-cache');
   const dlLog = (...a) => console.log('[3zT downloads]', ...a);
   const aria = new (require('./aria2').Aria2)({ exe: path.join(toolsDir, process.platform === 'win32' ? 'aria2c.exe' : 'aria2c'), log: dlLog });
-  dl = new (require('./downloads').DownloadManager)({ app, settings, notify: dlNotify, aria, log: dlLog });
+  dl = new (require('./downloads').DownloadManager)({ app, settings, headers: REQ.hintsFor, notify: dlNotify, aria, log: dlLog });
   linkCleaner = new (require('./cleanlinks').LinkCleaner)(userDir('clean-links'), log);
   socialLayout = new (require('./sociallayout').SocialLayout)(userDir('social-layout'), log);
-  const windowOf = wc => { const t = wc && tabOfWc(wc); return t && !t.win.win.isDestroyed() ? t.win.win : undefined; };
   await Promise.all([
     adblock.load().catch(e => logError('ad blocker', e)), dl.store.ready, DARK.store.ready,
-    EXT.loadAll({ windowOf, logError, changed: () => { pushAll(); settingsChanged(); } })
+    EXT.loadAll({ ask: (wc, q) => { const t = wc && tabOfWc(wc); return MENUS.ask(t && t.win, q); }, logError, changed: () => { pushAll(); settingsChanged(); } })
   ]);
 }
 
@@ -2646,7 +2236,10 @@ app.whenReady().then(async () => {
   const link = WINDOWS.urlFromArgv(process.argv), prepare = () => prepareForWeb().catch(e => logError('start', e));
   // a website is the first page: its connection is opened, and what it needs is prepared, while the window is made
   const site = link || lastSite(); let prepared = null;
-  if (site) { if (/^https?:/i.test(site)) session.defaultSession.preconnect({ url: site }); prepared = prepare(); }
+  if (site) {
+    if (/^https?:/i.test(site)) try { session.defaultSession.preconnect({ url: site }); } catch (e) {}   // (an address typed wrong)
+    prepared = prepare();
+  }
   openWindows(link); const first = wins.at(-1);
   importOnce();   // (before the first page asks for the bookmarks)
   // the bar and the page have the computer to themselves until they are drawn, unless a website is already waiting
@@ -2654,9 +2247,9 @@ app.whenReady().then(async () => {
   const drawn = view => new Promise(done => view.webContents.once('ready-to-show', done));
   await Promise.race([webAsked, Promise.all([ui, page].map(drawn)), new Promise(done => setTimeout(done, 1500))]);
 
-  const late = setTimeout(() => { logError('start', 'websites opened before everything was ready'); openWeb(); }, 15000);
-  await (prepared || prepare());
-  clearTimeout(late);
+  let timer; const late = new Promise(done => { timer = setTimeout(() => { logError('start', 'websites opened before everything was ready'); done(); }, 15000); });
+  await Promise.race([prepared || prepare(), late]);
+  clearTimeout(timer);
   START.mark('data'); openWeb();
 
   await Promise.all([bookmarks.ready, history.ready, favStore.ready]);

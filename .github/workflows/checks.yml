@@ -38,10 +38,17 @@ jobs:
           git ls-files '*.json' | while read -r f; do node -e "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'))" "$f" || exit 1; done
       - run: node tests/ytrules.mjs
       - run: node tests/social.mjs
+      - run: node tests/limits.mjs
+      - run: node tests/downloads.mjs
       - run: node tests/songid.mjs
       - run: node tests/adblock.mjs
       - run: node tests/crx.mjs
+      - run: node tests/history.mjs
       - run: node tests/media-tools.mjs
+      - name: One look for every interface (colours, corners, times and sizes of text from tokens.css alone)
+        run: |
+          npm install --ignore-scripts --no-package-lock --no-audit --no-fund --loglevel=error
+          node tests/style.mjs
 
   startup:
     name: Opening with a link, 20 times
@@ -91,6 +98,72 @@ jobs:
         if: always()
         with: { name: looks, path: tests/out/ }
 
+  faces:
+    name: Every interface at every size (${{ matrix.lang }})
+    needs: static
+    if: needs.static.outputs.groups != '[]'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: { lang: [ar, en] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/electron
+      - run: npm install --ignore-scripts --no-package-lock --no-audit --no-fund --loglevel=error
+      - env:
+          TZT_PROFILE: ${{ runner.temp }}\profile
+          FACES_LANGS: ${{ matrix.lang }}
+          FACES_TOOLS: ${{ github.workspace }}
+        run: node tests/faces.mjs electron-bin/electron.exe .
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'faces-${{ matrix.lang }}', path: tests/out/ }
+
+  menus:
+    name: Menus, questions and smooth movement
+    needs: static
+    if: needs.static.outputs.groups != '[]'
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/electron
+      - env:
+          TZT_PROFILE: ${{ runner.temp }}\profile
+        run: node tests/menus.mjs electron-bin/electron.exe .
+      - if: always()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TZT_PROFILE: ${{ runner.temp }}\profile-frames
+        run: |
+          git fetch -q --depth=1 origin "$(gh api 'repos/${{ github.repository }}/releases/latest' --jq .tag_name)"
+          git worktree add -q ../last FETCH_HEAD
+          node tests/frames.mjs electron-bin/electron.exe . electron-bin/electron.exe ../last
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: menus, path: tests/out/ }
+
+  layout:
+    name: The TikTok layout while the window changes size
+    needs: static
+    if: contains(needs.static.outputs.groups, 'social')
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/electron
+      - env:
+          TZT_PROFILE: ${{ runner.temp }}\profile
+        run: node tests/social-layout.mjs electron-bin/electron.exe .
+
+  long:
+    name: Long use
+    needs: static
+    if: needs.static.outputs.groups != '[]'
+    uses: ./.github/workflows/long.yml
+
   browser:
     name: Browser (${{ matrix.group }})
     needs: static
@@ -112,6 +185,14 @@ jobs:
           E2E_ONLY: ${{ matrix.group }}
           TZT_PROFILE: ${{ runner.temp }}\profile
         run: node tests/e2e.mjs electron-bin/electron.exe . --store
+      - name: The engine of the big downloads, everything it has to do
+        if: always() && contains(matrix.group, 'downloads')
+        shell: pwsh
+        env: { SMALL_DISK: 'S:\' }
+        run: |
+          @("create vdisk file=`"$env:RUNNER_TEMP\small.vhd`" maximum=40 type=fixed", 'attach vdisk', 'create partition primary', 'format fs=ntfs quick label=small', 'assign letter=S') | Set-Content "$env:RUNNER_TEMP\small.txt" -Encoding ascii
+          diskpart /s "$env:RUNNER_TEMP\small.txt" | Out-Null
+          node tests/engine.mjs tools-cache/aria2c.exe
       - name: Nothing outside the test profile was touched
         if: always() && steps.plant.outcome == 'success'
         run: node tests/lib/untouched.mjs verify

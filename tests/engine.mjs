@@ -1,0 +1,94 @@
+// Everything the engine of the big downloads has to do, with the real aria2 and a server of its own: going on after a
+// pause, a crash and a restart, what a site asks for, awkward servers and names, a full disk, a proxy.
+//   node tests/engine.mjs <aria2c>      SMALL_DISK=<folder on a disk with 20 to 60 MB free>: the full disk is tried there
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import Module, { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { ok, report } from './lib/report.mjs';
+
+const require = createRequire(import.meta.url), load = Module._load, top = fs.mkdtempSync(path.join(os.tmpdir(), '3zt-engine-')), dir = path.join(top, 'تنزيلات جديدة'); fs.mkdirSync(dir);
+Module._load = (name, ...a) => (name === 'electron' ? { app: { getPath: () => dir, on() {} } } : load(name, ...a));
+const { DownloadManager } = require('../src/downloads.js'), { Aria2 } = require('../src/aria2.js');
+const sleep = ms => new Promise(r => setTimeout(r, ms)), until = async (f, ms = 40000) => { const end = Date.now() + ms; for (;;) { const v = await f(); if (v || Date.now() > end) return v; await sleep(50); } };
+
+/* the server: what is behind each address is written beside it */
+const MB = 1 << 20, FILE = crypto.randomBytes(24 * MB), same = f => { try { return fs.readFileSync(f).equals(FILE); } catch (e) { return false; } };
+let open = 0, most = 0, sent = 0, refused = 0, through = 0, rate = 0, still = null; const seen = [];
+const site = http.createServer(async (q, r) => {
+  const kind = q.url.split(/[/?]/)[1]; seen.push({ kind, cookie: q.headers.cookie, referer: q.headers.referer, range: q.headers.range });
+  if (kind === 'moved') { r.writeHead(302, { Location: '/moved2' }); return r.end(); } if (kind === 'moved2') { r.writeHead(307, { Location: '/plain' }); return r.end(); }
+  if (kind === 'asks' && !(q.headers.cookie === 'user=one' && q.headers.referer === 'http://page.test/')) { r.writeHead(403); return r.end(); }
+  if (kind === 'few' && open >= 4) { refused++; r.writeHead(503); return r.end(); }
+  open++; most = Math.max(most, open); let gone = false, wake = null; r.on('close', () => { open--; gone = true; if (wake) wake(); });
+  const m = kind !== 'whole' && /^bytes=(\d+)-(\d*)$/.exec(q.headers.range || ''), from = m ? +m[1] : 0, to = m && m[2] ? +m[2] : FILE.length - 1;
+  r.writeHead(m ? 206 : 200, { 'Content-Type': 'application/octet-stream', 'Content-Length': to - from + 1, ...(kind === 'whole' ? {} : { 'Accept-Ranges': 'bytes', ETag: '"one"' }), ...(m ? { 'Content-Range': `bytes ${from}-${to}/${FILE.length}` } : {}) });
+  for (let i = from, n = 0; i <= to && !gone;) {
+    if (still) await still;
+    const part = FILE.subarray(i, Math.min(i + 64 * 1024, to + 1)); i += part.length; n += part.length;
+    if (kind === 'cuts' && n > 3 * MB) return r.destroy();
+    await new Promise(y => { wake = y; if (r.write(part)) y(); else r.once('drain', y); }); sent += part.length;
+    if (rate) await sleep(part.length / rate * 1000 * Math.max(1, open));
+  }
+  r.end();
+}).listen(0, '127.0.0.1'); await new Promise(r => site.once('listening', r)); const PORT = site.address().port, SITE = `http://127.0.0.1:${PORT}/`;
+/* a proxy: the only way to only.test */
+const proxy = http.createServer((q, r) => { through++; const u = new URL(q.url); http.get({ port: PORT, host: '127.0.0.1', path: u.pathname, headers: q.headers }, a => { r.writeHead(a.statusCode, a.headers); a.pipe(r); }); }).listen(0, '127.0.0.1');
+await new Promise(r => proxy.once('listening', r));
+
+let way = 'DIRECT', watch = null; const pids = [], again = [];
+const ses = { cookies: { get: async () => [{ name: 'user', value: 'one' }] }, getUserAgent: () => 'test', resolveProxy: async () => way, downloadURL(u) { again.push(u); } };
+const manager = () => {
+  const aria = new Aria2({ exe: path.resolve(process.argv[2]) }), start = aria.start; aria.start = async () => { await start.call(aria); if (aria.proc && !pids.includes(aria.proc.pid)) pids.push(aria.proc.pid); };
+  return new DownloadManager({ app: { getPath: () => dir }, settings: { data: { dlDir: dir, dlAsk: false }, save() {} }, notify: rec => watch && watch(rec), aria });
+};
+let dl = manager();
+/* a download Chromium has begun, given to aria2; `kept`: Chromium went on with it */
+const give = async (kind, name = kind + '.bin', url = SITE + kind) => {
+  const on = {}; let state = 'progressing', paused = false, save = path.resolve(dir, name), kept = false;
+  const i = { on: (k, f) => { on[k] = f; }, once: (k, f) => { on[k] = f; }, getURL: () => url, getURLChain: () => [url], getFilename: () => path.basename(name), getContentDisposition: () => '', getMimeType: () => '', getTotalBytes: () => FILE.length, getReceivedBytes: () => 0, getState: () => state, isPaused: () => paused,
+    canResume: () => true, getETag: () => '', getLastModifiedTime: () => '', getStartTime: () => 1, setSavePath: v => { save = v; }, getSavePath: () => save, cancel() { state = 'cancelled'; }, pause() { paused = true; }, resume() { paused = false; kept = true; } };
+  const rec = dl.handle(i); rec.path = save = path.resolve(dir, name); rec.total = FILE.length; await dl.handOff(i, rec, { ses, referrer: 'http://page.test/' }); return Object.assign(() => kept, { rec, id: rec.id });
+};
+const ends = (d, ms) => until(() => { const r = dl.get(d.id); return r && r.state !== 'progressing' && r; }, ms), whole = async (d, ms) => { const r = await ends(d, ms); return !!r && r.engine === 'aria2' && r.state === 'completed' && same(r.path) && !fs.existsSync(r.part) && !fs.existsSync(r.part + '.aria2'); };
+const say = d => { const r = dl.get(d.id) || {}; return `${r.engine || 'chromium'}, ${r.state}${r.error ? ', ' + r.error : ''}`; };
+const alive = pid => { try { process.kill(pid, 0); return true; } catch (e) { return false; } };
+
+let d = await give('plain', 'ملف التنزيل (١) – جديد.bin'); ok('an Arabic name in an Arabic folder', await whole(d) && path.basename(dl.get(d.id).path) === 'ملف التنزيل (١) – جديد.bin', say(d));
+d = await give('asks'); ok('the cookies and the page it came from go with it', await whole(d), say(d));
+d = await give('moved'); ok('a link that leads to another and that one to a third', await whole(d), say(d));
+d = await give('whole'); ok('a server that gives only the whole file', await whole(d), say(d));
+d = await give('cuts'); ok('a server that breaks off again and again', await whole(d, 90000), say(d));
+rate = 12 * MB; d = await give('few'); ok('a server that takes four connections and refuses the rest', await whole(d, 90000) && refused > 0, `${say(d)}, ${refused} refused`);
+
+// (on the way the middle one counts: what the server has sent and what has arrived are not the same while the disk is busy. Three times the server stands still, and then they are)
+rate = 4 * MB; most = 0; const far = () => Math.abs(dl.get(d.id).received - (sent - before)) / FILE.length * 100, off = [], stands = []; watch = r => { if (!still && r.id === d.id && r.state === 'progressing' && r.received > 2 * MB) off.push(far()); };
+let before = sent; d = await give('plain', 'pauses.bin'); for (const at of [4, 9, 14]) { await until(() => dl.get(d.id).received > at * MB); let on; still = new Promise(y => { on = y; }); await sleep(2000); stands.push(far()); still = null; on(); }
+watch = null; ok('how far it is, to 2%', off.length > 2 && off.toSorted((x, y) => x - y)[off.length >> 1] <= 2 && Math.max(...stands) <= 2, `on the way ${off.map(v => v.toFixed(1)).join(' ')}, standing still ${stands.map(v => v.toFixed(1)).join(' ')}`); ok('sixteen connections at once', most >= 16, `${most}`);
+dl.action(d.id, 'pause', ses); await sleep(1200); const at1 = sent; await sleep(1500); const stood = sent - at1; dl.action(d.id, 'resume', ses); ok('paused, nothing comes; then it goes on to the end', stood === 0 && await whole(d), `${stood} bytes while it was paused, ${say(d)}`);
+
+before = sent; rate = 2.5 * MB; d = await give('plain', 'killed.bin'); await sleep(6500); process.kill(pids.at(-1), 'SIGKILL'); let r = await ends(d); const had = r && r.state;
+if (had === 'interrupted') dl.action(d.id, 'resume', ses); await until(() => dl.get(d.id).state === 'progressing', 5000); ok('the engine is killed: the download says it stopped, and goes on from there', had === 'interrupted' && await whole(d) && sent - before < FILE.length * 1.6, `${had}, ${say(d)}, ${((sent - before) / MB).toFixed(0)} MB sent for ${FILE.length / MB}`);
+
+rate = 6 * MB; before = sent; d = await give('plain', 'closed.bin'); await until(() => dl.get(d.id).received > 8 * MB); const from = Date.now(); await dl.stopAll(); const took = Date.now() - from; dl.store.save(); await sleep(300);
+ok('the browser closes: the engine is gone within a second', took < 1000 && !pids.some(alive), `${took} ms`);
+dl = manager(); r = dl.get(d.id); const was = r && `${r.state}, ${(r.received / MB).toFixed(1)} MB`; dl.action(d.id, 'resume', ses); await until(() => dl.get(d.id).state === 'progressing', 5000); ok('and opened again it goes on from there', await whole(d) && sent - before < FILE.length * 1.3, `${was}, ${say(d)}, ${((sent - before) / MB).toFixed(0)} MB sent for ${FILE.length / MB}`);
+
+d = await give('plain', 'dropped.bin'); await until(() => dl.get(d.id).received > 2 * MB); const part = dl.get(d.id).part; dl.action(d.id, 'cancel', ses); await until(() => !fs.existsSync(part) && !fs.existsSync(part + '.aria2')); ok('cancelled: nothing of it stays', dl.get(d.id).state === 'cancelled' && !fs.existsSync(part) && !fs.existsSync(part + '.aria2') && !fs.existsSync(dl.get(d.id).path)); rate = 0;
+
+way = `PROXY 127.0.0.1:${proxy.address().port}; DIRECT`; d = await give('plain', 'by-proxy.bin', 'http://only.test/plain'); ok('through the proxy the pages go through', await whole(d) && through > 1, `${say(d)}, ${through} requests`);
+way = 'SOCKS5 127.0.0.1:9'; before = seen.length; d = await give('plain', 'socks.bin'); ok('a proxy it has no way through: Chromium keeps the download', d() && dl.get(d.id).engine !== 'aria2' && seen.length === before); way = 'DIRECT';
+rate = 6 * MB; d = await give('plain', 'begun-before.bin'); await until(() => dl.get(d.id).received > 4 * MB); await dl.stopAll(); dl.store.save(); await sleep(300); dl = manager(); way = 'SOCKS5 127.0.0.1:9'; const half = dl.get(d.id).part;
+dl.action(d.id, 'resume', ses); await until(() => dl.get(d.id).error, 5000); r = dl.get(d.id); ok('begun without that proxy and gone on with behind it: it says so, and what is there stays', r.state === 'interrupted' && r.error === 'proxy' && fs.existsSync(half), say(d));
+way = 'DIRECT'; dl.action(d.id, 'resume', ses); await until(() => dl.get(d.id).state === 'progressing', 5000); await until(() => dl.get(d.id).received > 8 * MB); await dl.stopAll(); dl.store.save(); await sleep(300); dl = manager(); way = 'SOCKS5 127.0.0.1:9'; again.length = 0; dl.action(d.id, 'resume', ses); dl.action(d.id, 'cancel', ses); await sleep(800); ok('cancelled while the way is looked up: it stays cancelled', dl.get(d.id).state === 'cancelled' && !again.length && !fs.existsSync(half), say(d)); way = 'DIRECT'; rate = 0;
+
+if (process.env.SMALL_DISK) {
+  const small = path.resolve(process.env.SMALL_DISK), fill = path.join(small, 'fill'); for (const f of ['fill', 'full.bin', 'full.bin.part', 'full.bin.part.aria2']) fs.rmSync(path.join(small, f), { force: true });   // (of a test before)
+  const room = fs.statfsSync(small), left = room.bavail * room.bsize; fs.writeFileSync(fill, Buffer.alloc(Math.max(0, left - 10 * MB)));
+  rate = 6 * MB; d = await give('plain', path.join(small, 'full.bin')); r = await ends(d); const how = r && `${r.state}, ${r.error}`, told = !!r && (r.state === 'interrupted' && !!r.error || d()); fs.rmSync(fill);
+  if (r && r.state === 'interrupted') dl.action(d.id, 'resume', ses); await until(() => dl.get(d.id).state === 'progressing', 5000); ok('the disk is full: it says so; with room again it goes on', told && await whole(d), `${how}; then ${say(d)}`);
+}
+await dl.stopAll(); await sleep(300); ok('no engine stays behind', pids.length > 1 && !pids.some(alive), `${pids.length} were started`);
+site.close(); proxy.close(); fs.rmSync(top, { recursive: true, force: true }); process.exit(report('engine'));

@@ -51,14 +51,18 @@ class Aria2 {
     return this.ready;
   }
   stop() { const p = this.proc; this.proc = null; this.ready = null; if (p) { try { p.kill(); } catch (e) {} } }
-  // the browser is closing: aria2 writes down what each download still needs (its .aria2 files) and exits,
-  // so nothing is lost and an update can replace its file right after
-  async shutdown(ms = 2500) {
+  // the browser is closing, or there was nothing to download for a while: every download is paused, and aria2 writes down
+  // what each still needs (its .aria2 files) as it stops. Then it is ended (its own way out takes about four seconds):
+  // nothing is lost, and an update can replace its file right after
+  async shutdown(ms = 1000) {
     const p = this.proc; if (!p) return;
+    const old = Object.assign(Object.create(Aria2.prototype), this), wait = t => new Promise(r => setTimeout(r, t)), end = Date.now() + ms;
     const gone = new Promise(r => { if (p.exitCode !== null) r(); else p.once('exit', r); });
-    try { await Promise.race([this.call('forceShutdown'), new Promise(r => setTimeout(r, 800))]); } catch (e) {}
-    await Promise.race([gone, new Promise(r => setTimeout(r, ms))]);
-    this.stop();
+    this.proc = this.ready = null;   // (a download that starts now gets an aria2 of its own)
+    const pause = async () => { await old.call('forcePauseAll'); while (Date.now() < end && (await old.call('tellActive', ['gid'])).length) await wait(20); };
+    await Promise.race([pause().catch(() => {}), wait(ms)]);
+    try { p.kill('SIGKILL'); } catch (e) {}
+    await Promise.race([gone, wait(ms)]);
   }
   running() { return !!this.proc; }
 

@@ -120,7 +120,10 @@ const DO = {
     const site = await startSite();
     for (const s of sides) {
       const setup = path.join(s.dir, 'dist'), exe = fs.existsSync(setup) && fs.readdirSync(setup).find(f => /setup.*\.exe$/i.test(f));
-      if (fs.existsSync(path.join(setup, '3zT'))) put('L8', 'Installed program', 'MB', s.name, mb(path.join(setup, '3zT'))); if (exe) put('L8', 'Installer', 'MB', s.name, mb(path.join(setup, exe)));
+      if (fs.existsSync(path.join(setup, '3zT'))) {
+        const all = path.join(setup, '3zT'), files = fs.readdirSync(all, { recursive: true }).map(f => [f, fs.statSync(path.join(all, f))]).filter(([, x]) => x.isFile()).sort((a, b) => b[1].size - a[1].size);
+        put('L8', 'Installed program', 'MB', s.name, mb(all)); console.log(`${s.name}: ${files.length} files\n` + files.slice(0, 25).map(([f, x]) => `  ${(x.size / 1048576).toFixed(1).padStart(6)} MB  ${f}`).join('\n'));
+      } if (exe) put('L8', 'Installer', 'MB', s.name, mb(path.join(setup, exe)));
       await makeProfile('clean', { dir: dir(s, 'L8') });
       const br = launch({ ...s.plain, port: 9444, profile: dir(s, 'L8') }), bar = await br.toolbar();
       for (let i = 0; i < 60; i++) { await go(bar, `${site.url}/p${i % 10}?${i}`, i % 6 === 5); await sleep(1000); }

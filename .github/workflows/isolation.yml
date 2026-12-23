@@ -14,7 +14,7 @@ permissions:
 jobs:
   all-tests:
     runs-on: windows-latest
-    timeout-minutes: 75
+    timeout-minutes: 90
     env:
       SITE_URLS: https://example.com/,https://en.wikipedia.org/wiki/Web_browser
     steps:
@@ -33,8 +33,13 @@ jobs:
         shell: pwsh
         run: |
           $chrome = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"; $zt = "$PWD\dist\3zT\3zT.exe"; $bad = @()
-          foreach ($t in @('e2e'), @('resources'), @('speed'), @('bench'), @('fp-check', '3zT'), @('site-check', '3zT'), @('sites-real')) {
+          foreach ($t in @('e2e'), @('resources'), @('speed'), @('bench'), @('fp-check', '3zT'), @('site-check', '3zT'), @('sites-real'),
+              @('startup'), @('dark'), @('looks'), @('social-layout'), @('dark-sites')) {
             node "tests/$($t[0]).mjs" @($t | Select-Object -Skip 1) $zt 2>&1 | Out-Host
+            if ($LASTEXITCODE -ne 2) { $bad += $t[0] }
+          }
+          foreach ($t in @('measure', 'start'), @('lightness', 'L8'), @('soak')) {
+            node "tests/$($t[0]).mjs" @($t | Select-Object -Skip 1) . 2>&1 | Out-Host
             if ($LASTEXITCODE -ne 2) { $bad += $t[0] }
           }
           if ($bad) { echo "::error title=isolation::started without TZT_PROFILE: $bad"; exit 1 }
@@ -54,6 +59,16 @@ jobs:
           node tests/site-check.mjs 3zT $zt
           node tests/site-check.mjs Chrome $chrome
           node tests/sites-real.mjs $zt
+          # (each kind of start, not the full numbers)
+          $env:ROUNDS = '1'; $env:REPEAT = '1'; $env:SCALES = '1'; $env:STEP = '400'; $env:MINUTES = '3'; $env:PROFILES = 'clean'; $env:IDLE = '10'
+          node tests/startup.mjs $zt
+          node tests/dark.mjs $zt
+          node tests/looks.mjs $zt
+          node tests/social-layout.mjs $zt
+          node tests/dark-sites.mjs $zt
+          node tests/measure.mjs start,link,second,exit .
+          node tests/lightness.mjs L1,L8 .
+          node tests/soak.mjs .
           node tests/songid.mjs
           node tests/social.mjs
           node tests/ytrules.mjs

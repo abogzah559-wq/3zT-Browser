@@ -3,6 +3,9 @@ name: What sites can read (3zT vs Chrome)
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   fp:
     runs-on: windows-latest

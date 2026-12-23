@@ -3,16 +3,24 @@
  * Browser extensions: the ones brought over from Chrome, folders added by hand, and installs from the Chrome Web
  * Store. All of them are adapted to Electron (ext-import.js) as copies in the profile folder.
  */
-const { app, session, dialog, nativeImage, webContents } = require('electron');
+const { app, session, nativeImage, webContents } = require('electron');
 const fs = require('fs');
 const path = require('path');
+const Kept = require('./kept');
 const { settings, T } = require('./settings');
 const { profiles, readExtStorage } = require('./chrome-import');
 const EXT = require('./ext-import');
 const FEAT = require('./features');
 const PROFILE = require('./profile');
 
-let windowOf = () => undefined, logError = console.warn;   // (from main.js, see loadAll)
+let ask = async () => ({ ok: false }), logError = console.warn;   // (from main.js, see loadAll)
+/* The scripts extensions put into pages are read only after `loadExtension` has answered, and a page that begins before that
+   never gets them: Dark Reader was not at work on the first page after most starts. They are read by the same queue that
+   looks for an extension's folder, so an answer about a folder that is not there means: all read. Some extensions name
+   their scripts only when their worker runs (uBlock Origin Lite), so that is waited for too. Meanwhile the first website is
+   asked for, and waits with its first line (its question to the browser is answered then). */
+let reading = null;
+const whenRead = f => { if (reading) reading.then(f); else f(); };
 
 const extApi = () => session.defaultSession.extensions;
 /* the folder with the manifest: this one, or one just inside it */
@@ -25,7 +33,7 @@ async function loadExtensionDir(dir) {
   // websites only: never our new tab / toolbar (file:// pages)
   return extApi().loadExtension(folderOf(dir), { allowFileAccess: false });
 }
-const icons = new Map();   // path + version -> its picture (the bar asks for it with every change)
+const icons = new Kept(100);   // path + version -> its picture (the bar asks for it with every change)
 function extIcon(ext) {
   const key = ext.path + ' ' + ext.version;
   if (!icons.has(key)) icons.set(key, readIcon(ext));
@@ -92,20 +100,17 @@ async function setupWebStore() {
   const CWS = require('./vendor/chrome-web-store');
   // patch every store download for Electron before it is loaded (keeps its update address so it can update)
   globalThis.__tztCwsUnpacked = dir => { try { return EXT.patch(dir, shim(), { keepUpdateUrl: true }); } catch (e) { console.warn('patch failed', e.message); } };
-  await CWS.installChromeWebStore({
+  return CWS.installChromeWebStore({
     session: session.defaultSession, extensionsPath: storeRoot(), loadExtensions: true, autoUpdate: true,
     beforeInstall: async d => {
       if (process.env.TZT_E2E === '1') return { action: 'allow' };   // automated tests only
-      let parent;
-      try { parent = windowOf(webContents.fromFrame(d.frame)); } catch (e) {}
       const perms = [...new Set([...(d.manifest.permissions || []), ...(d.manifest.host_permissions || [])])].filter(x => typeof x === 'string');
-      const r = await dialog.showMessageBox(parent, {
-        type: 'question', title: '3zT', icon: d.icon && !d.icon.isEmpty() ? d.icon.resize({ width: 48 }) : undefined,
-        buttons: [T('إضافة الإضافة', 'Add extension'), T('إلغاء', 'Cancel')], defaultId: 0, cancelId: 1, noLink: true,
-        message: T(`إضافة "${d.localizedName}"؟`, `Add "${d.localizedName}"?`),
+      let page = null; try { page = webContents.fromFrame(d.frame); } catch (e) {}
+      const r = await ask(page, { icon: d.icon && !d.icon.isEmpty() ? d.icon.resize({ width: 96 }).toDataURL() : '', ok: T('إضافة الإضافة', 'Add extension'),
+        title: T(`إضافة "${d.localizedName}"؟`, `Add "${d.localizedName}"?`),
         detail: perms.length ? T('تقدر الإضافة: ', 'It can: ') + perms.slice(0, 8).join('، ') + (perms.length > 8 ? ' …' : '') : ''
       });
-      return { action: r.response === 0 ? 'allow' : 'deny' };
+      return { action: r.ok ? 'allow' : 'deny' };
     }
   });
 }
@@ -182,10 +187,10 @@ async function importAgain() {
 }
 
 /* at the start, before the first website opens
-     windowOf   the window a page is in
+     ask        a question in the window of a page: menus.js
      changed    one was added or removed */
 async function loadAll(from) {
-  ({ windowOf, logError } = from);
+  ({ ask, logError } = from);
   if ((settings.data.extPatchLevel || 0) < 4) { repatchAll(); settings.data.extPatchLevel = 4; settings.save(); }
   if (!settings.data.extImported) {
     try { const r = importChromeExtensions(); console.log('[3zT] extensions imported:', r.imported.map(x => x.name).join(', ')); } catch (e) { console.warn('extension import failed', e.message); }
@@ -194,11 +199,15 @@ async function loadAll(from) {
   if (!PROFILE.separate) try { mergeBuiltInExtensions(); } catch (e) { console.warn('merge failed', e.message); }
   if (!PROFILE.separate) try { retireTikTokView(); } catch (e) { console.warn('TikTok View retire failed', e.message); }
   // all at the same time, not one after another
-  await Promise.all([
+  const loaded = await Promise.all([
     ...settings.data.extensions.slice().map(p => loadExtensionDir(p).catch(e => console.warn('extension failed', p, e.message))),
     setupWebStore().catch(e => console.warn('web store failed', e.message))
   ]);
+  if (extApi().getAllExtensions().length) {
+    const queue = () => extApi().loadExtension(path.join(app.getPath('userData'), 'no-such-extension')).catch(() => {}), web = loaded.at(-1);
+    reading = Promise.race([Promise.all([queue(), web && web.started]).then(queue), new Promise(done => setTimeout(done, 2000))]).then(() => { reading = null; });
+  }
   for (const ev of ['extension-loaded', 'extension-unloaded']) extApi().on(ev, from.changed);
 }
 
-module.exports = { STORE_URL, extApi, extInfo, listExtensions, pinnedExtensions, importAgain, addExtensionFolder, loadExtensionDir, removeExtension, loadAll };
+module.exports = { STORE_URL, extApi, extInfo, listExtensions, pinnedExtensions, importAgain, addExtensionFolder, loadExtensionDir, removeExtension, loadAll, whenRead };

@@ -1,0 +1,62 @@
+/* 3zT's look, in one place: every interface takes its colours, corners, shadows, sizes of text and times from here,
+   and tests/style.mjs fails on any other. Pictures (the backgrounds of the new tab page, the fox) are not part of it. */
+:root{
+  --bg:#0b0b0f;                       /* 3zT's pages, the strip over a website, letters on the accent */
+  --panel:#18181f;                    /* what lies over a page: menus, questions, notes, the cards of a page */
+  --private:#1a1424;                  /* the strip of a private window */
+  --text:#f2f2f5;
+  --dim:rgba(255,255,255,.64);        /* text of second rank: 7 to 1 on the two above */
+  --fill:rgba(255,255,255,.06);       /* a field, a row */
+  --hover:rgba(255,255,255,.12);      /* under the mouse */
+  --press:rgba(255,255,255,.2);       /* pressed, and the tab you are on */
+  --line:rgba(255,255,255,.15);
+  --accent:#8ab4f8;
+  --soft:rgba(138,180,248,.18);       /* chosen, without shouting */
+  --good:#7ee2a8;
+  --warn:#ffb86b;
+  --bad:#ff8a80;
+  --glass:rgba(10,10,14,.55);         /* over a picture or a video */
+  --shade:rgba(0,0,0,.5);             /* shadows */
+
+  --r1:6px; --r2:10px; --r3:14px; --round:999px;
+  --s1:0 2px 12px var(--shade); --s2:0 8px 26px var(--shade); --s3:0 14px 40px var(--shade);
+  --t1:.12s; --t2:.2s; --t3:.32s; --ease:cubic-bezier(.2,.8,.2,1);
+  --f1:12px; --f2:13.5px; --f3:16px; --f4:24px;
+  --face:"Thmanyah","Segoe UI",Tajawal,Tahoma,system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}      /* whatever display a class gives */
+button{font:inherit;color:inherit;cursor:pointer}
+button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+input:is([type=text],[type=search],:not([type])):focus-visible{outline:0;border-color:var(--accent)}
+/* a title or a name in a language of its own: what does not fit is cut off at its end, not at its beginning */
+.tt,.cut-off,.nm,.src,.by,.it a,.mi .t,.sg span,.tile span,.end a{unicode-bidi:plaintext}
+.tt,.cut-off,.nm,.src,.by,.it a,.mi .t,.sg span{text-align:left}
+:dir(rtl):is(.tt,.cut-off,.nm,.src,.by,.it a,.mi .t,.sg span){text-align:right}
+/* a line that fills up: --p says how far, .ind when nobody knows; it moves without being drawn again */
+.pb{display:block;height:4px;border-radius:var(--round);background:var(--hover);overflow:hidden}
+.pb i{display:block;height:100%;background:var(--accent);transform:scaleX(var(--p,0));transform-origin:left;transition:transform var(--t3) var(--ease)}
+[dir=rtl] .pb i{transform-origin:right}
+.pb.paused i{background:var(--warn)}
+.pb.ind i{width:30%;transform:none;animation:along 1.2s linear infinite}
+[dir=rtl] .pb.ind i{animation-name:alongR}
+@keyframes along{from{transform:translateX(-120%)}to{transform:translateX(400%)}}
+@keyframes alongR{from{transform:translateX(120%)}to{transform:translateX(-400%)}}
+/* a question in the middle of the window (ask.js) */
+.ask{width:min(400px,calc(100vw - 32px));padding:20px;border:1px solid var(--line);border-radius:var(--r3);background:var(--panel);color:var(--text);box-shadow:var(--s3);font:var(--f2)/1.55 var(--face);animation:asked var(--t2) var(--ease)}
+.ask::backdrop{background:var(--shade)}
+.ask img{display:block;width:48px;height:48px;margin-bottom:12px}
+.ask h2{margin:0;font-size:var(--f3);font-weight:600;overflow-wrap:anywhere}
+.ask p{margin:6px 0 0;color:var(--dim);overflow-wrap:anywhere}
+.ask label{display:flex;align-items:center;gap:8px;min-height:28px;margin-top:12px;cursor:pointer}
+.ask input{accent-color:var(--accent)}
+.ask div{display:flex;gap:8px;margin-top:20px}
+.ask button{min-height:34px;padding:4px 18px;border:1px solid var(--line);border-radius:var(--round);background:transparent}
+.ask button:hover{background:var(--hover)}
+.ask .main,.ask .main:hover{background:var(--accent);border-color:transparent;color:var(--bg)}
+.ask .risky,.ask .risky:hover{background:var(--bad);border-color:transparent;color:var(--bg)}
+.ask button:focus-visible{outline-offset:2px}
+@keyframes asked{from{opacity:0;transform:translateY(-8px)}}
+/* (the background of the new tab page is a picture somebody chose: that one goes on) */
+@media (prefers-reduced-motion:reduce){:not(body.aurora,body.sunset,body.ocean),::before,::after{transition:none!important;animation-duration:1ms!important;animation-iteration-count:1!important}}

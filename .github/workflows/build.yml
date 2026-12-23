@@ -3,6 +3,7 @@ name: Build, test and release
 # build     the app folder and the setup
 # e2e, dark, modules, update, upgrade, contract     tests of that setup, at the same time, on both Windows images
 # compare   3zT next to Chrome and Brave (for the release text; never stops a release)
+# lightness this version next to the last release: memory, processor, disk (started by hand, some hours)
 # publish   only for a push to main or a version tag, and only when every test passed
 # after     older releases, installed as they were published, update themselves to the new one from GitHub
 
@@ -109,10 +110,18 @@ jobs:
         run: node tests/songid.mjs
       - name: TikTok layout names (checks, merging, the copy on GitHub)
         run: node tests/social.mjs
+      - name: Lists that live as long as the browser (their limits, what clearing leaves)
+        run: node tests/limits.mjs
       - name: Ad blocker (its decisions against a plain reading of the lists)
         run: node tests/adblock.mjs
       - name: Extension packages (opened whole, damaged and hostile ones refused)
         run: node tests/crx.mjs
+      - name: Downloads (names, and what they leave behind)
+        run: node tests/downloads.mjs
+      - name: One look for every interface (colours, corners, times and sizes of text from tokens.css alone)
+        run: |
+          npm install --ignore-scripts --no-package-lock --no-audit --no-fund --loglevel=error
+          node tests/style.mjs
 
   e2e:
     name: Installed browser (${{ matrix.lang }}, ${{ matrix.profile }} profile${{ matrix.folder && ', Arabic folder name' }}, ${{ matrix.os }})
@@ -138,6 +147,14 @@ jobs:
           E2E_LANG: ${{ matrix.lang }}
           E2E_PROFILE: ${{ matrix.profile }}
         run: node tests/e2e.mjs "${{ steps.app.outputs.exe }}" --store
+      - name: The engine of the big downloads, everything it has to do
+        if: matrix.profile == 'heavy'
+        shell: pwsh
+        env: { SMALL_DISK: 'S:\' }
+        run: |
+          @("create vdisk file=`"$env:RUNNER_TEMP\small.vhd`" maximum=40 type=fixed", 'attach vdisk', 'create partition primary', 'format fs=ntfs quick label=small', 'assign letter=S') | Set-Content "$env:RUNNER_TEMP\small.txt" -Encoding ascii
+          diskpart /s "$env:RUNNER_TEMP\small.txt" | Out-Null
+          node tests/engine.mjs "$env:LOCALAPPDATA\Programs\3zT\resources\tools\aria2c.exe"
       - name: Opening with a link, 20 times
         if: matrix.profile == 'clean'
         env:
@@ -205,6 +222,61 @@ jobs:
           TZT_PROFILE: ${{ runner.temp }}\profile
         run: node tests/looks.mjs "${{ steps.app.outputs.exe }}"
 
+  faces:
+    name: Every interface at every size (${{ matrix.lang }})
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: { lang: [ar, en] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/install
+        id: app
+      - run: npm install --ignore-scripts --no-package-lock --no-audit --no-fund --loglevel=error
+      - env:
+          TZT_PROFILE: ${{ runner.temp }}\profile
+          FACES_LANGS: ${{ matrix.lang }}
+          FACES_TOOLS: ${{ github.workspace }}
+        run: node tests/faces.mjs "${{ steps.app.outputs.exe }}"
+
+  menus:
+    name: Menus, questions and smooth movement
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/install
+        id: app
+      - uses: ./.github/actions/electron
+      - env:
+          TZT_PROFILE: ${{ runner.temp }}\profile
+        run: node tests/menus.mjs "${{ steps.app.outputs.exe }}"
+      - if: always()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TZT_PROFILE: ${{ runner.temp }}\profile-frames
+        run: |
+          git fetch -q --depth=1 origin "$(gh api 'repos/${{ github.repository }}/releases/latest' --jq .tag_name)"
+          git worktree add -q ../last FETCH_HEAD
+          node tests/frames.mjs "${{ steps.app.outputs.exe }}" "" electron-bin/electron.exe ../last
+
+  layout:
+    name: The TikTok layout while the window changes size
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/install
+        id: app
+      - env:
+          TZT_PROFILE: ${{ runner.temp }}\profile
+        run: node tests/social-layout.mjs "${{ steps.app.outputs.exe }}"
+
   update:
     name: Update to a newer version (${{ matrix.os }})
     needs: build
@@ -237,7 +309,7 @@ jobs:
         os: [windows-2022, windows-2025]
         # the latest release, the last one with another program file (it always gets the full setup), and the oldest
         # one whose update check can be pointed at a test
-        from: [v0.22.1, v0.16.3, v0.12.0]
+        from: [v0.24.0, v0.23.0, v0.22.1, v0.16.3, v0.12.0]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -280,7 +352,9 @@ jobs:
             Start-Process "$env:RUNNER_TEMP\$tag\3zT-Browser-Setup.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=$dir" -Wait
             New-Item -ItemType Directory -Force "releases\$tag" | Out-Null
             Copy-Item -Recurse "$dir\resources\app\*" "releases\$tag"
-            Remove-Item -Recurse -Force $dir, "$env:RUNNER_TEMP\$tag"
+            # (room for the next one; Windows may still be looking at a program that was just installed)
+            for ($i = 0; $i -lt 20 -and (Test-Path $dir); $i++) { Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue; if (Test-Path $dir) { Start-Sleep 3 } }
+            Remove-Item -Recurse -Force "$env:RUNNER_TEMP\$tag"
           }
           (Get-ChildItem releases).Name -join ' '
       - name: Releases with updates that have no setup on GitHub any more (their source)
@@ -302,7 +376,6 @@ jobs:
     continue-on-error: true
     env:
       CHROME: C:\Program Files\Google\Chrome\Application\chrome.exe
-      BRAVE: C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/install
@@ -311,7 +384,11 @@ jobs:
       - name: Install Brave
         continue-on-error: true
         timeout-minutes: 6
-        run: choco install brave -y --no-progress
+        run: |
+          choco install brave -y --no-progress
+          # (its setup has moved from the computer's programs to the user's)
+          $exe = "$env:ProgramFiles", "$env:LOCALAPPDATA" | ForEach-Object { "$_\BraveSoftware\Brave-Browser\Application\brave.exe" } | Where-Object { Test-Path $_ } | Select-Object -First 1
+          "BRAVE=$exe" >> $env:GITHUB_ENV
       - name: Memory
         continue-on-error: true
         timeout-minutes: 10
@@ -336,12 +413,25 @@ jobs:
           name: comparison
           path: tests/out/
 
+  long:
+    name: Long use
+    uses: ./.github/workflows/long.yml
+
+  # processor, memory and disk against the last release: fails when one of them got worse by more than chance. Run by
+  # hand on the release branch before it goes to main: it takes hours
+  lightness:
+    name: Use of the computer
+    if: github.event_name == 'workflow_dispatch' && inputs.bench
+    uses: ./.github/workflows/measure.yml
+    with: { what: lightness }
+
   publish:
     name: Publish the release (once per version in package.json)
-    needs: [build, modules, tools, e2e, dark, looks, update, upgrade, contract, compare]
+    needs: [build, modules, tools, e2e, dark, looks, faces, menus, layout, update, upgrade, contract, long, compare]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    concurrency: { group: publish }   # (a push and its tag are two runs: the second finds the release there)
     permissions:
       contents: write
     outputs:
@@ -365,13 +455,15 @@ jobs:
         run: |
           v="v$(node -p "require('./package.json').version")"
           if gh release view "$v" >/dev/null 2>&1; then echo "::notice title=release::$v already published"; exit 0; fi
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "$v" ]; then echo "::error title=release::the tag $GITHUB_REF_NAME is not the version in package.json ($v)"; exit 1; fi
           # what's new (English) from CHANGELOG.md; the browser's "Details" button reads it
           changes="$(node -e "const s=require('fs').readFileSync('CHANGELOG.md','utf8').replace(/\r/g,'');const v=require('./package.json').version;const p=s.split(/^## /m).find(x=>x.split('\n')[0].trim()===v);process.stdout.write(p?'## What\'s new in '+p.trim():'')")"
           notes="Download **3zT-Browser-Setup.exe** below and run it. Windows 10/11, 64-bit. No administrator rights needed. Installed copies update themselves."
-          [ -n "$changes" ] && notes="$notes"$'\n\n'"$changes"
+          notes="$notes"$'\n\n'"$changes"
           # the Arabic notes for the browser's "Details" button, hidden in the release text (installer/notes-ar.md)
           ar="$(node -e "const s=require('fs').readFileSync('installer/notes-ar.md','utf8').replace(/\r/g,'');const v=require('./package.json').version;const p=s.split(/^## /m).find(x=>x.split('\n')[0].trim()===v);process.stdout.write(p?p.split('\n').slice(1).join('\n').trim():'')")"
-          [ -n "$ar" ] && notes="$notes"$'\n\n<!-- 3zt-ar\n'"$ar"$'\n-->'
+          if [ -z "$changes" ] || [ -z "$ar" ]; then echo "::error title=release::$v has no section in CHANGELOG.md or installer/notes-ar.md"; exit 1; fi
+          notes="$notes"$'\n\n<!-- 3zt-ar\n'"$ar"$'\n-->'
           [ -f tests/out/speed.md ] && notes="$notes"$'\n\n### Page speed on this build\nSame websites, new profiles, GitHub Windows machine:\n\n'"$(cat tests/out/speed.md)"
           [ -f tests/out/resources.md ] && notes="$notes"$'\n\n### Resource use on this build\nGitHub Windows machine (no graphics card), new profile, all 3zT processes added up, CPU averaged over 20 s:\n\n'"$(cat tests/out/resources.md)"
           [ -f tests/out/bench.md ] && notes="$notes"$'\n\n### Memory on this build\nSame 3 websites in 3 tabs, new profiles, GitHub Windows machine, two rounds averaged:\n\n'"$(cat tests/out/bench.md)"
@@ -393,7 +485,7 @@ jobs:
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      matrix: { from: [v0.22.1, v0.16.3] }
+      matrix: { from: [v0.24.0, v0.23.0, v0.22.1, v0.16.3] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

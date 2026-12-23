@@ -2,6 +2,69 @@
 
 All notable changes to 3zT, newest first. Release notes are generated from this file.
 
+## 0.25.0
+
+### Added
+- A page that did not open says why in plain words (no internet, no such website, no answer, a certificate that cannot
+  be trusted), with a button to try again. When the internet comes back it opens by itself.
+
+### Changed
+- One look for every interface: the colours, corners, shadows, sizes of text and times of movement come from one file.
+  Every button shows when it is pointed at, pressed, reached with the keyboard or cannot be used, is at least 28 pixels
+  to press, and every text stands out enough from what is behind it.
+- The right-click menus of pages and tabs, and the questions of the browser, are its own and no longer Windows': the
+  same look, the side the language reads from, and the keyboard. The list of saved passwords in a page has that look
+  too, and an English version.
+- Movement is short, and there is none where Windows is set to show less of it (the background of the new tab page goes
+  on: it is a picture somebody chose).
+- The bar does less for the same: going to another tab touches two tabs, not all of them, and a menu is laid out once.
+- Downloads of 256 MB and more fetch their parts in an order that leaves no connection without work. On seven test
+  networks, 1 GB took between the same time and 39% less.
+
+### Fixed
+- Large downloads went past the proxy that is set in Windows. They take the way the pages take.
+- `history.json.bak`, the history file 0.24.0 put aside when it took it over, is removed.
+- Titles and addresses written in the other direction lost their beginning when there was no room, not their end.
+
+## 0.24.0
+
+### Added
+- The next page of a website is loaded ahead when the mouse rests on its link, one at a time, and opened from memory
+  when it is clicked. Links that do something (signing out, a cart, a vote, a file) are never asked for without a click,
+  and nothing is loaded ahead on battery in the normal mode, with data saving on, or on websites that open their links
+  themselves.
+
+### Changed
+- A web page waits for one short answer of the browser instead of two or more; what a page does not use at once
+  (passwords, translation, empty ad slots, reader view, cookie popups) reaches it when it is needed. What 3zT puts into
+  a page is a quarter of what it was, and frames of the page's own website ask nothing.
+- The browser looks at a network request once, not twice, except for pages and frames, and while one of Google's sign-in
+  frames is open (YouTube has one).
+- The toolbar is told what changed, not everything again: with 30 tabs, about 2% of what was sent before while a page
+  loads. A tab keeps its element, so nothing in the strip is made anew.
+- Files are saved while the browser goes on (only closing it waits for them), always beside the file and then renamed
+  over it. History is one line added for each page instead of a file of up to 1 MB written whole. The history of the
+  versions before is taken over; its old file stays beside it, as `history.json.bak`, for one version.
+- A tab that went to sleep comes back as it was: scrolled to the same place, with its back and forward pages and what was
+  typed into its forms. It used to be loaded again from the top. What was typed stays in memory only.
+- The new tab page stands still when nobody has touched the computer for a minute, when its window is minimised or when
+  another window covers it, and goes on from the same picture at the first touch. Its video gives back the memory it
+  holds while it stands still.
+- The program that downloads large files ends 45 seconds after the last download, not with the browser. Closing the
+  browser while it runs takes about a tenth of a second instead of two and a half, and the download goes on later from
+  exactly where it was.
+- AdGuard's YouTube rules are read while they arrive, not kept whole in memory first.
+- Everything 3zT remembers while it runs has a limit.
+- Memory that closed tabs leave behind in 3zT itself is given back once nobody has touched the computer for 20 seconds.
+
+### Fixed
+- TikTok: the buttons, the caption and the eye button jumped or flickered while the window changed size, and could be
+  put in place and taken away again over and over. They are placed once, when the page has settled, and stay at their
+  distance from the window's edges meanwhile. A page smaller than 900 × 430 keeps TikTok's own layout.
+- A tab dragged to an edge of the screen left an invisible window behind.
+- A large download that stopped because the disk was full could be gone on with and end "complete" with parts missing
+  inside, or stop again every time. What it had is taken away at once, and it begins again.
+
 ## 0.23.0
 
 ### Added
@@ -14,8 +77,8 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
 
 ### Changed
 - Electron 45.8.2 (from 45.1.0): the security fixes of Chromium since then.
-- The window opens first, and the rest is read behind it: history, icons, downloads, extensions, the block lists and the
-  cookie popup rules. Websites still wait for the last three, so nothing gets past them on the first page.
+- The window opens first, and the rest is read behind it: history, icons, downloads, the cookie popup rules, extensions
+  and the block lists. Websites still wait for the last two, so nothing gets past them on the first page.
 - Opening 3zT with a link loads that link alone; the tabs of last time sleep until they are opened.
 - A tab opened in the background has its real size from the beginning (sites used to be laid out for a width of zero).
 - Websites that are dark by themselves are recognised from what is on the screen, not guessed from their first moment,
@@ -24,6 +87,8 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
   English, the close button always in the corner. They move at once when the language changes.
 - The clock and the date are centred by what is drawn, not by the box around it, with every font; the space between them
   follows the clock's size.
+- `Enter` in the AI mode of the new tab page, and `Ctrl+Enter`, take the text to the AI that is chosen (they used to go
+  to Google AI whatever was chosen). Gemini takes no text from an address: it is copied, to paste there.
 - The toolbar takes a site's colour once the page has settled, and never shows the light colour of a page still loading.
 - The new tab page shows its clock and search box before its video, and asks Google Fonts for nothing until you
   choose a font from its list or open the list.
@@ -53,10 +118,22 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
 - 3zT's own dark mode and Dark Reader no longer get in each other's way.
 - Extensions that use the `browser` name of Chrome's functions, uBlock Origin Lite for one, did not start: what Electron
   does not have is filled in under both names now.
+- Extensions were not at work on the page 3zT started with (Dark Reader on the first page, for one): it opened before the
+  scripts they put into pages had been read. It waits for them now, about a tenth of a second where a website answers
+  at once. (In five test starts with two extensions, one of them was still late once.)
+- A second large download of the same name (a button pressed twice, two files called `download.zip`) broke the first one
+  when it was still running. Each has a file of its own now.
 - The tab of the new tab page was called by its Arabic name in the English interface.
 - Settings or bookmarks that could not be written because another program held the file are written again a moment later.
+- The first requests of a page could pass the blocker when they came before the word that the page had opened.
 - The setup: an app folder that another program is using stays whole and the update goes in the next time, the browser is
   opened again only after the new version is in place, and two setups cannot run at the same time.
+- The setup waits by itself until the browser and its helper programs have ended: up to 20 seconds, and an update that finds
+  them still running goes in the next time the browser is closed. It used to leave that to Windows' Restart Manager, which
+  on some test machines never answered just after the browser had closed, and which could not close an open browser. Run by
+  hand while 3zT is open, the setup asks for it to be closed now.
+- A big download that had stopped half way and was then cleared from the list left its unfinished part on the disk. A big
+  one still running left the list with *Clear*, while it went on unseen.
 
 ### Removed
 - Ambient light, the glow around YouTube videos. It was half of 3zT's source and added 777 KB of script to every

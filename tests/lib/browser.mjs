@@ -7,6 +7,7 @@
 //   - only what was started here is closed, by process id (with its children), never by name
 import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -111,7 +112,7 @@ export async function connect(t) {
     setTimeout(() => fail('timeout'), ms);
   });
   const run = (expression, userGesture, ms) => send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture }, ms);
-  return {
+  const page = {
     send, close: () => ws.close(), on: f => listeners.add(f), off: f => listeners.delete(f),
     // the value, or undefined when the script failed
     ev: async (expr, userGesture = false) => { const r = await run(expr, userGesture); return r.result && r.result.result ? r.result.result.value : undefined; },
@@ -122,6 +123,9 @@ export async function connect(t) {
       return r.result ? r.result.result && r.result.result.value : { evalError: r.error ? r.error.message : 'no answer' };
     }
   };
+  // Chromium lists a page under the address it is going to while the empty one before it is still there: what is asked then is lost
+  if (t.url && t.url !== 'about:blank') await poll(async () => (await page.ev('location.href')) !== 'about:blank', 5000, 20);
+  return page;
 }
 export async function shot(c, name) {
   try { const r = await c.send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(path.join(OUT, name + '.png'), Buffer.from(r.result.data, 'base64')); } catch (e) {}
@@ -152,12 +156,13 @@ class Browser {
   }
   tree() { return tree(this.pid, this.mark, this.started); }
   usage() { return usage(this.tree().map(p => p.pid)); }
-  // the way a person closes it: its windows are asked to close, and it ends by itself
+  // the way a person closes it: its windows are asked to close, and it ends by itself (false: it had to be ended)
   async quit(ms = 15000) {
     if (WIN) try { execFileSync('taskkill', ['/PID', String(this.pid)], { stdio: 'ignore', timeout: 30000 }); } catch (e) {} else try { process.kill(this.pid, 'SIGTERM'); } catch (e) {}
     const gone = await poll(() => { try { process.kill(this.pid, 0); return false; } catch (e) { return true; } }, ms, 100);
-    if (!gone) return this.stop();
-    this.stopped = true;
+    if (!gone) { await this.stop(); return false; }
+    await poll(() => new Promise(done => { const s = net.createServer().once('error', () => done(false)).listen(this.port, '127.0.0.1', () => s.close(() => done(true))); }), 15000, 200);   // (Windows keeps its port a moment longer; the next one could not be talked to)
+    return this.stopped = true;
   }
   async stop() {
     if (this.stopped) return; this.stopped = true;

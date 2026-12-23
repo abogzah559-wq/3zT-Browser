@@ -16,7 +16,9 @@ import { DIR, EXE, PROFILE, TEMP, json, version, updateFile, appLog, setup, star
 
 const [oldSetup, newSetup, appJson] = process.argv.slice(2), NEW = json(appJson).version;
 const FILES = ['history.json', 'bookmarks.json', 'session.json', 'settings.json', 'downloads.json', 'favicons.json'];
-const read = () => Object.fromEntries(FILES.map(f => [f.replace('.json', ''), json(path.join(PROFILE, f))]));
+// the history file as the browser reads it: a line marked "again" is a new time or title of the visit before it, and the last 8,000 visits count
+const lines = f => { try { return fs.readFileSync(path.join(PROFILE, f), 'utf8').split('\n').filter(Boolean).map(x => JSON.parse(x)).reduce((list, { again, ...x }) => { const was = again && list.slice(-20).findLast(v => v.url === x.url); if (was) Object.assign(was, { t: x.t || was.t, title: x.title || was.title }); else list.push(x); return list; }, []).slice(-8000); } catch (e) { return null; } };
+const read = () => ({ ...Object.fromEntries(FILES.map(f => [f.replace('.json', ''), json(path.join(PROFILE, f))])), history: lines('history.ndjson') || json(path.join(PROFILE, 'history.json')) });
 const desktop = execFileSync('powershell', ['-NoProfile', '-Command', "[Environment]::GetFolderPath('Desktop'); [Environment]::GetFolderPath('Programs')"]).toString().trim().split(/\r?\n/);
 const reg = k => { try { return execFileSync('reg', ['query', k, '/s'], { stdio: ['ignore', 'pipe', 'ignore'] }).toString(); } catch (e) { return ''; } };
 const files = dir => fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter(f => f.isFile()).map(f => path.relative(dir, path.join(f.parentPath, f.name)).replaceAll('\\', '/')).sort();
@@ -79,14 +81,15 @@ async function run() {
   await ev(9342, 'ui/toolbar.html', `ui.send('tab','go',{text:'3zt://downloads',newTab:true}), 1`);
   await poll(() => ev(9342, 'newtab/downloads.html', `tzt.dlAct('${dl && dl.id}', 'resume').then(() => 1)`), 15000);
   const done = await poll(() => { const d = (json(path.join(PROFILE, 'downloads.json')) || []).find(x => dl && x.url === dl.url); return d && d.state === 'completed' ? d : null; }, 60000);
-  ok(`${name}: the download continues and is complete`, !!done && fs.readFileSync(done.path).equals(DATA), done ? `${fs.statSync(done.path).size} bytes` : JSON.stringify((json(path.join(PROFILE, 'downloads.json')) || [])[0]).slice(0, 300));
+  const there = !!done && fs.existsSync(done.path), whole = there && fs.readFileSync(done.path).equals(DATA); if (done && !there) await sleep(3000);
+  ok(`${name}: the download continues and is complete`, whole, done ? (there ? `${fs.statSync(done.path).size} bytes` : `not there; 3 s later: ${fs.readdirSync(saved)}; ${JSON.stringify(json(path.join(PROFILE, 'downloads.json')).slice(0, 2))}`.slice(0, 900)) : JSON.stringify((json(path.join(PROFILE, 'downloads.json')) || [])[0]).slice(0, 300));
   await sleep(22000);   // (work left for after the start: the settings of removed features go 20 s in)
   await close();
 
   const after = read(), has = (a, b, key) => { const s = new Set(b.map(x => JSON.stringify(key(x)))); return a.filter(x => !s.has(JSON.stringify(key(x)))); };
   const lost = has(before.history, after.history, h => [h.url, h.t]);
   // (it holds 8,000 entries: the pages opened since push the oldest ones out)
-  while (lost.length && lost[0].t < after.history[0].t) lost.shift();
+  for (let n = 0; n < 20 && lost.length && lost[0].t < after.history[0].t; n++) lost.shift();
   // (the page open last is opened again: its entry stays and gets the new time)
   const newest = before.history.at(-1); if (lost.at(-1) === newest && after.history.some(h => h.url === newest.url && h.t > newest.t)) lost.pop();
   ok(`${name}: history is complete`, before.history.length >= 7900 && after.history.length === before.history.length && !lost.length, `${before.history.length} before, ${after.history.length} after, ${lost.length} lost${lost.length ? ': ' + JSON.stringify(lost.slice(0, 3)) : ''}`);

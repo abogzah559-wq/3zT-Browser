@@ -1,0 +1,114 @@
+// The download manager's names and leftovers, with stand-ins for Chromium's download and aria2 (no browser needed).
+//   node tests/downloads.mjs
+import fs from 'node:fs';
+import Module, { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { ok, report } from './lib/report.mjs';
+
+const require = createRequire(import.meta.url), load = Module._load, dir = fs.mkdtempSync(path.join(os.tmpdir(), '3zt-downloads-'));
+Module._load = (name, ...a) => (name === 'electron' ? { app: { getPath: () => dir, on() {} } } : load(name, ...a));
+const { DownloadManager } = require('../src/downloads.js');
+
+const at = n => path.join(dir, n), has = n => fs.existsSync(at(n)), put = (n, text = 'x') => fs.writeFileSync(at(n), text);
+let atOnce = null;   // what happens while aria2 is asked to forget a finished download
+const jobs = new Map(), aria = { running: () => true, available: () => true, start: async () => true, shutdown: async () => {},
+  call: async (m, gid) => { if (m === 'tellStatus') return jobs.get(gid) || { status: 'active', totalLength: '9', completedLength: '3' }; if (m === 'removeDownloadResult' && atOnce) { atOnce(); atOnce = null; } return gid; } };
+const dl = new DownloadManager({ app: { getPath: () => dir }, settings: { data: { dlDir: dir, dlAsk: false }, save() {} }, notify() {}, aria });
+const item = name => { let p = ''; const on = {}; return { on: (k, f) => { on[k] = f; }, once: (k, f) => { on[k] = f; }, getURL: () => 'http://site.test/' + name, getURLChain: () => ['http://site.test/' + name], getFilename: () => name, getContentDisposition: () => '',
+  getMimeType: () => '', getTotalBytes: () => 9, getReceivedBytes: () => 0, getState: () => 'progressing', isPaused: () => false, canResume: () => true, getETag: () => '', getLastModifiedTime: () => '', getStartTime: () => 1, setSavePath: v => { p = v; }, getSavePath: () => p, cancel() {}, pause() {}, resume() {} }; };
+const start = name => { const i = item(name), rec = dl.handle(i); return { i, rec, name: path.basename(i.getSavePath()) }; };
+/* a download aria2 has: Chromium's own one is gone */
+const big = name => { const s = start(name), r = Object.assign(s.rec, { engine: 'aria2', path: s.i.getSavePath(), part: s.i.getSavePath() + '.part' }); dl.live.delete(r.id); dl.ariaLive.set(r.id, { gid: r.id, rec: r }); fs.writeFileSync(r.part, r.id); fs.writeFileSync(r.part + '.aria2', 'what is left'); return r; };
+const stops = r => { dl.ariaLive.delete(r.id); Object.assign(r, { state: 'interrupted', canResume: true }); return r; };
+
+const one = start('film.zip'), two = start('film.zip'), dots = start('a.tar.gz'), dots2 = start('a.tar.gz'), bare = start('README'), bare2 = start('README');
+ok('the same name twice: each has a file of its own', one.name === 'film.zip' && two.name === 'film (1).zip' && dots2.name === 'a.tar (1).gz' && bare2.name === 'README (1)', [one, two, dots, dots2, bare, bare2].map(x => x.name).join(', '));
+const g = big('game.zip'); ok('and while aria2 has only a part of it on the disk', start('game.zip').name === 'game (1).zip');
+const soon = { id: 'x', part: at('other.zip.part') }; dl.beginning.add(soon);
+ok('a part that aria2 is about to begin is taken too', dl.free(at('other.zip.part')) === at('other.zip (1).part')); dl.beginning.delete(soon);
+
+/* what is cleared leaves nothing behind, what still runs stays in the list */
+const broken = stops(big('left.zip')); dl.clear();
+ok('clearing the list: a big download that had stopped leaves no part behind', !has('left.zip.part') && !has('left.zip.part.aria2') && !dl.get(broken.id));
+ok('and its name is free again', start('left.zip').name === 'left.zip');
+ok('what is still running stays in the list, with its part', !!dl.get(g.id) && !!dl.get(one.rec.id) && has('game.zip.part'));
+const old = stops(big('old.zip')), runs = big('runs.zip'); dl.store.data = dl.store.data.filter(r => r !== old && r !== runs).concat(old, runs);
+for (let i = 0; i < 320; i++) dl.addFile({ name: 'f' + i, path: at('f' + i), url: '' });
+ok('300 downloads are kept; what falls off the end leaves no part, unless it still runs', dl.list().length === 300 && !has('old.zip.part') && has('runs.zip.part'), `${dl.list().length} in the list`);
+const secret = stops(big('secret.zip')); Object.defineProperty(secret, 'partition', { value: 'p1' }); dl.forgetPartition('p1');
+ok('a private window that closes: the same', !has('secret.zip.part') && !dl.get(secret.id));
+const rests = big('rests.zip'); rests.paused = true; dl.ariaLive.delete(rests.id); dl.clear();
+ok('a paused big download whose engine has ended stays in the list, with its part', !!dl.get(rests.id) && has('rests.zip.part'));
+/* the same file for two entries of the list: a cancelled download and the next one of that name */
+const again = async (name, what) => {
+  const first = big(name), had = first.part; await dl.ariaAction(first, 'cancel'); const second = big(name); if (second.part !== had) return 'not the same part';
+  await what(first, second); return fs.existsSync(second.part) && fs.readFileSync(second.part, 'utf8') === second.id && !!dl.get(second.id) && !dl.get(first.id);
+};
+const ses = { downloadURL() {}, cookies: { get: async () => [] } }, answers = [
+  await again('c1.zip', () => dl.clear()), await again('c2.zip', a => dl.ariaAction(a, 'remove', ses)), await again('c3.zip', a => dl.ariaAction(a, 'retry', ses)),
+  await again('c4.zip', (a, b) => { stops(b); dl.keep(r => r !== a); }), await again('c5.zip', a => { Object.defineProperty(a, 'partition', { value: 'p3' }); dl.forgetPartition('p3'); })];
+ok('a cancelled one that leaves the list does not take the next one\'s part (cleared, removed, tried again, pushed out, private window)', answers.every(x => x === true), answers.join(', '));
+const pair = [big('pair.zip'), start('other.bin').rec].map(stops); Object.assign(pair[1], { engine: 'aria2', part: pair[0].part }); dl.live.delete(pair[1].id); dl.clear();
+ok('two that had stopped with one part between them (lists of older versions): it goes with them', !has('pair.zip.part'));
+const goes = stops(big('goes.zip')), asked = dl.ariaAction(goes, 'resume', ses); dl.clear(); await asked;
+ok('going on, and the list cleared at once: it stays, with what it had', !!dl.get(goes.id) && has('goes.zip.part') && dl.ariaLive.has(goes.id));
+const cut = stops(big('cut.zip')), late = dl.ariaAction(cut, 'resume', ses); await dl.ariaAction(cut, 'cancel', ses); await late;
+ok('told to go on and cancelled at once: aria2 does not go on with it', cut.state === 'cancelled' && !dl.ariaLive.has(cut.id) && !has('cut.zip.part') && !dl.beginning.size);
+const alone = big('alone.zip'); Object.defineProperty(alone, 'partition', { value: 'p4' }); dl.forgetPartition('p4'); const goesOn = has('alone.zip.part'); jobs.set(alone.id, { status: 'error', totalLength: '9', completedLength: '3' }); dl.ariaWatch(); await new Promise(r => setTimeout(r, 1500));
+ok('a private window\'s download that breaks off after the window was closed leaves nothing', goesOn && !has('alone.zip.part'));
+const waits = big('waits.zip'); waits.paused = true; Object.defineProperty(waits, 'partition', { value: 'p5' }); dl.forgetPartition('p5'); await new Promise(r => setTimeout(r, 400));
+ok('nor does one that is paused when the window closes', !has('waits.zip.part') && !dl.ariaLive.has(waits.id));
+
+/* aria2 is being given a download that is cancelled and left the list meanwhile, and the same file is asked for again */
+{ let let1, first = true, beganAt = []; const call = aria.call; aria.call = async (m, a, o) => { if (m === 'addUri') { beganAt.push(o.out); if (first) { first = false; await new Promise(r => { let1 = r; }); return 'g1'; } put(o.out, o.out); return 'g2'; } return call(m, a); };
+  const s = { getUserAgent: () => '', cookies: ses.cookies }, a = start('hand.zip'), state = { a: 'progressing' }; a.i.getState = () => state.a; a.rec.path = a.i.getSavePath();
+  const one1 = dl.handOff(a.i, a.rec, { ses: s }); await new Promise(r => setTimeout(r, 50)); state.a = 'cancelled'; dl.live.delete(a.rec.id); dl.remove(a.rec.id);
+  const b = start('hand.zip'); b.rec.path = b.i.getSavePath(); await dl.handOff(b.i, b.rec, { ses: s }); let1(); await one1;
+  ok('a download cancelled while aria2 was being given it does not take the next one\'s part', b.rec.engine === 'aria2' && beganAt[0] !== beganAt[1] && has(path.basename(b.rec.part)) && !dl.beginning.size, beganAt.join(', ')); aria.call = call; dl.ariaLive.delete(b.rec.id); }
+
+/* a stopped download whose name another one's file has now */
+{ const asks = [], s = { downloadURL: u => asks.push('again'), createInterruptedDownload: () => asks.push('inside it') }, stop = start('report.pdf').rec; Object.assign(stop, { state: 'interrupted', path: at('report.pdf') }); dl.live.delete(stop.id);
+  put('report.pdf', 'half'); dl.resumeLater(stop, s); dl.takeResume(); dl.addFile({ name: 'report.pdf', path: at('report.pdf'), url: '' }); if (!dl.get(stop.id)) dl.store.data.unshift(stop); dl.resumeLater(stop, s);
+  ok('going on with a stopped download never writes into another one\'s finished file', asks.join() === 'inside it,again', asks.join());
+  /* finished once, its file deleted by hand, downloaded again and broken off half way */
+  asks.length = 0; dl.addFile({ name: 'again.pdf', path: at('again.pdf'), url: '' }); const half = start('again.pdf').rec; Object.assign(half, { state: 'interrupted', path: at('again.pdf') }); dl.live.delete(half.id); put('again.pdf', 'half'); dl.resumeLater(half, s); dl.takeResume();
+  ok('an older entry of that name does not make it start from the beginning', asks.join() === 'inside it', asks.join()); }
+/* aria2 says that a download broke off, just after it was cancelled */
+{ const call = aria.call, r = big('late.zip'); let answer; aria.call = async (m, a) => { if (m === 'tellStatus' && a === r.id) return new Promise(y => { answer = () => y({ status: 'error', totalLength: '9', completedLength: '3' }); }); return call(m, a); };
+  dl.ariaWatch(); while (!answer) await new Promise(y => setTimeout(y, 50)); await dl.ariaAction(r, 'cancel'); answer(); await new Promise(y => setTimeout(y, 100)); aria.call = call;
+  ok('a cancelled download stays cancelled when aria2\'s answer comes late', r.state === 'cancelled' && !has('late.zip.part'), r.state); }
+/* the browser closes */
+{ const mine = big('mine.zip'), shut = big('shut.zip'), whole = big('whole.zip'); for (const r of [shut, whole]) Object.defineProperty(r, 'partition', { value: 'p6' }); Object.assign(whole, { total: 9, received: 9 }); await dl.stopAll();
+  ok('closing the browser: a private window\'s unfinished download leaves nothing, the others stay to go on', has('mine.zip.part') && has('whole.zip.part') && !has('shut.zip.part')); for (const r of [mine, shut, whole]) dl.ariaLive.delete(r.id);
+  const last = big('last.zip'); last.paused = true; Object.defineProperty(last, 'partition', { value: 'p7' }); dl.forgetPartition('p7'); await dl.stopAll();   // (its window was the last one: the browser closes at once)
+  ok('nor does one that was paused in the last window', !has('last.zip.part') && !has('last.zip.part.aria2') && !dl.dropping.size); }
+const kept = stops(big('kept.zip')); kept.state = 'completed'; dl.clear();
+ok('a finished download\'s neighbour of that name is not touched', has('kept.zip.part'));
+
+/* a file of that name appeared meanwhile, and another download of it starts at the very end */
+const last = big('end.zip'); put('end.zip', 'mine'); let third; jobs.set(last.id, { status: 'complete', totalLength: '9', completedLength: '9' }); atOnce = () => { third = start('end.zip'); };
+dl.ariaWatch(); for (let i = 0; i < 60 && !third; i++) await new Promise(r => setTimeout(r, 100));
+ok('three of a name at the last moment: three files', last.state === 'completed' && last.name === 'end (1).zip' && fs.readFileSync(last.path, 'utf8') === last.id && fs.readFileSync(at('end.zip'), 'utf8') === 'mine' && third.name === 'end (2).zip', `${last.name}, ${third && third.name}`);
+
+/* the disk was full: aria2's notes then speak of parts that are not in the file */
+{ const call = aria.call, left = []; aria.call = async (m, a, o) => { if (m !== 'addUri') return call(m, a); left.push(has(path.basename(o.out))); return 'g' + left.length; };
+  const breaks = async (name, code, text) => { const r = big(name); put(name + '.part.aria2', 'notes'); jobs.set(r.id, { status: 'error', totalLength: '9', completedLength: '3', errorCode: code, errorMessage: text }); dl.ariaWatch(); for (let i = 0; i < 40 && r.state !== 'interrupted'; i++) await new Promise(y => setTimeout(y, 50)); return r; };
+  const gone = r => !has(r.name + '.part') && !has(r.name + '.part.aria2'), first = await breaks('first.zip', '9', 'Write disk cache flush failure index=1'); ok('what a full disk left unfinished is taken away at once', gone(first) && dl.get(first.id).state === 'interrupted');
+  { const later = big('first.zip'); later.path = first.path; later.part = first.path + '.part'; put('first.zip.part', 'the later one'); put('first.zip.part.aria2', 'notes'); Object.assign(first, { part: later.part }); aria.call = async (m, a, o) => { if (m !== 'addUri') return call(m, a); later.beside = o.out; return 'g0'; };
+    await dl.ariaAction(first, 'resume', ses); ok('going on with it leaves a later one of the same name alone', fs.readFileSync(later.part, 'utf8') === 'the later one' && later.beside !== path.basename(later.part), later.beside); for (const r of [first, later]) dl.ariaLive.delete(r.id); }
+  aria.call = async (m, a, o) => { if (m !== 'addUri') return call(m, a); left.push(has(path.basename(o.out))); return 'g' + left.length; };
+  const full = await breaks('full.zip', '9', 'Write disk cache flush failure index=12'), net = await breaks('net.zip', '6', 'Network problem has occurred.'), was = stops(big('was.zip')); was.error = 'Write disk cache flush failure index=3'; put('was.zip.part.aria2', 'notes');
+  for (const r of [full, net, was]) await dl.ariaAction(r, 'resume', ses); aria.call = call;
+  const del = fs.unlinkSync; fs.unlinkSync = f => { if (/held\.zip\.part$/.test(f)) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); return del(f); }; const kept = await breaks('held.zip', '9', 'Write disk cache flush failure index=1'); fs.unlinkSync = del;
+  await dl.ariaAction(kept, 'remove'); ok('a part another program held in that moment goes with its entry', gone(kept)); dl.ariaLive.delete(kept.id);
+  ok('stopped by a full disk: it begins again, where a network that broke off is gone on from', left.join() === 'false,true,false' && !full.torn && !was.torn, left.join()); for (const r of [full, net, was]) dl.ariaLive.delete(r.id); }
+/* aria2 is about to end because everything is paused, and one of them is told to go on in that moment */
+{ const call = aria.call, end = aria.shutdown, timer = globalThis.setTimeout; let ended = 0; aria.shutdown = async () => { ended++; }; for (const r of dl.list()) r.paused = true;
+  const r = big('sleepy.zip'); globalThis.setTimeout = (f, ms, ...a) => timer(f, ms === 45000 ? 60 : ms, ...a);
+  aria.call = async (m, ...a) => { if (m === 'unpause') await new Promise(y => timer(y, 150)); return call(m, ...a); };
+  await dl.ariaAction(r, 'pause'); for (const x of dl.ariaLive.values()) x.rec.paused = true; dl.ariaRest(); await dl.ariaAction(r, 'resume', ses);
+  ok('told to go on just as aria2 is about to end: it stays, and goes on', !ended && !r.paused && dl.ariaLive.has(r.id), `ended ${ended} times`);
+  await dl.ariaAction(r, 'pause'); aria.call = async (m, ...a) => { if (m === 'unpause') throw new Error('no answer'); return call(m, ...a); }; await dl.ariaAction(r, 'resume', ses); await new Promise(y => timer(y, 200));
+  ok('and ends all the same when it did not go on', ended === 1 && r.paused, `ended ${ended} times`); globalThis.setTimeout = timer; Object.assign(aria, { call, shutdown: end }); }
+clearInterval(dl.ariaTimer); fs.rmSync(dir, { recursive: true, force: true }); process.exit(report('downloads'));

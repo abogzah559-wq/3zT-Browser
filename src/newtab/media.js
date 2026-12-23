@@ -135,7 +135,7 @@ function drawJobs() {
       <div class="th"${m.thumb ? ` style="background-image:url(&quot;${esc(cssUrl(m.thumb))}&quot;)"` : ''}></div>
       <div class="tx"><div class="nm" title="${esc(j.url)}">${esc(m.title || j.title || j.name || j.url)}</div>
         <div class="st${bad ? ' bad' : j.state === 'done' ? ' ok' : ''}">${esc(jobText(j))}</div>
-        ${j.state === 'running' || j.state === 'trim' ? `<div class="pb${ind ? ' ind' : ''}"><i style="width:${j.pct}%"></i></div>` : ''}</div>
+        ${j.state === 'running' || j.state === 'trim' ? `<div class="pb${ind ? ' ind' : ''}"><i style="--p:${j.pct / 100}"></i></div>` : ''}</div>
       <div class="acts">${j.state === 'running' || j.state === 'trim' ? `<button data-m="cancel" title="${L('إلغاء', 'Cancel')}">${ICON.x}</button>` : ''}
         ${j.state === 'done' && j.file ? `<button data-m="show">${ICON.folder}${L('عرض', 'Show')}</button>` : ''}
         ${bad || j.state === 'cancelled' ? `<button data-m="retry">${ICON.retry}${L('مرة ثانية', 'Retry')}</button>` : ''}</div>
@@ -152,7 +152,7 @@ function gallery(j) {
     const inner = it.type === 'image' ? `<img loading="lazy" src="${esc(u)}" alt="">` : it.type === 'video' ? `<video muted preload="metadata" src="${esc(u)}#t=0.1"></video><span class="tag">${L('فيديو', 'video')}</span>` : `<span class="tag">${esc(it.name.split('.').pop())}</span>`;
     h += `<div class="tile${sel.has(it.i) ? ' on' : ''}" data-i="${it.i}">${inner}<span class="ck">✓</span></div>`;
   }
-  return h + `</div><div class="galbar"><button data-m="all">${L('تحديد الكل', 'Select all')}</button><button data-m="none">${L('إلغاء التحديد', 'Select none')}</button><span style="flex:1"></span><button class="go" data-m="save">${L('حفظ المحدد', 'Save selected')} (${sel.size})</button></div>`;
+  return h + `</div><div class="galbar"><button data-m="all">${L('تحديد الكل', 'Select all')}</button><button data-m="none">${L('إلغاء التحديد', 'Select none')}</button><span class="sp"></span><button class="pri" data-m="save">${L('حفظ المحدد', 'Save selected')} (${sel.size})</button></div>`;
 }
 
 /* ---------- the link's preview ---------- */
@@ -325,6 +325,8 @@ const take = u => { if (!u) return; $('murl').value = u; if (isPhotoLink(u)) set
 tzt.onWinLook(winButtons($('winctl'), tzt.win)); tzt.win('look');
 tzt.onMedia(load);
 tzt.onMediaUrl(take);
+let leaving = false;
+tzt.onMediaLeaving(async () => { if (leaving) return; leaving = true; const a = await ask({ risky: true, title: L('فيه تحميل شغال. توقفه وتقفل النافذة؟', 'A download is still running. Stop it and close?'), ok: L('أوقفه وأقفل', 'Stop and close'), cancel: L('إلغاء', 'Cancel') }); leaving = false; if (a.ok) tzt.mediaLeave(); });
 tzt.mediaTake().then(take);
 speak(draw);
 setMode('video'); load();

@@ -1,0 +1,8 @@
+/* with AdGuard's rules only the feed's ad boxes are hidden (the ones EasyList hides): YouTube checks whether the player's
+   ad boxes were hidden, and then pauses the video behind an "ad blockers are not allowed" message, which the full list
+   (youtube-ads.css) would also hide: a video paused for no visible reason */
+ytd-ad-slot-renderer, ytd-in-feed-ad-layout-renderer, ytd-banner-promo-renderer, ytd-promoted-sparkles-web-renderer,
+ytd-promoted-video-renderer, ytd-display-ad-renderer, ytd-compact-promoted-video-renderer, ytd-search-pyv-renderer,
+ytd-rich-item-renderer:has(> #content > ytd-ad-slot-renderer), ytd-rich-section-renderer:has(ytd-statement-banner-renderer),
+ytd-merch-shelf-renderer, #shopping-timely-shelf, yt-overlay-product-sticker, ytd-rich-grid-renderer > #masthead-ad,
+#shorts-inner-container > .ytd-shorts:has(> .ytd-reel-video-renderer > ytd-ad-slot-renderer) { display: none !important; }

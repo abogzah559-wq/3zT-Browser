@@ -6,7 +6,8 @@
 // The two sides take turns (a b b a …). what:
 //   start    program started → its first window on screen, after emptying the file memory (cold) and again (warm),
 //            for a new and a long used profile, and the same for Chrome
-//   link     started with a link and 8 saved tabs: the link asked for, its page ready, how many pages were loaded
+//   link     started with a link and 8 saved tabs: the link asked for, its page ready, how many pages were loaded; the
+//            website is on this computer, and then one that takes 100 ms to answer
 //   second   a link opened while 3zT runs, 20 times: the link asked for
 //   pages    messages pages wait for, work per network request, messages to the toolbar, delays of the main process
 //   browse   10 minutes of browsing: files written while everything waits
@@ -51,13 +52,15 @@ const DO = {
       const dir = profile(s, 'link');
       await makeProfile('heavy', { dir, tabs: 8, site: site.url, active: site.url + '/tab/active' });
       const warm = launch({ ...s.plain, profile: dir }); await sleep(9000); await warm.quit();
-      site.reset();
-      const t = Date.now(), b = launch({ ...s.plain, args: [...s.plain.args, site.url + '/link'], profile: dir });
-      const ready = await poll(() => site.ready.find(x => x.url === '/link'), 60000, 20), hit = site.hits.find(x => x.url === '/link');
-      await sleep(5000);
-      put('Start with a link: asked for', 'ms', s.name, hit ? hit.t - t : null); put('Start with a link: page ready', 'ms', s.name, ready ? ready.t - t : null);
-      put('Start with a link: pages loaded', '', s.name, site.hits.filter(x => x.dest === 'document').length);
-      await b.quit();
+      for (const [url, label] of [['/link', 'Start with a link'], ['/link?away=100', 'Start with a link, website 100 ms away']]) {
+        site.reset();
+        const t = Date.now(), b = launch({ ...s.plain, args: [...s.plain.args, site.url + url], profile: dir });
+        const ready = await poll(() => site.ready.find(x => x.url === url), 60000, 20), hit = site.hits.find(x => x.url === url);
+        await sleep(5000);
+        put(`${label}: asked for`, 'ms', s.name, hit ? hit.t - t : null); put(`${label}: page ready`, 'ms', s.name, ready ? ready.t - t : null);
+        put(`${label}: pages loaded`, '', s.name, site.hits.filter(x => x.dest === 'document').length);
+        await b.quit(); await sleep(1000);
+      }
     }
     site.stop();
   },
@@ -92,9 +95,11 @@ const DO = {
         put(`Messages a page waits for: ${label}`, '', s.name, sum(r.ipc, 'n', k => k.startsWith('sync '))); put(`Time pages waited for them: ${label}`, 'ms', s.name, round(sum(r.ipc, 'ms', k => k.startsWith('sync '))));
         put(`  in its main document: ${label}`, '', s.name, top.reduce((a, [, x]) => a + x.n, 0));
         put(`Work per network request: ${label}`, 'calls', s.name, round(sum(r.requests, 'n') / Math.max(1, sum(r.requests, 'n', k => k.startsWith('onBeforeRequest')))));
+        put(`Work per network request that is not a page: ${label}`, 'calls', s.name, round(sum(r.requests, 'n', k => k.endsWith(' other')) / Math.max(1, sum(r.requests, 'n', k => k === 'onBeforeRequest other'))));
         put(`Time in network handlers: ${label}`, 'ms', s.name, round(sum(r.requests, 'ms')));
         put(`Our scripts put into the page: ${label}`, 'KB', s.name, round((r.scripts + r.pages.reduce((a, p) => a + r.preloadBytes + (p.n.scriptBytes || 0), 0)) / 1024));
         put(`Our page script running at document start, all frames: ${label}`, 'ms', s.name, round(r.pages.reduce((a, p) => a + (p.n.runMs || 0), 0)));
+        put(`Our page script from its first line to its last, middle of the frames: ${label}`, 'ms', s.name, median(r.pages.map(p => Math.round((p.n.endMs || 0) * 100) / 100)));
       }
       for (const n of [1, 10, 30]) {
         while ((await bar.ev('S.tabs.length')) < n) { await go('/tab/' + Math.random().toString().slice(2, 8), true); await sleep(250); }

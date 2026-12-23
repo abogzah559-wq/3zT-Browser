@@ -38,7 +38,7 @@ const $ = id => document.getElementById(id);
 const en = () => S.lang==='en';
 
 const cv = $('c'), ctx = cv.getContext('2d');
-let W, H, raf, items = [], shooters = [];
+let W, H, raf, items = [], shooters = [], away = false;   // away: nobody is at the computer (the end of this file)
 function resize(){ W = cv.width = innerWidth; H = cv.height = innerHeight; init(); }
 addEventListener('resize', resize);
 
@@ -102,17 +102,17 @@ function frame(){
   raf = requestAnimationFrame(frame);
 }
 
+const CANVAS = ['space','galaxy','matrix','fireflies'];
 function apply(){
   cancelAnimationFrame(raf);
   document.body.className = ['aurora','sunset','ocean'].includes(S.theme) ? S.theme : '';
   document.documentElement.style.setProperty('--accent', S.accent); extraApply();
-  const canvasThemes = ['space','galaxy','matrix','fireflies'];
-  cv.style.display = canvasThemes.includes(S.theme) ? 'block' : 'none';
+  cv.style.display = CANVAS.includes(S.theme) ? 'block' : 'none';
   document.body.style.background = S.theme==='black' ? '#000' : S.theme==='custom' ? S.color : '';
   $('clock').style.display = S.clockOn ? '' : 'none';
   $('search').style.display = S.searchOn ? '' : 'none';
   const shown = ['clock','date','search'].filter(id => $(id).style.display!=='none'); for (const id of shown) $(id).classList.toggle('last', id===shown.at(-1));
-  if (canvasThemes.includes(S.theme)){ init(); frame(); }
+  if (CANVAS.includes(S.theme)){ init(); frame(); if (away || document.hidden) cancelAnimationFrame(raf); }
   fillPanel(); save();
 }
 
@@ -126,8 +126,7 @@ function buildThemes(){
   }
 }
 
-$('density').value = S.density; $('speed').value = S.speed; $('accent').value = S.accent;
-$('color').value = S.color; $('clockOn').checked = S.clockOn; $('searchOn').checked = S.searchOn;
+syncPanel();
 $('density').oninput = e => { S.density = +e.target.value; initF(); saveSoon(); };
 $('speed').oninput = e => { S.speed = +e.target.value; saveSoon(); };
 $('accent').oninput = e => { S.accent = e.target.value; apply(); };
@@ -306,7 +305,8 @@ function place(){
 }
 const fontCame=()=>{ delete known.clock; delete known.date; place(); };
 addEventListener('resize',place); document.fonts.addEventListener('loadingdone',fontCame);
-setInterval(tick,1000);
+/* minutes are shown, so it is asked for at the start of each; and when the page is looked at again */
+(function minute(){ setTimeout(()=>{ if(!document.hidden) tick(); minute(); },60010-Date.now()%60000); })();
 
 /* ---- storage for uploaded media + font ---- */
 const idb=()=>new Promise((res,rej)=>{const r=indexedDB.open('ntp',1);r.onupgradeneeded=()=>r.result.createObjectStore('f');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});
@@ -317,7 +317,10 @@ async function get(key){const d=await idb();return new Promise(r=>{const q=d.tra
 const bgi=$('bgi'),bgv=$('bgv'),box=$('tiles');
 box.addEventListener('wheel',e=>{box.scrollLeft-=e.deltaY;},{passive:true});
 let shownMedia=null,mediaURL,lastSrc=null;
-function playVideo(src){ bgi.style.display='none'; bgv.src=src; bgv.style.display='block'; bgv.play().catch(()=>{}); }
+let film='', stood=0;   // the video's address, and where it stood when it was put away (rest)
+const shot=$('shot'), still=()=>{ shot.style.display='none'; shot.width=shot.height=0; };   // (the picture it stood at, and away with it)
+const moving=(t,m)=>{ if(m.mediaTime+.5<stood&&m.presentedFrames<30) bgv.requestVideoFrameCallback(moving); else still(); };   // (not at the frames before the place it goes on from)
+function playVideo(src){ film=src; stood=0; still(); bgi.style.display='none'; bgv.src=src; bgv.style.display='block'; if(!away&&!document.hidden) bgv.play().catch(()=>{}); }
 const painted=new Promise(r=>requestAnimationFrame(()=>setTimeout(r)));   // the clock and search box are on screen first
 async function showMedia(kind){
   await painted; if(shownMedia!==kind) return;
@@ -325,7 +328,7 @@ async function showMedia(kind){
   const b=await get('bg'); if(!b) return;
   if(mediaURL) URL.revokeObjectURL(mediaURL); mediaURL=URL.createObjectURL(b);
   if(b.type.startsWith('video')) playVideo(mediaURL);
-  else{bgv.pause();bgv.removeAttribute('src');bgv.style.display='none';bgi.src=mediaURL;bgi.style.display='block';}
+  else{film='';still();bgv.pause();bgv.removeAttribute('src');bgv.style.display='none';bgi.src=mediaURL;bgi.style.display='block';}
 }
 
 /* ---- fonts ---- */
@@ -466,7 +469,7 @@ function extraApply(){
   const kind=S.theme==='media'?'media':S.theme==='anime'?'anime':null;
   $('bgm').style.display=kind?'block':'none';
   if(kind&&shownMedia!==kind){ shownMedia=kind; showMedia(kind); }
-  if(!kind&&shownMedia){ shownMedia=null; bgv.pause(); }
+  if(!kind&&shownMedia){ shownMedia=null; film=''; still(); bgv.removeAttribute('src'); bgv.load(); }
   if(S.src!==lastSrc){ lastSrc=S.src; loadTiles(); }
 }
 /* sliders: only touch what changed (one update per frame, save a moment later) instead of rebuilding the whole page */
@@ -487,8 +490,7 @@ $('shiftY').oninput=e=>{S.shiftY=+e.target.value;cssVarsF();saveSoon();};
 $('clockFont').onchange=e=>{S.clockFont=e.target.value;apply();};
 $('dateFont').onchange=e=>{S.dateFont=e.target.value;apply();};
 $('fontName').onchange=e=>{S.fontName=e.target.value.trim(); if(S.fontName){ if(S.clockFont!=='sys'&&S.dateFont!=='sys'){S.clockFont='sys';S.dateFont='sys';} } apply();};
-$('fontFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;await put('font',f);userFontLoaded=false;
-  try{ document.fonts.forEach(ff=>{ if(ff.family==='TztUserFont') document.fonts.delete(ff); }); }catch(err){}
+$('fontFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;await put('font',f);forgetFont();
   S.clockFont='mine';S.dateFont='mine';apply();};
 $('h24').onchange=e=>{S.h24=e.target.checked;apply();tick();};
 $('clockOp').oninput=e=>{S.clockOp=+e.target.value;cssVarsF();saveSoon();};
@@ -526,6 +528,7 @@ $('dateOn').onchange=e=>{S.dateOn=e.target.checked;apply();};
 
 resize(); apply();
 /* ---- one-time import of the Black Chrome look from Chrome ---- */
+function forgetFont(){ userFontLoaded=false; try{ document.fonts.forEach(ff=>{ if(ff.family==='TztUserFont') document.fonts.delete(ff); }); }catch(err){} }
 function syncPanel(){
   $('density').value=S.density; $('speed').value=S.speed; $('accent').value=S.accent;
   $('color').value=S.color; $('clockOn').checked=S.clockOn; $('searchOn').checked=S.searchOn;
@@ -534,8 +537,7 @@ async function takeImport(){
   let imp=null; try{ imp=await tzt.takeImport(); }catch(e){}
   if(!imp||!imp.settings) return;
   const b=imp.blobs||{};
-  if(b.font&&b.font.data){ await put('font',new Blob([b.font.data],{type:b.font.type})); userFontLoaded=false;
-    try{ document.fonts.forEach(ff=>{ if(ff.family==='TztUserFont') document.fonts.delete(ff); }); }catch(err){} }
+  if(b.font&&b.font.data){ await put('font',new Blob([b.font.data],{type:b.font.type})); forgetFont(); }
   if(b.bg&&b.bg.data){ await put('bg',new Blob([b.bg.data],{type:b.bg.type})); }
   const lang=S.lang;
   S=Object.assign({},DEF,imp.settings,{shiftX:0,shiftY:0,lang});
@@ -543,12 +545,48 @@ async function takeImport(){
   shownMedia=null; lastSrc=null; save(); syncPanel(); resize(); apply(); tick();
 }
 takeImport();
-/* resource saver: a new tab you are not looking at stops its video and animation */
-document.addEventListener('visibilitychange',()=>{
-  if(document.hidden){ cancelAnimationFrame(raf); raf=0; try{ bgv.pause(); }catch(e){} return; }
-  if(['space','galaxy','matrix','fireflies'].includes(S.theme)){ cancelAnimationFrame(raf); frame(); }
-  if(bgv.style.display==='block'&&bgv.src) bgv.play().catch(()=>{});
-});
+/* a new tab nobody looks at stops its video and its moving background: it is hidden, or for a minute nobody has touched
+   the mouse or the keyboard, in this program or another. With the first touch they go on from where they were */
+const AWAY=60; let asking=0, storing=0;
+function rest(){
+  cancelAnimationFrame(raf); raf=0; try{ bgv.pause(); }catch(e){} document.documentElement.classList.add('rest');
+  clearTimeout(storing); storing=setTimeout(putAway,8000);
+}
+/* a video that stands still keeps some 100 MB of pictures ready: a while later it is let go, with the one it stood at in its place.
+   (Its bytes are copied: where there is no graphics card every other way leaves 12 MB behind in this process each time. A video
+   that is turned or stretched when it plays has other bytes than what is shown. And the picture is as large as it is shown: one
+   that is scaled again looks different from the video.) */
+async function putAway(){
+  if(!film||!bgv.getAttribute('src')||bgv.readyState<2) return;
+  const src=film, W=bgv.videoWidth, H=bgv.videoHeight, by=Math.min(1,Math.max(innerWidth/W,innerHeight/H)*devicePixelRatio); let from=bgv, f;
+  try{
+    f=new VideoFrame(bgv); const v=f.visibleRect;
+    if(v.width===W&&v.height===H&&!f.rotation&&!f.flip){ const bytes=new Uint8ClampedArray(W*H*4); await f.copyTo(bytes,{format:'RGBA'}); from=new ImageData(bytes,W,H); }
+  }catch(e){} finally{ if(f) f.close(); }
+  if(!bgv.getAttribute('src')) return;
+  const b=await createImageBitmap(from,{resizeWidth:Math.round(W*by),resizeHeight:Math.round(H*by),resizeQuality:'low'});
+  if(film===src&&bgv.paused&&(away||document.hidden)){
+    shot.width=b.width; shot.height=b.height; shot.getContext('2d',{alpha:false}).drawImage(b,0,0);
+    shot.style.display='block'; stood=bgv.currentTime; bgv.removeAttribute('src'); bgv.load();
+  }
+  b.close();
+}
+function goOn(touched){
+  clearTimeout(asking); if(document.hidden) return; away=false; tick(); document.documentElement.classList.remove('rest');
+  if(touched) asking=setTimeout(present,AWAY*1000); else present();
+  if(CANVAS.includes(S.theme)){ cancelAnimationFrame(raf); frame(); }
+  clearTimeout(storing); if(!film) return;
+  if(!bgv.getAttribute('src')){ bgv.src=film; bgv.currentTime=stood; bgv.requestVideoFrameCallback(moving); }
+  bgv.play().catch(()=>{});
+}
+async function present(){
+  clearTimeout(asking); const s=await tzt.idle(); clearTimeout(asking); if(document.hidden||away) return;
+  if(s<AWAY){ asking=setTimeout(present,(AWAY-s)*1000); return; }
+  away=true; rest(); tzt.back().then(()=>{ if(away) goOn(true); });
+}
+document.addEventListener('visibilitychange',()=>{ if(document.hidden) rest(); else goOn(); });
+for(const ev of ['pointermove','keydown','pointerdown','wheel']) addEventListener(ev,e=>{ if(away&&(ev!=='pointermove'||e.movementX||e.movementY)) goOn(true); },{capture:true,passive:true});
+if(document.hidden) rest(); else present();
 /* the toolbar grows when the tabs row shows: keep the shortcuts bar just under it */
 try{ tzt.onStrip(h=>document.documentElement.style.setProperty('--strip',h+'px')); }catch(e){}
 try{ tzt.onImportReady(takeImport); }catch(e){}

@@ -9,7 +9,7 @@
  * Kept in dark-sites.json by host, the last 2,000; your own choices by site (*.example.com). A private window keeps
  * both in memory (`own`).
  */
-const makeStore = require('./store');
+const { makeStore } = require('./store');
 const { site } = require('./domains');
 
 const MAX = 2000, store = makeStore('dark-sites.json', {}, { later: true });

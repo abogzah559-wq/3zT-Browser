@@ -34,6 +34,7 @@ const ODD = {
   meta: { html: page(`<meta name="color-scheme" content="light dark"><style>:root{color-scheme:light}${LIGHTLY}</style>`), dark: false },
   says: { html: page('<meta name="color-scheme" content="dark">'), dark: true },
   layer: { html: page(`<style>${LIGHTLY}</style>`, LAYER), dark: false, after: 'document.getElementById("layer").remove()' },
+  captions: { html: page(`<style>${LIGHTLY}.shade{position:fixed;inset:0;background:linear-gradient(rgba(0,0,0,0),rgb(0,0,0) 90%);opacity:.02}</style>`, '<div class="shade"></div>'), dark: false },   // (a caption's shade over pictures; here all over the page, too thin to see)
   none: { html: page('<style>body{margin:0;background:color(srgb none 0.05 0.06)}</style>'), dark: true },
   // Dark Reader's first style, taken away again a moment later: it is switched off for this site
   leaves: { html: page(`<script>(s => { s.className = 'darkreader darkreader--fallback'; s.textContent = 'html,body,body :not(iframe){background-color:#181a1b!important;color:#e8e6e3!important}'; document.head.append(s); setTimeout(() => s.remove(), 900); })(document.createElement('style'))</script><style>${LIGHTLY}</style>`), dark: false }
@@ -71,7 +72,16 @@ const picture = async c => {   // (a window that is just coming back has no pict
 /* the page as it is now, and the bar over it. -> the colour its white bar should have: white, unless Dark Reader (heavy
    profile) made the page over by itself; then its styles say what it wants, and nothing may change that a second time */
 async function judge(b, name, how, host) {
-  const c = await connect(await b.find(host)), [x, y, d] = JSON.parse(await c.ev(AT)), p = await picture(c), want = KIND === 'heavy' ? JSON.parse(await c.ev(`JSON.stringify(getComputedStyle(document.getElementById('bar')).backgroundColor.match(/\\d+/g).slice(0, 3).map(Number))`)) : [255, 255, 255], white = p.at(x * d, y * d), ground = p.at(x * d, (y - 60) * d), edge = p.at(p.width / 2, 8 * d); c.close();
+  const c = await connect(await b.find(host)), at = await c.val(AT);
+  if (typeof at !== 'string') {   // (what is there instead is worth knowing)
+    count(`${name}, ${how}: the page is there`, false, `${host} ${at && at.evalError}; ${await c.ev(`[location.href, document.readyState, document.visibilityState, document.documentElement.outerHTML.slice(0, 300)].join(' ')`)}`);
+    c.close(); return null;
+  }
+  const [x, y, d] = JSON.parse(at);
+  const style = async () => JSON.parse(await c.ev(`JSON.stringify(getComputedStyle(document.getElementById('bar')).backgroundColor.match(/\\d+/g).slice(0, 3).map(Number))`));
+  // (Dark Reader starts when the machine lets it: on a page it is still to come to, up to 10 seconds more)
+  if (KIND === 'heavy' && name === 'light') for (let i = 0; i < 20 && lum(await style()) >= 0.25; i++) await sleep(500);
+  const p = await picture(c), want = KIND === 'heavy' ? await style() : [255, 255, 255], white = p.at(x * d, y * d), ground = p.at(x * d, (y - 60) * d), edge = p.at(p.width / 2, 8 * d); c.close();
   if (KIND === 'heavy' && name === 'light') count('Dark Reader itself made the light page over', lum(want) < 0.25, `${host} bar's style ${want}`);
   if (PAGES[name].dark) count(`${name}, ${how}: white parts stay white`, far(white, want) <= 14 && lum(ground) < 0.25, `${host} bar ${white} (its style: ${want}), page ${ground}`);
   else count(`${name}, ${how}: darkened`, lum(ground) < 0.25, `${host} page ${ground}`);
@@ -106,7 +116,7 @@ for (let i = 0; i < REPEAT; i++) for (const name of names) {
     else if (how === 'resized') { await b.go(url(host)); for (let k = 0; k < 4; k++) { await sleep(250); await win(b, 'max'); } }
     else await b.go(url(host));
     await sleep(PAGES[name].wait); const want = await judge(b, name, how, host);
-    if (how === 'front' && PAGES[name].dark) await again(b, host, want);
+    if (want && how === 'front' && PAGES[name].dark) await again(b, host, want);
     const tb = await b.toolbar(); await tb.ev(`ui.send('tab', 'close', S.activeId), 1`); tb.close(); await sleep(500);
   }
 }
@@ -152,20 +162,24 @@ if (ONLY.includes('odd')) {
     const spots = async t => { const c = await connect(t || await b.find(at)), p = await picture(c), d = await c.ev('devicePixelRatio'); c.close(); return [[600, 100], [120, 370], [340, 370], [560, 370]].map(([x, y]) => +lum(p.at(x * d, y * d)).toFixed(2)); };
     const all = (l, light) => l.every(v => (light ? v > 0.95 : v < 0.25)), test = (what, l, light) => count(`This site: ${what}`, all(l, light), `page, own frame, other site's frame, written frame: ${l}`);
     const reload = async t => { const c = await connect(t || await b.find(at)); await c.send('Page.reload'); c.close(); await sleep(3500); };
+    const again = async () => { const c = await connect(await b.find(at)); await c.ev(`document.querySelectorAll('iframe[src]').forEach(f => f.src = f.src), 1`); c.close(); await sleep(2500); };   // (frames that are opened later)
     await b.go(`http://${at}`); await sleep(3500); test('darkened by itself', await spots(), false);
-    await press(); await sleep(1200); test('as it was made, frames too', await spots(), true); await reload(); test('…and after a reload', await spots(), true);
+    await press(); await sleep(1200); test('as it was made, frames too', await spots(), true); await again(); test('…and frames opened after that', await spots(), true); await reload(); test('…and after a reload', await spots(), true);
     { const had = (await b.targets()).map(t => t.id), c = await connect(await b.find(at)); await c.ev(`window.open(location.href, '', 'width=720,height=480'), 1`, true); c.close(); await sleep(3500);
       const pop = (await b.targets()).find(t => !had.includes(t.id) && t.url.includes(at)); test('in a popup window of it too', await spots(pop), true); const p = await connect(pop); await p.ev('window.close(), 1').catch(() => {}); p.close(); await sleep(500); }
-    await press(); await sleep(1200); test('darkened again', await spots(), false); await reload(); test('…and after a reload, darkened', await spots(), false);
+    await press(); await sleep(1200); test('darkened again', await spots(), false); await again(); test('…and frames opened after that, darkened', await spots(), false); await reload(); test('…and after a reload, darkened', await spots(), false);
     // a private window: its choice stays in it
     const old = (await b.targets()).map(t => t.id); { const tb = await b.toolbar(); await tb.ev(`ui.send('tab', 'incognito'), 1`); tb.close(); } await sleep(3000);
-    const priv = await connect((await b.targets()).find(t => !old.includes(t.id) && t.url.includes('ui/toolbar.html'))); await priv.ev(`ui.send('tab', 'go', { text: 'http://${at}', newTab: false }), 1`); await sleep(4000);
+    const privBar = (await b.targets()).find(t => !old.includes(t.id) && t.url.includes('ui/toolbar.html')), privId = privBar.id, priv = await connect(privBar); await priv.ev(`ui.send('tab', 'go', { text: 'http://${at}', newTab: false }), 1`); await sleep(4000);
     const pt = async () => (await b.targets()).find(t => !old.includes(t.id) && t.url.includes(at)); await press(priv); await sleep(1200);
     test('in a private window', await spots(await pt()), true); await reload(await pt()); test('…and after a reload there', await spots(await pt()), true);
+    // a tab of it dragged out into a window of its own
+    await priv.ev(`ui.send('tab', 'go', { text: 'http://dark-tab.stuck.test/', newTab: true }), 1`); await sleep(1500); await priv.ev(`ui.send('tab:dragout', { id: S.tabs.find(t => t.url.includes('${at}')).id, offX: 100 }), 1`); await sleep(400); await priv.ev(`ui.send('tab:dragend', {}), 1`); await sleep(1500);
+    count('This site: the tab has its own window', (await b.targets()).filter(t => !old.includes(t.id) && t.url.includes('ui/toolbar.html')).length === 2, ''); await reload(await pt()); test('in a private window of its own', await spots(await pt()), true);
     const normal = await connect((await b.targets()).find(t => old.includes(t.id) && t.url.includes(at))); await normal.send('Page.reload'); normal.close(); await sleep(3500);
     test('the other window does not know', await spots((await b.targets()).find(t => old.includes(t.id) && t.url.includes(at))), false); await sleep(1500);
     const kept = (() => { try { return fs.readFileSync(path.join(dir, 'dark-sites.json'), 'utf8'); } catch (e) { return ''; } })(); count('This site: nothing of it on the disk', !/"light"/.test(kept), kept.slice(0, 200));
-    await priv.ev(`ui.send('win', 'close'), 1`); priv.close(); await sleep(1000);
+    await priv.ev(`ui.send('win', 'close'), 1`); priv.close(); { const own = (await b.targets()).find(t => !old.includes(t.id) && t.url.includes('ui/toolbar.html') && t.id !== privId); if (own) { const c = await connect(own); await c.ev(`ui.send('win', 'close'), 1`); c.close(); } } await sleep(1000);
   }
 }
 await b.quit();

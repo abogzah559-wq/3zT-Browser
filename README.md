@@ -14,6 +14,11 @@
   &nbsp;·&nbsp; Windows 10 / 11, 64-bit &nbsp;·&nbsp; Arabic and English interface &nbsp;·&nbsp; MIT License
 </p>
 
+<p align="center">
+  <img src="assets/screen-new-tab.webp" width="49%" alt="The new tab page: clock, date and search box with its list of assistants">
+  <img src="assets/screen-website.webp" width="49%" alt="A light website shown dark, with the address bar in its colour">
+</p>
+
 ---
 
 ## Contents
@@ -46,11 +51,16 @@ process and background page.
 - **No background services.** No account, sync, telemetry, component updater or Chromium background
   networking (`--disable-background-networking`); no media-router or optimization-hints services.
 - **Load on demand.** Features such as the reader view and the video downloader load their code only
-  when they are used, and the downloader's tools run only while a job is active.
-- **Sleeping tabs.** Tabs left unused for a configurable time (5–60 minutes) release their memory and
-  reload when selected. A tab is kept awake while it plays sound, uses the camera, microphone or screen, is
-  starting a download, or holds text typed into the page and not yet sent. Pinned tabs wait twice as long. When
-  the computer runs short of memory, the idle tab using the most sleeps first.
+  when they are used, and the downloader's tools run only while a job is active. The engine for large files ends
+  45 seconds after the last one.
+- **Still when nobody looks.** The new tab page stops moving when the computer has not been touched for a minute, when
+  its window is minimised or when another window covers it, gives back the memory of its video, and goes on from the
+  same picture at the first touch. What 3zT adds to web pages rests while a tab is hidden.
+- **Sleeping tabs.** Tabs left unused for a configurable time (5–60 minutes) release their memory. When
+  selected they come back scrolled to the same place, with their back and forward pages. A tab is kept awake while it
+  plays sound, uses the camera, microphone or screen, is starting a download, or holds text typed into the page and not
+  yet sent. Pinned tabs wait twice as long. When the computer runs short of memory, the idle tab using the most sleeps
+  first.
 
 Two performance modes are available in Settings:
 
@@ -79,7 +89,7 @@ newer installer and verifies both its SHA-256 digest and an Ed25519 signature pr
 workflow (the private key exists only in the repository's secrets; the public key is built into the
 browser). The update is installed silently when the browser is closed, and a short note with the release
 notes appears on the next start. *Settings → About → Check for updates* checks immediately. When only 3zT's own code
-changed, the update is its app folder alone (about 3 MB); if that version does not manage to open a window twice in a
+changed, the update is its app folder alone (about 4 MB); if that version does not manage to open a window twice in a
 row, the version before it comes back by itself. Version 0.8.0 and copies moved by hand without the installer do not
 update: [download the installer](https://github.com/abogzah559-wq/3zT-Browser/releases/latest) once.
 
@@ -114,6 +124,10 @@ delete it.
   play/pause and a seek bar; on YouTube and YouTube Music also previous/next track. The tab stays in the
   strip and shows a "bring it back" note in its place.
 - Address bar with history, previous searches and Google suggestions; preconnects to likely targets.
+- The page of a link on the same website is loaded ahead once the mouse has rested on it (Chromium's prefetch, one at a
+  time), and opened from memory when it is clicked. Not for links that do something (signing out, a cart, a vote, a
+  file), not on battery in the normal mode, not with data saving on, and not on websites that open their links
+  themselves. Electron keeps no pages for going back (bfcache) and does not open a page it rendered ahead (prerender).
 - Page and frame loads carry the engine's User-Agent Client Hints (`Sec-CH-UA`…), which Electron otherwise sends
   only with subresources; their absence on navigations is what bot checks flag as automated traffic.
 - In-page translation (Google Translate), find in page, per-site zoom, printing, full screen,
@@ -130,7 +144,7 @@ delete it.
   fonts can be from Google Fonts, installed on the computer or a file of your own. The clock and the date are centred by
   their visible shape with every font.
 - A moving background (a video, a picture of your own, or one of the drawn themes). It stops while the page is not on
-  screen.
+  screen, and while nobody is at the computer.
 - The search box sends to Google, and its AI button (or Ctrl+Enter) to an assistant: ChatGPT, Gemini or Google AI, chosen
   from the list beside it. Gemini takes no text from an address, so the text is copied and the page says to paste it. A
   picture pasted into the box is handled the same way.
@@ -215,13 +229,14 @@ delete it.
 - **Video-first layout** (on by default, *Settings → General*): on TikTok the action buttons (like, comment, save,
   share), the caption and the eye button sit in the bottom-right corner just above the video bar, in the same
   place for every video, wide or tall; buttons and caption stay hidden until the eye button is pressed. The feed
-  arrows are fixed at the left edge of the screen on both sites. TikTok's side menu is collapsed to its icons when
-  the page opens. Instagram uses a black background in dark mode. On TikTok the parts are
+  arrows are fixed at the left edge of the screen on both sites. TikTok's side menu is collapsed to its icons once,
+  when it is wide. Instagram uses a black background in dark mode. On TikTok the parts are
   found by the names listed in [`src/social-layout.json`](src/social-layout.json), newest first, then by what they
   contain (TikTok's own test ids for the like / comment / share buttons, the author link, the arrow buttons), and
   the playing video by its position on screen. The styles apply only to the browser's own marks on those parts, and
-  only while the video was found; a part that does not land where it was put returns to TikTok's own place. A
-  TikTok redesign can therefore only bring back TikTok's own layout, never a broken one. The same JSON file is
+  only while the video was found; when one of them would not land where it is put, or the page is smaller than
+  900 × 430, TikTok's own layout stays. The parts are placed once, when the page has settled
+  after a change of the window. A TikTok redesign can therefore only bring back TikTok's own layout, never a broken one. The same JSON file is
   downloaded from this repository's main branch every few hours and checked (selectors only, size and character
   limits) before use, so a TikTok rename is fixed for every installed copy by updating that file.
 - **Highest quality playback** (on by default, *Settings → General*): both sites send several qualities of
@@ -286,6 +301,8 @@ most of all, so while the downloader is used the newest yt-dlp and gallery-dl ar
 download fails; the failed one is then tried again. *Update download tools* does it at once. A file without the
 published checksum is never used.
 
+<p align="center"><img src="assets/screen-downloader.webp" width="380" alt="The downloader: preview, part to cut out, format and quality"></p>
+
 ### Passwords, permissions and settings
 
 - Saved passwords are encrypted with Windows DPAPI (Electron `safeStorage`). Sites are matched with the
@@ -304,6 +321,11 @@ published checksum is never used.
   Google Chrome).
 - A single settings page (`3zt://settings`) with an Arabic (right-to-left) or English interface.
 - Task manager (`Shift+Esc`) with memory and CPU per tab.
+
+<p align="center">
+  <img src="assets/screen-settings.webp" width="49%" alt="Settings">
+  <img src="assets/screen-menu.webp" width="49%" alt="The main menu, with the switch for the site that is open">
+</p>
 
 ### Extensions
 
@@ -324,19 +346,31 @@ src/
                        goes back to the version before when an update cannot start, and loads main.js
   main.js              main process: windows, tabs, toolbar state, settings, permissions, IPC,
                        reader view, tab previews and search
+  tabsleep.js          tabs that sleep and come back as they were
+  tabdrag.js           a tab dragged out of the strip, to the edges of the screen or into another window
+  presence.js          is anybody at the computer? (the new tab page rests when not)
+  giveback.js          memory that closed tabs leave behind is given back when nobody is at the computer
+  uistate.js           what the toolbar is told as it changes
+  requests.js          the look at each network request: the blocker, link cleaning, client hints, sign-in pages
   settings.js          the settings file; store.js reads and saves this and the other JSON files
+  history.js           the history (history.ndjson: a line for each visit)
+  kept.js              a list with a limit, for everything that is remembered while the browser runs
   startlog.js          how long each start took (logs/startup.jsonl)
   extensions.js        extensions from Chrome, the Web Store and folders (ext-import.js adapts them to Electron,
                        crx.js opens a downloaded package)
   darkmode.js          which websites are dark by themselves (found out in preload-newtab.js)
   striptint.js         the current site's colour for the toolbar
+  menus.js             the right-click menus and the browser's questions, drawn by the toolbar (ui/ask.js)
+  failed.js            the page for a website that did not open (ui/failed.css)
   autoconsent.js       cookie popups: DuckDuckGo's Autoconsent and the rules a page needs
   default-browser.js   3zT as a browser of Windows
   pip.js               picture in picture: the tab's page moves into a small framed window showing only
                        the video (ui/pip.html draws the frame and controls, preload-pip.js its bridge)
-  preload-newtab.js    preload for every tab: the internal pages' API, and in websites the isolated-world
-                       features (YouTube, TikTok/Instagram quality, passkey policy, reader detection,
-                       cookie-popup handling)
+  preload-newtab.js    preload for every tab: the internal pages' API, and in websites what every page uses, in a world of
+                       its own (dark websites, link hints, text being typed)
+  pageboot.js          what a page is answered when it opens, and the parts it asks for later
+  page/                those parts: YouTube, TikTok/Instagram quality, passkeys, fingerprinting, passwords, translation,
+                       reader view, cookie popups, empty ad slots, loading the next page ahead
   preload-ui.js        allow-listed bridge for the toolbar
   features.js          SponsorBlock, Return YouTube Dislike, Clean YouTube, Twitch
   adblock.js           EasyList / EasyPrivacy host matcher with resource types
@@ -356,14 +390,15 @@ src/
   passwords.js         encrypted password store
   consent-rules.json   the browser's own cookie-popup rules (Autoconsent format)
   legacy.js            names used before 0.22.0, read only to migrate existing installs
-  ui/                  toolbar and tab strip
+  ui/                  toolbar and tab strip; tokens.css has the colours, corners, shadows, sizes and times of every interface
   newtab/              internal pages (new tab, settings, history, downloads, passwords, task manager,
                        downloader window, reader view)
   inject/              scripts injected into Twitch (third-party) and TikTok / Instagram
   vendor/              Readability, tldts, Chrome Web Store support; Autoconsent (added at build time)
 scripts/               build_win.py, fetch_tools.mjs, fetch_autoconsent.mjs, make_app_bundle.py, sign-update.mjs, latest-json.mjs, check-commits.mjs
-tests/                 e2e.mjs, songid.mjs, social.mjs, update-test.mjs, upgrade.mjs, contract.mjs, startup.mjs, adblock.mjs, crx.mjs, dark.mjs, looks.mjs,
-                       media-tools.mjs, media-real.mjs, bench.mjs, speed.mjs, resources.mjs, dark-sites.mjs, site-check.mjs, site-report.mjs, fp-check.mjs; lib/ starts and stops browsers for them
+tests/                 e2e.mjs, songid.mjs, social.mjs, social-layout.mjs, history.mjs, ytrules.mjs, update-test.mjs, upgrade.mjs, contract.mjs, startup.mjs, adblock.mjs, crx.mjs, dark.mjs, looks.mjs,
+                       style.mjs, faces.mjs, menus.mjs, frames.mjs, engine.mjs, downloads.mjs,
+                       kill.mjs, leaks.mjs, dragging.mjs, rest.mjs, soak.mjs, media-tools.mjs, media-real.mjs, bench.mjs, speed.mjs, resources.mjs, dark-sites.mjs, site-check.mjs, site-report.mjs, fp-check.mjs; lib/ starts and stops browsers for them
 installer/             Inno Setup script, wizard images, in-app release notes (Arabic)
 ```
 
@@ -413,11 +448,23 @@ two rounds in opposite order:
 | 0.9.0 | 407 MB (7) | **392 MB** (10) | 870 MB (34) |
 | 0.13.0 | **390 MB** (7) | 454 MB (10) | 906 MB (34) |
 | 0.14.0 | 388 MB (7) | 450 MB (10) | **360 MB** (10) |
+| 0.23.0 | **397 MB** (7) | not measured | 654 MB (21) |
 
 Results vary between runs; Chrome's process count in particular differs from run to run. In most runs
 3zT used roughly half of Chrome's memory and slightly less than Brave. Without extensions installed in
 the other browsers, these figures understate the difference for users who rely on the extensions listed
 above.
+
+**Start** ([`tests/measure.mjs`](tests/measure.mjs)) — from starting the program to its first window on the screen, medians
+of 10 on one GitHub-hosted Windows runner, 22 December 2026. *Cold*: the program's files are no longer in memory;
+*warm*: it was open a moment ago. *Used*: a profile with 30 tabs, a long history and two extensions.
+
+| | 0.22.1 | 0.23.0 | Google Chrome |
+|---|---|---|---|
+| Cold, new profile | 1235 ms | **823 ms** | 1122 ms |
+| Warm, new profile | 375 ms | **150 ms** | 295 ms |
+| Cold, used profile | 1800 ms | **940 ms** | — |
+| Warm, used profile | 662 ms | **160 ms** | — |
 
 **Page load** ([`tests/speed.mjs`](tests/speed.mjs)) — six sites, empty and warm cache, medians of two
 passes. All three browsers share the Chromium engine and load pages in about the same time; the ranking
@@ -431,7 +478,8 @@ trackers.
 
 - No account, sync, telemetry or crash reporting.
 - Network connections made by 3zT itself, apart from the sites you visit:
-  - Google, for search suggestions and translation when used;
+  - Google, for search suggestions and translation when used, and for the icon of a shortcut on the new tab page that
+    has none saved yet (the shortcut's address);
   - `easylist.to`, for the filter lists;
   - `filters.adtidy.org`, for AdGuard Base filter's YouTube rules (checked every 12 hours, downloaded only when changed);
   - `cdn.jsdelivr.net`, for AdGuard's scriptlet library (one pinned release);
@@ -446,7 +494,7 @@ trackers.
   - Google's extension servers, when installing or updating a Chrome Web Store extension;
   - `github.com` (and `api.github.com` as a fallback), every few hours, to check for updates (installed copies only);
   - for the video downloader, the site being downloaded from, and GitHub / Codeberg for newer tools (once a day while
-    the downloader is used, and when a download fails);
+    the downloader is used, and at most once an hour when a download fails);
   - `fonts.googleapis.com` and `fonts.gstatic.com`, only when you give the new tab page a font from its list
     (not the default one or one of your own) or open the list, which shows each font in its own letters.
 - Cookie-popup rules and the reader view run locally; nothing is sent anywhere.
@@ -487,7 +535,7 @@ Everything is stored locally in `%APPDATA%\3zT Browser`:
 | Path | Contents |
 |---|---|
 | `settings.json` | Settings |
-| `bookmarks.json`, `history.json`, `favicons.json` | Bookmarks, history, site icons (kept at 32 px) |
+| `bookmarks.json`, `history.ndjson`, `favicons.json` | Bookmarks, history, site icons (kept at 32 px) |
 | `session.json` | Open windows and tabs |
 | `downloads.json` | Downloads list |
 | `dark-sites.json` | Which of the last 2,000 websites are dark by themselves (cleared with the history), and those you want as they were made |
@@ -498,7 +546,7 @@ Everything is stored locally in `%APPDATA%\3zT Browser`:
 | `social-layout\` | The latest names of TikTok's page parts for the TikTok layout |
 | `media\tools\` | The downloader's self-updating copies of yt-dlp and gallery-dl |
 | `logs\3zt.log` | Error log (capped at 1 MB) and YouTube error 151 recoveries, useful for bug reports |
-| `logs\startup.jsonl` | How long the last 30 starts took, step by step (times and the version only) |
+| `logs\startup.jsonl` | How long the last 30 starts took, step by step (the date, the version, the times, the number of tabs and whether a link opened it; no addresses) |
 | other files | Chromium's cookies, cache and site storage |
 
 Tab preview images are kept in memory only and are never written to disk.
@@ -546,6 +594,9 @@ node tests/e2e.mjs node_modules\electron\dist\electron.exe .
 
 [`tests/adblock.mjs`](tests/adblock.mjs) checks the ad blocker's decisions on 200,000 addresses against a plain reading
 of the same lists, and [`tests/crx.mjs`](tests/crx.mjs) opens extension packages, damaged and hostile ones too.
+[`tests/downloads.mjs`](tests/downloads.mjs) starts downloads of the same name in every order.
+[`tests/style.mjs`](tests/style.mjs) finds any colour, corner, shadow, text size or time that does not come from
+[`src/ui/tokens.css`](src/ui/tokens.css) (stylelint).
 
 Every push to a release branch runs the browser from source on Windows
 ([`checks.yml`](.github/workflows/checks.yml)); `E2E_ONLY` picks parts of the test.
@@ -589,8 +640,15 @@ folder with an Arabic name. It
     pictures and the toolbar's colour;
 15. measures the window buttons, the clock, the date and the AI list from pictures, with every font, three window sizes
     and three display scales ([`tests/looks.mjs`](tests/looks.mjs));
-16. uninstalls and verifies removal, then runs the memory, speed and resource benchmarks;
-17. after publishing, installs older releases from GitHub and checks that they get the new one
+16. opens every interface in both languages, three window sizes and three scales, and looks for text cut off, parts
+    outside the window or over each other, buttons too small to press and text that is hard to read
+    ([`tests/faces.mjs`](tests/faces.mjs), contrast by axe-core); uses the menus and questions with the mouse and the
+    keyboard ([`tests/menus.mjs`](tests/menus.mjs)); and times the toolbar's frames with 30 tabs on a processor made four
+    times slower ([`tests/frames.mjs`](tests/frames.mjs));
+17. puts the engine of the large downloads through what it has to do: going on after a pause, a crash and a restart,
+    cookies, redirects, awkward servers, Arabic names, a full disk, a proxy ([`tests/engine.mjs`](tests/engine.mjs));
+18. uninstalls and verifies removal, then runs the memory, speed and resource benchmarks;
+19. after publishing, installs older releases from GitHub and checks that they get the new one
     ([`tests/after-release.mjs`](tests/after-release.mjs)).
 
 [`tests/media-real.mjs`](tests/media-real.mjs) runs the downloader engine against real YouTube and

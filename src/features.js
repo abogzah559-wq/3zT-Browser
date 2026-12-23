@@ -9,6 +9,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const Kept = require('./kept');
 const { net } = require('electron');
 
 const INJECT = path.join(__dirname, 'inject');
@@ -24,7 +25,7 @@ function code(name) {
 
 /* ---------- SponsorBlock ---------- */
 const SB_CATS = ['sponsor', 'selfpromo', 'interaction', 'intro', 'outro', 'preview', 'filler', 'music_offtopic'];
-const sbCache = new Map();
+const sbCache = new Kept(200);
 async function sbSegments(id, cats) {
   if (!/^[\w-]{11}$/.test(id || '')) return [];
   if (process.env.TZT_SB_TEST) { try { return JSON.parse(process.env.TZT_SB_TEST); } catch (e) { return []; } }   // offline testing
@@ -44,12 +45,11 @@ async function sbSegments(id, cats) {
     }
   } catch (e) { return []; }
   sbCache.set(key, { t: Date.now(), v });
-  if (sbCache.size > 200) sbCache.delete(sbCache.keys().next().value);
   return v;
 }
 
 /* ---------- Return YouTube Dislike: the dislike count (public API of returnyoutubedislike.com) ---------- */
-const rydCache = new Map();
+const rydCache = new Kept(300);
 async function rydVotes(id) {
   if (!/^[\w-]{11}$/.test(id || '')) return null;
   if (process.env.TZT_RYD_TEST) { try { return JSON.parse(process.env.TZT_RYD_TEST); } catch (e) { return null; } }   // offline testing
@@ -60,7 +60,6 @@ async function rydVotes(id) {
     if (r.ok) { const j = await r.json(); if (j && Number.isFinite(+j.dislikes)) v = { dislikes: +j.dislikes, likes: +j.likes || 0 }; }
   } catch (e) { return null; }
   rydCache.set(id, { t: Date.now(), v });
-  if (rydCache.size > 300) rydCache.delete(rydCache.keys().next().value);
   return v;
 }
 

@@ -10,7 +10,7 @@ function texts() {
 }
 function note() {
   const n = $('note');
-  n.className = 'banner ' + (data.encrypted ? 'ok' : 'warn');
+  n.className = 'card banner ' + (data.encrypted ? 'ok' : 'warn');
   n.innerHTML = data.encrypted
     ? L(`🔒 كلمات السر مشفّرة بحساب ويندوز حقك (نفس حماية كروم). عددها: <b>${data.entries.length}</b>. اضغط على خانة تسجيل الدخول في أي موقع وتطلع لك الحسابات.`,
         `🔒 Passwords are encrypted with your Windows account (same protection as Chrome). Saved: <b>${data.entries.length}</b>. Click a login field on any site to pick an account.`)
@@ -23,11 +23,11 @@ async function load() {
 function draw() {
   const q = $('q').value.trim().toLowerCase();
   const rows = data.entries.filter(e => !q || e.host.includes(q) || e.username.toLowerCase().includes(q));
-  $('list').innerHTML = rows.length ? `<div class="row head"><span>${L('الموقع', 'Site')}</span><span>${L('اسم المستخدم', 'Username')}</span><span>${L('كلمة السر', 'Password')}</span><span></span></div>` +
+  $('list').innerHTML = rows.length ? `<div class="row head small muted"><span>${L('الموقع', 'Site')}</span><span>${L('اسم المستخدم', 'Username')}</span><span>${L('كلمة السر', 'Password')}</span><span></span></div>` +
     rows.map(e => `<div class="row" data-id="${esc(e.id)}">
-      <span class="site">${e.favicon ? `<img src="${esc(e.favicon)}" alt="">` : '<span class="ph"></span>'}<a href="${esc(e.origin)}" target="_blank">${esc(e.host)}</a></span>
-      <span class="user" title="${esc(e.username)}">${esc(e.username) || '—'}</span>
-      <span class="pass">${shown.has(e.id) ? esc(shown.get(e.id)) : '••••••••••'}</span>
+      <span class="site">${e.favicon ? `<img class="icon" src="${esc(e.favicon)}" alt="">` : '<span class="ph"></span>'}<a class="cut-off ltr" href="${esc(e.origin)}" target="_blank">${esc(e.host)}</a></span>
+      <span class="cut-off ltr" title="${esc(e.username)}">${esc(e.username) || '—'}</span>
+      <span class="pass cut-off ltr">${shown.has(e.id) ? esc(shown.get(e.id)) : '••••••••••'}</span>
       <span class="acts">
         <button data-a="eye">${shown.has(e.id) ? L('إخفاء', 'Hide') : L('إظهار', 'Show')}</button>
         <button data-a="cu" title="${L('نسخ اسم المستخدم', 'Copy username')}">👤</button>
@@ -49,14 +49,14 @@ $('list').addEventListener('click', async e => {
   if (b.dataset.a === 'eye') { if (shown.has(id)) shown.delete(id); else shown.set(id, await tzt.pwReveal(id)); draw(); }
   if (b.dataset.a === 'cp') { await navigator.clipboard.writeText(await tzt.pwReveal(id)); b.textContent = '✓'; setTimeout(draw, 900); }
   if (b.dataset.a === 'cu') { await navigator.clipboard.writeText(entry ? entry.username : ''); b.textContent = '✓'; setTimeout(draw, 900); }
-  if (b.dataset.a === 'del') { if (confirm(L(`حذف كلمة السر لـ ${entry.host}؟`, `Delete the password for ${entry.host}?`))) { await tzt.pwDelete(id); shown.delete(id); load(); } }
+  if (b.dataset.a === 'del') { if (await sure(L(`حذف كلمة السر لـ ${entry.host}؟`, `Delete the password for ${entry.host}?`), L('حذف', 'Delete'))) { await tzt.pwDelete(id); shown.delete(id); load(); } }
 });
 $('never').addEventListener('click', async e => { const b = e.target.closest('[data-un]'); if (b) { await tzt.pwUnnever(b.dataset.un); load(); } });
 $('imp').onclick = async () => {
   const r = await tzt.pwImport(); if (!r) return;
   const box = $('result'); box.hidden = false;
-  if (r.error) { box.className = 'banner warn'; box.textContent = L('ما قدرت أقرأ الملف: ', 'Could not read the file: ') + r.error; return; }
-  box.className = 'banner ok';
+  if (r.error) { box.className = 'card banner warn'; box.textContent = L('ما قدرت أقرأ الملف: ', 'Could not read the file: ') + r.error; return; }
+  box.className = 'card banner ok';
   box.innerHTML = L(`تم: انضافت <b>${r.added}</b>، وتحدّثت <b>${r.updated}</b>${r.skipped ? `، وتخطّيت ${r.skipped} (روابط مو مواقع)` : ''}.`,
     `Done: <b>${r.added}</b> added, <b>${r.updated}</b> updated${r.skipped ? `, ${r.skipped} skipped (not websites)` : ''}.`) +
     `<br>${L('ملف CSV غير مشفّر وفيه كل كلمات السر. الأفضل تحذفه:', 'The CSV file is not encrypted and holds every password. Better delete it:')} <button id="delf">${L('انقله لسلة المحذوفات', 'Move it to the Recycle Bin')}</button>`;

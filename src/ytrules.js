@@ -8,10 +8,12 @@
  *   www.youtube.com#@%#...   (an exception: the same rule must not run there)
  * "Scriptlets" are named functions from AdGuard's scriptlet library; the rule gives the name and the arguments.
  *
+ *   new List()                  reads a list as it arrives (some 8 MB): push(text) for each piece, then end() ->
+ *                               { rules, exceptions, bracketed, version, checksum: { ok, expected, actual } }
  *   parse(text)                 every YouTube script rule and exception in the list, in file order
  *   pick(parsed, host)          the rule bodies that apply to one host
  *   parseScriptlet(body)        //scriptlet('name', 'a', 'b') -> ['name', 'a', 'b'], or null if malformed
- *   checksum(text)              checks the list's own "! Checksum:" line
+ *   checksum(text)              checks the list's own "! Checksum:" line (over all the others, empty ones left out)
  *   build(bodies, lib, source)  turns the bodies into one page script (each rule on its own, a bad one cannot
  *                               stop the others); reports the rules that could not be used
  */
@@ -22,29 +24,49 @@ const BASES = ['youtube.com', 'youtube-nocookie.com', 'youtubekids.com'];
 // a host is the domain itself or one of its subdomains; a domain with a wildcard matches nothing
 const match = (h, d) => !!h && !!d && !d.includes('*') && (h === d || h.endsWith('.' + d));
 
-function parse(text) {
-  const rules = [], exceptions = [];
-  let bracketed = 0;
-  for (let line of String(text).split('\n')) {
-    if (line.endsWith('\r')) line = line.slice(0, -1);
-    if (!line || line[0] === '!') continue;
+class List {
+  constructor() { Object.assign(this, { rules: [], exceptions: [], bracketed: 0, version: '', expected: '', tail: '', lines: 0, gap: false, hash: crypto.createHash('md5') }); }
+  push(text) {
+    const lines = (this.tail + text).split('\n'); this.tail = lines.pop();
+    if (lines.length) this.take(lines);
+  }
+  end() {
+    this.take([this.tail]); if (this.gap) this.hash.update('\n');
+    const actual = this.expected && this.hash.digest('base64').replace(/=+$/, ''), { rules, exceptions, bracketed, version, expected } = this;
+    return { rules, exceptions, bracketed, version, checksum: { ok: !!expected && actual === expected, expected, actual } };
+  }
+  take(lines) {
+    let sum = '';
+    for (let line of lines) {
+      if (line.includes('\r')) line = line.replaceAll('\r', '');
+      if (line.startsWith('! Checksum:')) { this.expected ||= (/^! Checksum: *(\S+)/.exec(line) || [])[1] || ''; continue; }
+      if (this.lines++) this.gap = true;
+      if (!line) continue;
+      sum += (this.gap ? '\n' : '') + line; this.gap = false;
+      if (line[0] !== '!') this.rule(line); else if (!this.version) this.version = (/^! Version: *(\S+)/.exec(line) || [])[1] || '';
+    }
+    this.hash.update(sum, 'utf8');
+  }
+  rule(line) {
     let mark = '#@%#', i = line.indexOf(mark);
     if (i < 0) { mark = '#%#'; i = line.indexOf(mark); }
-    if (i < 0) continue;
+    if (i < 0) return;
     const head = line.slice(0, i), body = line.slice(i + mark.length);
     // rules with modifiers ([$path=/tv]...) are for other YouTube apps (TV); not used here
-    if (head[0] === '[') { bracketed++; continue; }
+    if (head[0] === '[') { this.bracketed++; return; }
     const pos = [], neg = [];
     for (let d of head.split(',')) {
       d = d.trim();
       if (!d) continue;
       if (d[0] === '~') neg.push(d.slice(1)); else pos.push(d);
     }
-    if (!pos.some(d => BASES.some(b => match(d, b)))) continue;
-    (mark === '#%#' ? rules : exceptions).push({ pos, neg, body });
+    if (!pos.some(d => BASES.some(b => match(d, b)))) return;
+    (mark === '#%#' ? this.rules : this.exceptions).push({ pos, neg, body });
   }
-  return { rules, exceptions, bracketed };
 }
+const whole = text => { const l = new List(); l.push(String(text)); return l.end(); };
+const parse = text => { const { rules, exceptions, bracketed } = whole(text); return { rules, exceptions, bracketed }; };
+const checksum = text => whole(text).checksum;
 
 const appliesTo = (r, h) => r.pos.some(d => match(h, d)) && !r.neg.some(d => match(h, d));
 
@@ -87,16 +109,6 @@ function parseScriptlet(body) {
   }
 }
 
-function checksum(text) {
-  const m = /^! Checksum: *(\S+)/m.exec(String(text).replace(/\r/g, ''));
-  if (!m) return { ok: false, expected: '', actual: '' };
-  const body = String(text).replace(/\r/g, '')
-    .split('\n').filter(l => !l.startsWith('! Checksum:')).join('\n')
-    .replace(/\n+/g, '\n');
-  const actual = crypto.createHash('md5').update(body, 'utf8').digest('base64').replace(/=+$/, '');
-  return { ok: actual === m[1], expected: m[1], actual };
-}
-
 // lib: the parsed scriptlets.corelibs.json; source: { engine, version, verbose, domainName }
 function build(bodies, lib, source) {
   const byName = new Map();
@@ -130,4 +142,4 @@ function markers(bodies) {
   };
 }
 
-module.exports = { BASES, match, parse, pick, parseScriptlet, checksum, build, markers };
+module.exports = { List, match, parse, pick, parseScriptlet, checksum, build, markers };

@@ -254,6 +254,7 @@ window.bigPost = () => { const f = document.createElement('form'); f.method = 'p
       dlHits[u.pathname] = (dlHits[u.pathname] || 0) + 1;
       if (u.pathname === '/big') return trickle(q, r, HUGE, 'big.bin', 3 * 1024 * 1024);
       if (u.pathname === '/bigslow') return trickle(q, r, SLOWBIG, 'bigslow.bin', 1024 * 1024);
+      if (u.pathname === '/twice') return trickle(q, r, SLOWBIG, 'twice.bin', 512 * 1024);
       if (u.pathname === '/bigpost') return q.method === 'POST' ? trickle(q, r, HUGE, 'bigpost.bin', 3 * 1024 * 1024) : (r.writeHead(405), r.end());
       // a one-time link: the first request gets the file, any other is refused (no Range support either)
       if (u.pathname === '/once') {
@@ -335,8 +336,23 @@ async function downloads() {
       await dp.ev(`tzt.dlAct(${JSON.stringify(bs.id)}, 'cancel')`);
       const c = await poll(async () => { const f = await full(bs.id); return f.state === 'cancelled' ? f : null; }, 10000);
       await sleep(800);
-      ok('cancelling an aria2 download removes its partial files', !!c && !fs.existsSync(c.part) && !fs.existsSync(c.part + '.aria2'), c ? c.part : 'not cancelled');
+      ok('cancelling an aria2 download removes its partial files', !!c && !!bs.part && !fs.existsSync(bs.part) && !fs.existsSync(bs.part + '.aria2'), c ? bs.part : 'not cancelled');
     } else { ok('pausing and resuming an aria2 download', false, pr); ok('cancelling an aria2 download removes its partial files', false, pr); }
+    // the same name again while aria2 still has the first one (its file is not on disk yet, only the part beside it)
+    await page.ev(`bigDl('/twice'), 1`, true);
+    const one = await poll(async () => { const x = (await list()).find(y => y.name === 'twice.bin'), f = x && await full(x.id); return f && f.engine === 'aria2' && f.received > 0 ? f : null; }, 30000);
+    await page.ev(`bigDl('/twice'), 1`, true);
+    const both = await poll(async () => { const l = (await list()).filter(x => /^twice/.test(x.name)); return l.length === 2 && l.every(x => !['progressing', 'paused'].includes(x.state)) ? l : null; }, 60000);
+    ok('two big downloads of the same name at once: both files are there, whole', !!one && !!both && both[0].path !== both[1].path && both.every(x => sameFile(x, SLOWBIG) && noParts(x)), JSON.stringify(((both || (await list()).filter(x => /^twice/.test(x.name)))).map(x => [x.name, x.state])));
+    // paused and left alone: aria2 ends, and is there again when the download goes on
+    { const engines = () => processes().filter(p => /aria2c/i.test(p.path) || /^\S*node\S* \S*mock-aria2c/.test(p.cmd)).length, before = engines();
+      await page.ev(`bigDl('/bigslow'), 1`, true);
+      const p1 = await poll(async () => { const x = (await list()).find(y => /^bigslow/.test(y.name) && y.state === 'progressing'), f = x && await full(x.id); return f && f.engine === 'aria2' && f.received > 0 ? f : null; }, 30000);
+      if (p1) await dp.ev(`tzt.dlAct(${JSON.stringify(p1.id)}, 'pause')`);
+      const gone = p1 && await poll(() => !engines(), 70000, 1000), p2 = p1 && await full(p1.id);
+      if (p1) await dp.ev(`tzt.dlAct(${JSON.stringify(p1.id)}, 'resume')`);
+      const end = p1 && await poll(async () => { const f = await full(p1.id); return f && !f.paused && f.state !== 'progressing' ? f : null; }, 60000);
+      ok('a paused big download: its engine ends, and going on later the file is whole', before === 1 && gone && p2.paused && p2.received > 0 && end && end.state === 'completed' && sameFile(end, SLOWBIG) && noParts(end), JSON.stringify([before, !!gone, p2 && [p2.paused, p2.received], end && [end.state, end.error]])); }
     await page.ev('slowDl(), 1', true);
     const slow = await poll(async () => (await list()).find(x => x.name === 'slow.bin' && x.state === 'progressing'), 15000);
     if (slow) await dp.ev(`tzt.dlAct(${JSON.stringify(slow.id)}, 'cancel')`);
@@ -361,8 +377,20 @@ async function downloads() {
       pp.close();
       await priv.ev(`ui.send('win','close'),1`); priv.close(); await sleep(1500);
     } else ok('a private window\'s download stays out of normal windows\' lists', false, 'no private window');
-    await dp.ev(`tzt.set('dlAsk', true), 1`);
-    page.close(); dp.close();
+    // the browser is closed while a big download runs, and it goes on after the next start
+    const item = (c, id) => c.ev(`tzt.dlList().then(d => d.items.find(x => ${id ? `x.id === ${JSON.stringify(id)}` : `/^bigslow/.test(x.name) && x.state === 'progressing'`}))`);
+    await page.ev(`bigDl('/bigslow'), 1`, true);
+    const run = await poll(async () => { const f = await item(dp); return f && f.engine === 'aria2' && f.received > 4e6 ? f : null; }, 30000, 100), from = Date.now(), clean = await br.quit(), ms = Date.now() - from;
+    page.close(); dp.close(); await start(); await sleep(2500); await go('3zt://downloads', true);
+    const d2 = await connect(await find('downloads.html', 30)); let at, low, end;
+    if (run) {
+      at = await item(d2, run.id); await d2.ev(`tzt.dlAct(${JSON.stringify(run.id)}, 'resume')`);
+      low = await poll(async () => { const f = await item(d2, run.id); return f && f.state === 'progressing' && f.speed > 0 ? f.received : null; }, 20000, 60);
+      end = await poll(async () => { const f = await item(d2, run.id); return f && f.state !== 'progressing' ? f : null; }, 60000);
+    }
+    ok('closing during a big download: it goes on from its place after the next start, and is whole', clean && at && at.state === 'interrupted' && low >= run.received && end && end.state === 'completed' && sameFile(end, SLOWBIG) && noParts(end),
+      JSON.stringify({ closed: clean, ms, had: run && run.received, then: at && at.state, from: low, end: end && [end.state, end.error] }));
+    await d2.ev(`tzt.set('dlAsk', true), 1`); d2.close();
   } finally { srv.close(); }
 }
 
@@ -607,15 +635,111 @@ async function clientHints() {
   const seen = [];
   const srv = http.createServer((q, r) => {
     seen.push({ url: q.url, ch: q.headers['sec-ch-ua'] || '', plat: q.headers['sec-ch-ua-platform'] || '' });
-    if (q.url.startsWith('/ch-page')) { r.setHeader('Content-Type', 'text/html'); return r.end('<title>ch</title><img src="/ch-img.png"><iframe src="/ch-frame"></iframe>'); }
+    if (q.url.startsWith('/ch-page')) { r.setHeader('Content-Type', 'text/html'); return r.end('<title>ch</title><img src="/ch-img.png"><iframe src="/ch-frame"></iframe><a download href="/ch-file">f</a>'); }
+    if (q.url === '/ch-worker.js') { r.setHeader('Content-Type', 'text/javascript'); return r.end('1'); }
     if (q.url.startsWith('/ch-frame')) { r.setHeader('Content-Type', 'text/html'); return r.end('<p>frame</p>'); }
     r.writeHead(404); r.end();
   }).listen(8796, '127.0.0.1');
   try {
     await go('http://127.0.0.1:8796/ch-page?1', true); await find(u => u.includes('/ch-page?1'), 30); await sleep(2000);
     await go('http://127.0.0.1:8796/ch-page?2', true); await find(u => u.includes('/ch-page?2'), 30); await sleep(2000);
-    const img = seen.find(x => x.url === '/ch-img.png' && x.ch), page = seen.find(x => x.url === '/ch-page?2'), frame = seen.filter(x => x.url === '/ch-frame').pop();
-    ok('page and frame loads carry the browser\'s client hints, the same as its other requests', !!img && !!page && !!frame && page.ch === img.ch && frame.ch === img.ch && !!page.plat, JSON.stringify({ img, page, frame }));
+    const img = seen.find(x => x.url === '/ch-img.png' && x.ch), pages = seen.filter(x => x.url.startsWith('/ch-page')), frame = seen.filter(x => x.url === '/ch-frame').pop();
+    // (the first of the two pages is the first website of a new profile when only this group runs)
+    ok('page and frame loads carry the browser\'s client hints, the same as its other requests', !!img && pages.length === 2 && !!frame && [...pages, frame].every(x => x.ch === img.ch && x.plat === img.plat && !!x.plat), JSON.stringify({ img, pages, frame }));
+    const c = await connect(await find(u => u.includes('/ch-page?2'), 5)); await c.ev(`navigator.serviceWorker.register('/ch-worker.js').then(() => 1, () => 0)`); await c.ev(`document.querySelector('a').click(), 1`, true); c.close();
+    const rest = await poll(() => ['/ch-worker.js', '/ch-file'].map(u => seen.find(x => x.url === u)).every(Boolean) && seen, 5000) || seen;
+    ok('and so do a file that a link downloads, and a service worker', ['/ch-worker.js', '/ch-file'].every(u => rest.some(x => x.url === u && x.ch === img.ch)), JSON.stringify(rest.slice(-4)));
+  } finally { srv.close(); }
+}
+
+/* the next page of the same website is on its way before its link is clicked - and nothing that does something is */
+async function nextPage() {
+  const LINKS = ['/next', '/vote?id=3&how=up', '/logout', '/setup.zip', '/other?x', '/own', '/deleteItem?id=5', '/mark-read/9', '/en/first', '/moved'];
+  let seen = [];
+  const srv = http.createServer((q, r) => {
+    if (q.url !== '/favicon.ico') seen.push(`${q.url} ${q.headers['sec-purpose'] ? 'ahead' : 'asked'}`);
+    if (q.url === '/script') { r.setHeader('Access-Control-Allow-Origin', '*'); return r.end('1'); }
+    if (q.url === '/moved') { r.writeHead(302, { Location: 'http://localhost:8793/elsewhere' }); return r.end(); }
+    // (as many websites: nothing stored, and no scripts but its own)
+    r.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store', 'Content-Security-Policy': "script-src 'nonce-x'; require-trusted-types-for 'script'" });
+    setTimeout(() => r.end(`<title>${q.url}</title><style>a{display:block;height:50px}</style>${LINKS.map(l => `<a href="${l}">${l}</a>`).join('')}<a href="http://localhost:8793/away">away</a>
+      <script nonce=x>document.links[5].onclick = e => { e.preventDefault(); history.pushState(0, '', '/in-place'); };</script>`), q.url.startsWith('/first') ? 0 : 500);
+  }).listen(8793, '127.0.0.1');
+  try {
+    await go('http://127.0.0.1:8793/first', true); let c = await connect(await find(u => u.includes(':8793/first'), 30)); await sleep(1500);
+    const mouse = (type, x, y) => c.send('Input.dispatchMouseEvent', { type, x, y, ...(type === 'mouseMoved' ? {} : { button: 'left', clickCount: 1 }) });
+    const over = async (i, ms = 900) => {
+      const [x, y] = JSON.parse(await c.ev(`(() => { const r = document.links[${i}].getBoundingClientRect(); return JSON.stringify([Math.round(r.left + 20), Math.round(r.top + 15)]); })()`));
+      await mouse('mouseMoved', 600, 500); await mouse('mouseMoved', x, y); await sleep(ms); return [x, y];
+    };
+    const click = async at => { for (const type of ['mousePressed', 'mouseReleased']) await mouse(type, ...at); };
+    seen = []; for (const i of [1, 2, 3, 6, 7, 8, 10]) await over(i);
+    ok('loading ahead: what does something, a file, another language and another website are never asked for without a click', !seen.length, JSON.stringify(seen));
+    await over(9); ok('loading ahead: an address that sends on to another website: that one hears nothing', JSON.stringify(seen) === '["/moved ahead"]', JSON.stringify(seen)); seen = [];
+    await over(4); const at = await over(0), t = Date.now(); await click(at);
+    const there = await poll(() => c.ev(`location.pathname === '/next' && document.readyState !== 'loading' && JSON.stringify(performance.getEntriesByType('navigation')[0].deliveryType)`).catch(() => ''), 5000, 10), ms = Date.now() - t;
+    ok('loading ahead: the page of the link under the mouse is there when it is clicked, asked for once', /prefetch/.test(there || '') && ms < 400 && JSON.stringify(seen) === '["/other?x ahead","/next ahead"]', `${ms} ms (the website takes 500), ${JSON.stringify(seen)}`);
+    await click(await over(5)); await sleep(400); await click(await over(5)); await sleep(500); seen = []; await over(4);
+    ok('loading ahead: stops on a website that opens its links itself', !seen.length && await c.ev(`location.pathname`) === '/in-place', JSON.stringify(seen));
+    // what a page loads ahead for itself (scripts of its next page, often from a server of their own) is its own business
+    seen = []; const own = await c.ev(`new Promise(r => { const l = document.createElement('link'); l.rel = 'prefetch'; l.href = 'http://localhost:8793/script'; l.onload = () => r('loaded'); l.onerror = () => r('stopped'); document.head.append(l); setTimeout(() => r('nothing'), 4000); })`);
+    ok('loading ahead: what a website loads ahead for itself from another server arrives', own === 'loaded' && seen.join() === '/script ahead', `${own}, ${seen.join()}`);
+    c.close();
+  } finally { srv.close(); }
+}
+
+/* a password is offered to be kept, and is there with the first click in the box the next time */
+async function passwordBox() {
+  const form = '<title>in</title><form action=/in style="padding:60px"><input name=user autocomplete=username><input name=pass type=password><button>go</button></form>';
+  const srv = http.createServer((q, r) => { r.setHeader('Content-Type', 'text/html'); r.end(q.url.startsWith('/in') ? '<title>welcome</title>' : form); }).listen(8794, '127.0.0.1'), at = 'http://127.0.0.1:8794';
+  try {
+    await go('3zt://passwords', true); const p = await connect(await find('passwords.html', 30)), can = await p.ev(`tzt.pwList().then(l => l.encrypted)`); p.close();
+    if (!can) { console.log('::notice title=passwords::this computer cannot encrypt them, not tested'); if (WIN) ok('passwords can be encrypted', false); return; }
+    const press = async (c, sel) => { const [x, y] = JSON.parse(await c.ev(`(r => JSON.stringify([r.x + r.width / 2, r.y + r.height / 2]))(document.querySelector('${sel}').getBoundingClientRect())`)); for (const type of ['mousePressed', 'mouseReleased']) await c.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }); };
+    await go(at + '/login', true); let c = await connect(await find(u => u.startsWith(at + '/login'), 30)); await sleep(800);
+    await press(c, '[name=user]'); await c.send('Input.insertText', { text: 'someone' }); await press(c, '[name=pass]'); await c.send('Input.insertText', { text: 'a-secret-of-the-test' }); await press(c, 'button');
+    const t = await toolbar(), offered = await poll(() => t.ev(`!document.getElementById('toast').hidden && document.getElementById('toast').textContent`), 8000, 100);
+    ok('a password you signed in with is offered to be kept', /someone/.test(offered || ''), String(offered)); await t.ev(`document.querySelector('#toast button').click(), 1`); await sleep(500); c.close();
+    await go(at + '/login?again', true); c = await connect(await find(u => u.includes('/login?again'), 30)); await sleep(1500);
+    await press(c, '[name=user]'); const menu = await poll(() => c.ev(`[...document.documentElement.children].some(x => x.tagName === 'DIV' && x.style.position === 'absolute')`), 4000, 100);
+    ok('the accounts are there with the first click in the box', menu);
+    const r = JSON.parse(await c.ev(`(r => JSON.stringify([r.left, r.bottom]))(document.querySelector('[name=user]').getBoundingClientRect())`));
+    await c.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: r[0] + 60, y: r[1] + 50, button: 'left', clickCount: 1 }); await c.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: r[0] + 60, y: r[1] + 50, button: 'left', clickCount: 1 });
+    const filled = await poll(() => c.ev(`document.forms[0].pass.value && document.forms[0].user.value + ' ' + document.forms[0].pass.value`), 4000, 100);
+    ok('and the one you choose is filled in', filled === 'someone a-secret-of-the-test', String(filled)); await t.ev(`S.tabs.filter(x => x.url.startsWith('${at}')).forEach(x => ui.send('tab', 'close', x.id)), 1`); c.close(); t.close();
+  } finally { srv.close(); }
+}
+
+/* a tab that slept comes back as it was: where it was scrolled to, its back pages, and what was in its form */
+async function asleep() {
+  const page = (u, n) => `<title>${u}</title><style>body{margin:0}</style><form action=/x><textarea name=t></textarea></form><a href="/${n}/b">b</a> <a href="/${n}/c">c</a><div style="height:6000px;background:linear-gradient(#246,#642)"></div>`;
+  const srv = http.createServer((q, r) => { r.writeHead(200, { 'Content-Type': 'text/html', ...(/[13579]\//.test(q.url) ? { 'Cache-Control': 'no-store' } : {}) }); r.end(page(q.url, q.url.split('/')[1])); }).listen(8804, '127.0.0.1');
+  const at = n => `http://127.0.0.1:8804/${n}`, tab = async n => connect(await find(u => u.startsWith(at(n) + '/'), 30));
+  const ids = async () => { const t = await toolbar(); const v = JSON.parse(await t.ev(`JSON.stringify(S.tabs.filter(x => x.url.startsWith('http://127.0.0.1:8804/')).map(x => [x.id, x.url, x.discarded]))`)); t.close(); return v; };
+  try {
+    for (let n = 0; n < 10; n++) {
+      await go(at(n) + '/a', true); let c = await tab(n); await poll(() => c.ev(`document.readyState === 'complete'`), 8000, 100); await sleep(200);   // (a page left before it has loaded is no page to go back to)
+      for (const l of ['b', 'c']) { await c.ev(`document.querySelector('a[href$="/${l}"]').click(),1`, true).catch(() => {}); await poll(() => c.ev(`location.pathname.endsWith('/${l}') && document.readyState === 'complete'`).catch(() => false), 8000, 100); await sleep(200); }
+      await c.ev(`document.forms[0].t.value = 'text ${n}', scrollTo(0, ${1000 + n * 300}), 1`); c.close();
+    }
+    await go('3zt://tasks', true); const tasks = await connect(await find('tasks.html', 30)); await sleep(1500);
+    for (const [id] of await ids()) await tasks.ev(`tzt.sleepTab(${id})`);
+    const slept = await poll(async () => (await ids()).filter(x => x[2]).length === 10, 5000, 100) ? 10 : (await ids()).filter(x => x[2]).length, back = []; tasks.close();
+    for (const [id, url] of await ids()) {
+      const t = await toolbar(); await t.ev(`ui.send('tab', 'activate', ${id}), 1`); const n = +url.split('/')[3], c = await tab(n);
+      const v = JSON.parse(await poll(() => c.ev(`document.readyState === 'complete' && scrollY > 0 && JSON.stringify([Math.round(scrollY), history.length, document.forms[0].t.value, location.pathname])`).catch(() => ''), 6000, 100) || '[]');
+      await t.ev(`ui.send('tab', 'back'), 1`); const b = await poll(() => c.ev(`location.pathname.endsWith('/b') && 1`).catch(() => 0), 5000, 100);
+      back.push(Math.abs(v[0] - (1000 + n * 300)) <= 50 && v[1] === 3 && v[2] === 'text ' + n && v[3] === `/${n}/c` && !!b ? 'ok' : JSON.stringify([n, v, b])); c.close(); t.close();
+    }
+    ok('tabs that slept come back where they were scrolled to, with their back pages and the text in their forms', slept === 10 && back.filter(x => x === 'ok').length === 10, `${slept} slept, ${back.join(' ')}`);
+    // and after a restart: the back pages, without what was typed
+    await sleep(1500); await br.quit(); const file = fs.readFileSync(path.join(PROFILE, 'session.json'), 'utf8'); await start();
+    const t = await toolbar(); await poll(() => t.ev('S.tabs.length > 5'), 10000, 200);
+    const [id, url] = (await ids())[0]; await t.ev(`ui.send('tab', 'activate', ${id}), 1`); const c = await tab(url.split('/')[3]); await poll(() => c.ev(`document.readyState === 'complete'`), 8000, 100);
+    await poll(() => t.ev('S.canGoBack'), 5000, 100); await t.ev(`ui.send('tab', 'back'), 1`);
+    const b = await poll(() => c.ev(`location.pathname.endsWith('/a') && location.pathname`).catch(() => ''), 6000, 100);
+    ok('after a restart a tab still goes back to the pages before; nothing typed is in the session file', b === `/${url.split('/')[3]}/a` && !/text \d|pageState/.test(file), `${url} → ${b}, ${file.length} characters`);
+    await t.ev(`S.tabs.filter(x => x.url.startsWith('http://127.0.0.1:8804/') || !x.url).slice(1).forEach(x => ui.send('tab', 'close', x.id)), 1`); c.close(); t.close();
   } finally { srv.close(); }
 }
 
@@ -878,7 +1002,7 @@ async function song() {
     const audible = await poll(async () => { const t = await toolbar(); const v = await t.ev(`S.tabs.some(x => x.audible)`); t.close(); return v; }, 10000);
     if (!audible) {
       console.log(`::notice title=music button::the test tone is not "audible" here (no sound device on this machine?): play ${played}`);
-      ok('music button: a playing tab is heard (skipped: no sound device)', true, `play ${played}`);
+      ok('music button: a playing tab is heard', !process.env.GITHUB_ACTIONS, `no sound device: play ${played}`);   // (GitHub's machines have one)
     } else {
       // another tab is active: the button still finds the playing one
       await go('about:blank', true); await sleep(600);
@@ -912,7 +1036,7 @@ async function song() {
    what they contain; with no video nothing is moved; the setting turns it off (tests/social-layout.mjs: nothing jumps while the window changes size) */
 async function socialView() {
   const vid = path.join(OUT, 'clip.mp4');
-  if (!fs.existsSync(vid)) { console.log('::notice title=tiktok layout::no test video (made by the downloader test on Windows); skipped'); return; }
+  if (!fs.existsSync(vid)) { console.log('::notice title=tiktok layout::no test video (made by the downloader test on Windows); skipped'); if (process.env.GITHUB_ACTIONS && process.platform === 'win32') ok('TikTok layout: there is a video to test with', false); return; }
   const srv = http.createServer((q, r) => {
     if (q.url.startsWith('/clip.mp4')) { const b = fs.readFileSync(vid); r.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': b.length }); return r.end(b); }
     r.setHeader('Content-Type', 'text/html; charset=utf-8'); r.end(TT_PAGE);
@@ -966,6 +1090,7 @@ async function features() {
     if (u === '/article') return html(FEAT_ARTICLE);
     if (u === '/plain') return html('<!doctype html><title>plain</title><body><button>زر</button></body>');
     if (u === '/cookies') return html(FEAT_COOKIES);
+    if (u === '/cookies-late') return html(`<!doctype html><title>late</title><p>content</p><script>setTimeout(() => { document.body.append(Object.assign(document.createElement('div'), { id: 'onetrust-consent-sdk' })); fetch('/cookies').then(r => r.text()).then(t => { const x = new DOMParser().parseFromString(t, 'text/html'); document.getElementById('onetrust-consent-sdk').replaceWith(document.importNode(x.getElementById('onetrust-consent-sdk'), true)); const s = document.createElement('script'); s.textContent = x.querySelector('script').textContent; document.body.append(s); }); }, 1500)</script>`);
     if (u === '/video') return html('<!doctype html><title>video page</title><body style="margin:0"><video src="/clip.mp4" muted loop autoplay style="width:640px;height:360px;display:block;margin:40px"></video></body>');
     if (u === '/pic.png') { r.setHeader('Content-Type', 'image/png'); return r.end(FEAT_PNG); }
     if (u === '/clip.mp4' && fs.existsSync(path.join(OUT, 'clip.mp4'))) { const b = fs.readFileSync(path.join(OUT, 'clip.mp4')); r.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': b.length }); return r.end(b); }
@@ -1093,6 +1218,8 @@ async function features() {
       const choice = cc && await poll(() => cc.ev('window.__choice || null'), 15000);
       ok('cookie popups: answered "reject" by themselves', choice === 'reject', String(choice));
       if (cc) cc.close();
+      await go(B + '/cookies-late', true); const lc = await connect(await find(u => u.startsWith(B + '/cookies-late'), 30)), late = await poll(() => lc.ev('window.__choice || null'), 15000);
+      ok('cookie popups: also one that comes after the page has loaded', late === 'reject', String(late)); lc.close();
     } else console.log('::notice title=cookie popups::Autoconsent not bundled here (fetched at build time), not tested');
   } finally { srv.close(); }
 }
@@ -1175,7 +1302,7 @@ const PARTS = {
   media: async () => { if (WIN) await mediaTest(); },
   // arablocn.com (a real third-party site, reported problem) only when diagnosing: E2E_DIAG=1
   passkeys: async () => { if (WIN && process.env.E2E_DIAG) await arablocn(); if (WIN) await passkeys(); },
-  features: async () => { makeClip(); await clientHints(); await popups(); await adSlots(); await tint(); await darkSwitch(); await song(); await ytIdle(); await privacy(); await features(); },
+  features: async () => { makeClip(); await clientHints(); await nextPage(); await passwordBox(); await asleep(); await popups(); await adSlots(); await tint(); await darkSwitch(); await song(); await ytIdle(); await privacy(); await features(); },
   social: async () => { makeClip(); await socialView(); },
   store: async () => { if (STORE) await store(); }
 };

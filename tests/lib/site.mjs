@@ -1,7 +1,7 @@
 // A small website on this computer for measurements: the same pages every time, no network needed.
 //   /p0 … /p9    ten ordinary pages (text, pictures, a table, a long list, a form, cards, script-built content…)
 //   /news        a news-like page: 60 pictures, 6 scripts, 10 frames on other hosts, requests an ad blocker stops
-//   /tab/N /link small pages; every page reports when it is ready
+//   /tab/N /link small pages; every page reports when it is ready (?away=100: the answer takes 100 ms, as from a real website)
 //   /big.bin?mb=N a file to download
 // hits: what was asked for and when; ready: when a page's DOMContentLoaded reached the server
 import http from 'node:http';
@@ -55,7 +55,7 @@ export async function startSite() {
     if (u.pathname === '/big.bin') { const n = 1048576 * u.searchParams.get('mb'); r.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment', 'Content-Length': n }); return r.end(Buffer.alloc(n)); }
     if (u.pathname === '/news') return html(news(srv.address().port));
     if (u.pathname === '/frame') return html(`<!doctype html><title>frame</title><body>${LOREM}<img src="/pic1.png">`);
-    return html(page(u.pathname.slice(1) || 'home', `<h1>${u.pathname}</h1>` + para(3)));
+    setTimeout(html, +u.searchParams.get('away'), page(u.pathname.slice(1) || 'home', `<h1>${u.pathname}</h1>` + para(3)));
   });
   await new Promise(r => srv.listen(0, '127.0.0.1', r));
   site.url = 'http://127.0.0.1:' + srv.address().port;

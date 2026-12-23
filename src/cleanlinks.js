@@ -12,6 +12,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { put } = require('./store');
 
 const DATA_URL = 'https://rules2.clearurls.xyz/data.minify.json';
 const HASH_URL = 'https://rules2.clearurls.xyz/rules.minify.hash';
@@ -110,22 +111,20 @@ class LinkCleaner {
     const hr = await fetchFn(HASH_URL); if (!hr.ok) throw new Error('hash HTTP ' + hr.status);
     const want = ((await hr.text()).match(/[0-9a-f]{64}/i) || [''])[0].toLowerCase();
     if (!want) throw new Error('no checksum');
-    if (want === meta.hash && this.source === 'clearurls') { meta.t = Date.now(); this.saveMeta(meta); return false; }
+    if (want === meta.hash && this.source === 'clearurls') { meta.t = Date.now(); await this.saveMeta(meta); return false; }
     const r = await fetchFn(DATA_URL); if (!r.ok) throw new Error('rules HTTP ' + r.status);
     const text = await r.text();
     const got = crypto.createHash('sha256').update(text).digest('hex');
     if (got !== want) throw new Error('checksum mismatch');
     const data = JSON.parse(text);
     if (!data || !data.providers || Object.keys(data.providers).length < 10) throw new Error('not ClearURLs rules');
-    fs.mkdirSync(this.dir, { recursive: true });
-    fs.writeFileSync(path.join(this.dir, 'data.json.tmp'), text);
-    fs.renameSync(path.join(this.dir, 'data.json.tmp'), path.join(this.dir, 'data.json'));
-    this.saveMeta({ t: Date.now(), hash: want });
+    await put(path.join(this.dir, 'data.json'), text);
+    await this.saveMeta({ t: Date.now(), hash: want });
     this.compile(data); this.source = 'clearurls';
     this.log('link cleaning rules updated:', this.providers.length, 'providers');
     return true;
   }
-  saveMeta(m) { try { fs.mkdirSync(this.dir, { recursive: true }); fs.writeFileSync(path.join(this.dir, 'meta.json'), JSON.stringify(m)); } catch (e) {} }
+  saveMeta(m) { return put(path.join(this.dir, 'meta.json'), JSON.stringify(m)).catch(() => {}); }
 }
 
 module.exports = { LinkCleaner, BUILTIN };

@@ -4,7 +4,8 @@
 import { execFileSync } from 'node:child_process';
 
 const git = (...a) => execFileSync('git', a, { maxBuffer: 1 << 26 }).toString().trim();
-let last = ''; try { last = git('describe', '--tags', '--abbrev=0', '--match', 'v[0-9]*', 'HEAD'); } catch (e) {}
+// (from the commit before: a release can start with the tag of its own version)
+let last = ''; try { last = git('describe', '--tags', '--abbrev=0', '--match', 'v[0-9]*', 'HEAD~1'); } catch (e) {}
 const owner = (process.env.GITHUB_REPOSITORY_OWNER || git('remote', 'get-url', 'origin').split(/[/:]/).at(-2)).toLowerCase();
 const own = mail => new RegExp(`^(\\d+\\+)?${owner}@users\\.noreply\\.github\\.com$`, 'i').test(mail);
 const bad = [];

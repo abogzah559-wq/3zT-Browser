@@ -8,6 +8,7 @@
 const { app, BrowserWindow, dialog, ipcMain, net, screen, session, shell } = require('electron');
 const fs = require('fs');
 const path = require('path');
+const Kept = require('./kept');
 const { pathToFileURL } = require('url');
 const { settings, T } = require('./settings');
 const { site: siteOf } = require('./domains');
@@ -38,14 +39,14 @@ function open(url, partition) {
   mw.webContents.setWindowOpenHandler(d => { if (/^https?:/i.test(d.url)) { const w = host.wins.find(x => (x.private ? x.partition : null) === (partition || null)); if (w) { w.createTab(d.url); w.win.focus(); } else if (!partition) host.newWindow({ url: d.url }); } return { action: 'deny' }; });
   mw.once('ready-to-show', () => mw.show());
   for (const ev of ['maximize', 'unmaximize']) mw.on(ev, () => host.look(mw));
-  // closing it stops everything it started (after asking, if something is still downloading)
-  let closeOk = false;
+  // closing it stops everything it started (after asking, if something is still downloading: its page asks)
+  let closeOk = false; mw.webContents.on('ipc-message', (e, ch) => { if (ch === 'media:leave') { closeOk = true; mw.close(); } });
   mw.on('close', e => {
-    if (closeOk || host.quitting() || !media || !media.running(partition || null)) return;
+    if (closeOk || host.quitting() || !media || !media.running(partition || null) || mw.webContents.isCrashed()) return;
     e.preventDefault();
-    const r = dialog.showMessageBoxSync(mw, { type: 'question', buttons: [T('أوقفه وأقفل', 'Stop and close'), T('إلغاء', 'Cancel')], defaultId: 1, cancelId: 1, noLink: true,
-      title: '3zT', message: T('فيه تحميل شغال. توقفه وتقفل النافذة؟', 'A download is still running. Stop it and close?') });
-    if (r === 0) { closeOk = true; mw.close(); }
+    mw.webContents.send('media:leaving');
+    const hangs = setTimeout(() => { if (!mw.isDestroyed()) { closeOk = true; mw.close(); } }, 3000);   // (a page that does not run cannot ask)
+    mw.webContents.executeJavaScript('1').then(() => clearTimeout(hangs), () => {});
   });
   mw.on('closed', () => {
     for (const [k, v] of previewLinks) if (v.wc === id) previewLinks.delete(k);
@@ -56,7 +57,7 @@ function open(url, partition) {
   mw.loadFile(MEDIA_FILE);
   return mw;
 }
-const mediaSaved = new Set();     // jobs already added to the downloads list
+const mediaSaved = new Kept(500); // jobs already added to the downloads list
 const trimOwners = new Map();     // list id -> { proc } of a running trim (for Cancel)
 /* The preview player can't send a site's own headers, so for such a site it plays ztpv://p/<random> instead: that is
    answered here with the site's file, fetched with those headers (seeking works: the Range header is passed on).
@@ -90,7 +91,7 @@ function mediaEngine() {
     log: (...a) => console.log('[3zT media]', ...a),
     onChange: job => {
       if (job && job.state === 'done' && job.file && !mediaSaved.has(job.id)) {
-        mediaSaved.add(job.id);
+        mediaSaved.set(job.id, true);
         const rec = host.dl().addFile({ name: path.basename(job.file), path: job.file, url: job.url, partition: job.partition || null });
         rec.winId = job.winId || null;
         host.dlNotify(rec, 'start'); host.dlNotify(rec, 'done');

@@ -2,7 +2,7 @@
   "name": "3zt-browser",
   "productName": "3zT",
   "exeGen": 4,
-  "version": "0.23.0",
+  "version": "0.25.0",
   "description": "3zT Browser - a light Chromium browser with a built-in ad blocker, download manager, SponsorBlock, Clean YouTube and Twitch ad blocking",
   "main": "src/boot.js",
   "author": "3zo",
@@ -13,7 +13,9 @@
     "test": "node tests/e2e.mjs"
   },
   "devDependencies": {
-    "electron": "45.8.2"
+    "axe-core": "4.14.1",
+    "electron": "45.8.2",
+    "stylelint": "18.2.0"
   },
   "repository": "https://github.com/abogzah559-wq/3zT-Browser"
 }

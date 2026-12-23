@@ -44,8 +44,11 @@ WizardStyle=modern dark
 WizardSizePercent=100
 WizardImageFile=wizard.png
 WizardSmallImageFile=wizard-small.png
-; close a running 3zT before updating it
-CloseApplications=yes
+; the setup sees by itself that 3zT is closed before it replaces a file (PrepareToInstall below). Windows' Restart Manager
+; is left out: it cannot close 3zT, whose helper processes have no window, and does not see every file in use.
+; (copies installed before 0.23.0 start this setup with /CLOSEAPPLICATIONS: with this filter it has nothing to ask about)
+CloseApplications=no
+CloseApplicationsFilter=-
 RestartApplications=no
 ; one setup at a time: a second one, for example downloaded while a silent update runs, waits or ends
 SetupMutex=3zTBrowserSetup
@@ -66,6 +69,10 @@ ar.WelcomeLabel2=بيتم تثبيت 3zT، متصفح خفيف مبني على �
 [CustomMessages]
 en.InUse=The new version could not be put in place: another program is using this folder. Close it and run this setup again.
 ar.InUse=ما قدرنا نركّب النسخة الجديدة: فيه برنامج ثاني يستخدم هذا المجلد. أقفله وشغّل التثبيت مرة ثانية.
+en.IsOpen=3zT is open. Close it, then press OK.%n%nIf it is closed and you still see this, restart the computer and run this setup again.
+ar.IsOpen=متصفح 3zT مفتوح. أقفله، وبعدها اضغط موافق.%n%nلو كان مقفلاً وطلعت لك الرسالة من جديد، أعد تشغيل الجهاز وشغّل التثبيت مرة ثانية.
+en.StillOpen=3zT is still open, so nothing was changed. Close it and run this setup again.
+ar.StillOpen=متصفح 3zT لسه مفتوح، فما تغيّر شي. أقفله وشغّل التثبيت مرة ثانية.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
@@ -116,12 +123,77 @@ Type: filesandordirs; Name: "{app}\resources"
 
 [Code]
 var
-  App: String;   { the folder of 3zT's code; set once this setup has begun to copy }
+  Folder, App: String;   { where 3zT goes, and the folder of its code there; empty while another setup is at work }
 
 { silent updates (src/updater.js): the browser writes these files in %APPDATA%\3zT Browser\update }
 function UpdFile(Name: String): String;
 begin
   Result := ExpandConstant('{userappdata}\3zT Browser\update\') + Name;
+end;
+
+{ a program that is running cannot be opened for writing }
+function InUse(Name: String): Boolean;
+var
+  F: TFileStream;
+begin
+  Result := False;
+  if not FileExists(Name) then Exit;
+  try
+    F := TFileStream.Create(Name, fmOpenReadWrite or fmShareDenyNone);
+    F.Free;
+  except
+    Result := True;
+  end;
+end;
+
+{ is 3zT, or one of the programs it uses, still running? }
+function StillRunning(): Boolean;
+var
+  Tool: TFindRec;
+  Dir: String;
+begin
+  Result := InUse(ExpandConstant('{app}\{#AppExe}'));
+  Dir := ExpandConstant('{app}\resources\tools\');
+  if FindFirst(Dir + '*.exe', Tool) then
+  try
+    repeat Result := Result or InUse(Dir + Tool.Name); until not FindNext(Tool);
+  finally
+    FindClose(Tool);
+  end;
+end;
+
+{ nothing is replaced while 3zT runs. A silent update starts the moment the browser closes, while its processes are
+  still ending: it waits up to 20 seconds, and leaves the version there as it is if they do not end (the browser tries
+  again the next time it closes). A person is asked to close it, and it gets 5 seconds to end }
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Tries: Integer;
+begin
+  Folder := ExpandConstant('{app}');
+  App := Folder + '\resources\app';
+  if WizardSilent then Tries := 100 else Tries := 0;
+  while StillRunning() do
+  begin
+    if Tries > 0 then
+    begin
+      Tries := Tries - 1;
+      Sleep(200);
+      Continue;
+    end;
+    Log('3zT is still running');
+    if WizardSilent or (MsgBox(CustomMessage('IsOpen'), mbInformation, MB_OKCANCEL) <> IDOK) then
+    begin
+      Result := CustomMessage('StillOpen');
+      Exit;
+    end;
+    Tries := 25;
+  end;
+end;
+
+{ no other setup is running from here on (SetupMutex) }
+procedure InitializeWizard();
+begin
+  Folder := WizardDirValue;
 end;
 
 { a folder can be held for a moment by a copy of the browser that is closing, or by an antivirus }
@@ -156,23 +228,27 @@ procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssInstall then
   begin
-    App := ExpandConstant('{app}\resources\app');
     { a copy opened from now on waits (src/installing.js), also when a person runs this setup }
     if DirExists(ExpandConstant('{userappdata}\3zT Browser')) then ForceDirectories(UpdFile(''));
     SaveStringToFile(UpdFile('installing.lock'), '', False);
   end;
-  if (CurStep = ssPostInstall) and SwapApp() then DeleteFile(UpdFile('pending.json'));
+  if CurStep = ssPostInstall then
+  begin
+    if SwapApp() then DeleteFile(UpdFile('pending.json'));
+    { from here on 3zT starts normally: a person may leave the last page of this setup open }
+    DeleteFile(UpdFile('installing.lock'));
+  end;
 end;
 
-{ the very end, also after an error: the browser may start again, and does if it was opened meanwhile }
+{ the very end, also after an error: the browser may start again, and does if it was opened while files were copied }
 procedure DeinitializeSetup();
 var
   Params: AnsiString;
   Code: Integer;
 begin
-  if App = '' then Exit;
+  if Folder = '' then Exit;
   DeleteFile(UpdFile('installing.lock'));
   if not LoadStringFromFile(UpdFile('relaunch.flag'), Params) then Exit;
   DeleteFile(UpdFile('relaunch.flag'));
-  Exec(ExpandConstant('{app}\{#AppExe}'), String(Params), '', SW_SHOWNORMAL, ewNoWait, Code);
+  Exec(Folder + '\{#AppExe}', UTF8Decode(Params), '', SW_SHOWNORMAL, ewNoWait, Code);
 end;

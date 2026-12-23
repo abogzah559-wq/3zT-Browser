@@ -7,10 +7,11 @@
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
+const Kept = require('./kept');
 
 const DIR = path.join(__dirname, 'vendor', 'autoconsent');
 let code = '', rules = null, own = [], lib = null;
-const cache = new Map();   // page (without its query) -> its rules
+const cache = new Kept(100);   // page (without its query) -> its rules
 
 /* once, for the first page that shows signs of a popup */
 let loading = null;
@@ -33,7 +34,7 @@ async function forPage(url) {
   let of = cache.get(key);
   if (!of) {
     try { of = lib.filterCompactRules(rules, { url, mainFrame: true }); } catch (e) { return null; }
-    cache.set(key, of); if (cache.size > 100) cache.delete(cache.keys().next().value);
+    cache.set(key, of);
   }
   return { code, rules: of, own: own.filter(r => { try { return new RegExp(r.runContext.urlPattern).test(url); } catch (e) { return false; } }) };
 }

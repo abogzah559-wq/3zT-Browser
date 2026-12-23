@@ -78,7 +78,7 @@ document.addEventListener('mousemove', showBar, { passive: true });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') $('bBack').click(); });
 window.addEventListener('scroll', () => {
   const y = scrollY, max = document.documentElement.scrollHeight - innerHeight;
-  $('prog').firstElementChild.style.width = (max > 0 ? Math.min(100, y / max * 100) : 100) + '%';
+  $('prog').firstElementChild.style.setProperty('--p', max > 0 ? Math.min(1, y / max) : 1);
   if (y > lastY + 4) $('bar').classList.add('hide'); else if (y < lastY - 30) showBar();
   lastY = y;
 }, { passive: true });

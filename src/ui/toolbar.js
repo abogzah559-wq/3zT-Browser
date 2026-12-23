@@ -14,35 +14,35 @@ const TIPS = {
 const ICO = {
   x: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
-  gear: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg>',
-  clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>',
-  search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>',
+  gear: '<svg viewBox="0 0 24 24"><path d="M9 12a3 3 0 1 1 6 0a3 3 0 1 1 -6 0zM12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg>',
+  clock: '<svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 1 16 0a8 8 0 1 1 -16 0zM12 8v4l3 2"/></svg>',
+  search: '<svg viewBox="0 0 24 24"><path d="M5 11a6 6 0 1 1 12 0a6 6 0 1 1 -12 0zM20 20l-4.5-4.5"/></svg>',
   star: '<svg viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>',
   down: '<svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 19h14"/></svg>',
   full: '<svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
   code: '<svg viewBox="0 0 24 24"><path d="M9 7l-5 5 5 5M15 7l5 5-5 5"/></svg>',
   trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>',
-  win: '<svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M3.5 9h17"/></svg>',
-  incog: '<svg viewBox="0 0 24 24"><path d="M3 11h18M6 11l2-6h8l2 6"/><circle cx="7.5" cy="16" r="3"/><circle cx="16.5" cy="16" r="3"/><path d="M10.5 16h3"/></svg>',
-  hist: '<svg viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3.5 4v4h4M12 8v4l3 2"/></svg>',
-  print: '<svg viewBox="0 0 24 24"><path d="M7 9V4h10v5M7 17H5a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-2"/><rect x="7" y="14" width="10" height="6"/></svg>',
-  find: '<svg viewBox="0 0 24 24"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><circle cx="11.5" cy="13.5" r="2.5"/><path d="M13.5 15.5l2 2"/></svg>',
-  tr: '<svg viewBox="0 0 24 24"><path d="M3 5h9M7.5 3v2M5 5c.6 3 2.6 5.6 5.5 7M10 5c-.6 3-3 6-6.5 7.5"/><path d="M12.5 21l4-10 4 10M14 17.5h5"/></svg>',
-  chip: '<svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>',
+  win: '<svg viewBox="0 0 24 24"><path d="M5.5 5h13a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-13a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2zM3.5 9h17"/></svg>',
+  incog: '<svg viewBox="0 0 24 24"><path d="M3 11h18M6 11l2-6h8l2 6M4.5 16a3 3 0 1 1 6 0a3 3 0 1 1 -6 0zM13.5 16a3 3 0 1 1 6 0a3 3 0 1 1 -6 0zM10.5 16h3"/></svg>',
+  hist: '<svg viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6M3.5 4v4h4M12 8v4l3 2"/></svg>',
+  print: '<svg viewBox="0 0 24 24"><path d="M7 9V4h10v5M7 17H5a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-2M7 14h10v6h-10z"/></svg>',
+  find: '<svg viewBox="0 0 24 24"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8zM9 13.5a2.5 2.5 0 1 1 5 0a2.5 2.5 0 1 1 -5 0zM13.5 15.5l2 2"/></svg>',
+  tr: '<svg viewBox="0 0 24 24"><path d="M3 5h9M7.5 3v2M5 5c.6 3 2.6 5.6 5.5 7M10 5c-.6 3-3 6-6.5 7.5M12.5 21l4-10 4 10M14 17.5h5"/></svg>',
+  chip: '<svg viewBox="0 0 24 24"><path d="M8 6h8a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2v-8a2 2 0 0 1 2 -2zM9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>',
   brush: '<svg viewBox="0 0 24 24"><path d="M18.5 3.5l2 2-9 9-2-2zM9.5 12.5c-2 0-3.5 1.5-3.5 3.5 0 1.2-.8 2-2 2.5 1 1 2.5 1.5 4 1.5 2.5 0 4-1.8 4-4z"/></svg>',
-  globe: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.6 2.5 14.4 0 17M12 3.5c-2.5 2.6-2.5 14.4 0 17"/></svg>',
-  vol: '<svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></svg>',
+  globe: '<svg viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 1 17 0a8.5 8.5 0 1 1 -17 0zM3.5 12h17M12 3.5c2.5 2.6 2.5 14.4 0 17M12 3.5c-2.5 2.6-2.5 14.4 0 17"/></svg>',
+  vol: '<svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4zM15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></svg>',
   pin: '<svg viewBox="0 0 24 24"><path d="M9 4h6l-1 6 4 4H6l4-4zM12 14v7"/></svg>',
-  key: '<svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3M14 9l2 2"/></svg>',
-  yt: '<svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="3.5"/><path d="M10.5 9.5v5l4-2.5z"/></svg>',
+  key: '<svg viewBox="0 0 24 24"><path d="M4 15a4 4 0 1 1 8 0a4 4 0 1 1 -8 0zM11 12l9-9M16 7l3 3M14 9l2 2"/></svg>',
+  yt: '<svg viewBox="0 0 24 24"><path d="M6.5 6h11a3.5 3.5 0 0 1 3.5 3.5v5a3.5 3.5 0 0 1 -3.5 3.5h-11a3.5 3.5 0 0 1 -3.5 -3.5v-5a3.5 3.5 0 0 1 3.5 -3.5zM10.5 9.5v5l4-2.5z"/></svg>',
   dl: '<svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 19h14"/></svg>',
   folder: '<svg viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg>',
   pause: '<svg viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></svg>',
   play: '<svg viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z"/></svg>',
-  retry: '<svg viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4h-4"/></svg>',
-  mute: '<svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/></svg>',
-  shield: '<svg viewBox="0 0 24 24"><path d="M12 3l7 2.8v5.3c0 4.6-3 8.3-7 9.9-4-1.6-7-5.3-7-9.9V5.8z"/><path d="M9 12l2.1 2.1L15.2 10"/></svg>',
-  copy: '<svg viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5"/></svg>',
+  retry: '<svg viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4h-4"/></svg>',
+  mute: '<svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4zM16 9.5l5 5M21 9.5l-5 5"/></svg>',
+  shield: '<svg viewBox="0 0 24 24"><path d="M12 3l7 2.8v5.3c0 4.6-3 8.3-7 9.9-4-1.6-7-5.3-7-9.9V5.8zM9 12l2.1 2.1L15.2 10"/></svg>',
+  copy: '<svg viewBox="0 0 24 24"><path d="M10.5 8.5h7a2 2 0 0 1 2 2v7a2 2 0 0 1 -2 2h-7a2 2 0 0 1 -2 -2v-7a2 2 0 0 1 2 -2zM15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5"/></svg>',
   check: '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>'
 };
 
@@ -50,11 +50,20 @@ const ICO = {
 const placeButtons = winButtons($('winctl'), cmd => ui.send('win', cmd));
 try { placeButtons(JSON.parse(new URLSearchParams(location.search).get('look'))); } catch (e) {}
 
-/* ---------- state from the main process ---------- */
+/* ---------- what the main process says, as it changes (uistate.js); S has all of it ---------- */
+const tabOf = new Map();   // id -> what is known of a tab
+ui.on('tabs:patch', p => { const t = tabOf.get(p.id); if (!t) tabOf.set(p.id, p); else { Object.assign(t, p); drawTab(t); if ('pinned' in p) sizeTabs(); } });
+ui.on('tabs:order', ids => {
+  S.tabs = ids.map(id => tabOf.get(id));
+  for (const id of tabOf.keys()) if (!ids.includes(id)) tabOf.delete(id);
+  if (!dragging) orderTabs();
+  updateFull();
+});
+ui.on('counters', c => { Object.assign(S, c); if (openKind === 'shield') renderMenu('shield'); });
 let addrTab = null, addrDirty = false;   // the tab the address bar text belongs to; dirty = you typed in it
-ui.on('state', st => {
-  const langChanged = st.lang !== S.lang;
-  S = st;
+ui.on('page:state', p => {
+  const langChanged = 'lang' in p && p.lang !== S.lang, tabChanged = 'activeId' in p, was = S.activeId;
+  Object.assign(S, p);
   const d = document.documentElement;
   d.lang = S.lang; d.dir = en() ? 'ltr' : 'rtl';
   const b = document.body.classList;
@@ -69,7 +78,7 @@ ui.on('state', st => {
   $('readerBtn').hidden = !(S.reader || S.readerOn);
   $('readerBtn').classList.toggle('on', !!S.readerOn);
   // the page of this tab is in the picture-in-picture window: a note in its place, with a way back
-  $('pipNote').hidden = !S.pipHere;
+  $('pipNote').hidden = !S.pipHere; $('strip').hidden = !!S.alone;   // (a page on the whole screen: its menu comes without the bar)
   if (S.pipHere) { $('pipMsg').textContent = L('الفيديو شغّال في صورة داخل صورة', 'This video is playing in picture in picture'); $('pipBack').textContent = L('رجّعه هنا', 'Bring it back'); }
   $('act').title = S.isWeb ? (S.translated ? L('عرض الصفحة الأصلية', 'Show original') : TIPS.translate[en() ? 1 : 0]) : '';
   $('act').disabled = !S.isWeb;
@@ -86,11 +95,12 @@ ui.on('state', st => {
   $('addr').placeholder = L('ابحث في Google أو اكتب رابط', 'Search Google or type a URL');
   $('findq').placeholder = L('ابحث في الصفحة', 'Find in page');
   if (langChanged) applyTips();
-  if (!dragging) renderTabs();
+  if (langChanged) { S.tabs.forEach(drawTab); sizeTabs(); }
+  else if (tabChanged) { for (const id of [was, S.activeId]) { const t = tabOf.get(id); if (t) drawTab(t); } showOn(); }
   updateFull();
   renderPins();
   drawDl();
-  if (!$('drop').hidden && openKind && openKind !== 'sug') renderMenu(openKind);
+  if (!$('drop').hidden && openKind && openKind !== 'sug' && openKind !== 'tabs') renderMenu(openKind);
 });
 function applyTips() {
   document.querySelectorAll('[data-tip]').forEach(el => {
@@ -103,14 +113,16 @@ document.documentElement.lang = S.lang; document.documentElement.dir = en() ? 'l
 applyTips();
 
 /* ---------- 'blend' mode: the strip takes the colour of the site under it ---------- */
-ui.on('tint', col => {
+ui.on('tint', tint);
+function tint(col) {
   const st = document.documentElement.style;
   if (!col) { document.body.classList.remove('tinted', 'light'); st.removeProperty('--tint'); return; }
   st.setProperty('--tint', `rgb(${col.join(',')})`);
-  const lum = (0.299 * col[0] + 0.587 * col[1] + 0.114 * col[2]) / 255;
+  // how bright the tab you are on would be on this colour: its letters need 4.5 to 1, so what is brighter gets the dark ground
+  const [r, g, b] = col.map(v => (v + (255 - v) * .34) / 255).map(v => (v < .0405 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)), lum = .2126 * r + .7152 * g + .0722 * b;
   document.body.classList.add('tinted');
-  document.body.classList.toggle('light', lum > 0.6);
-});
+  document.body.classList.toggle('light', lum > .155);
+}
 
 /* ---------- compact (bar only) or full (tabs row above the bar) ---------- */
 let stripH = 56, dropHinting = false;
@@ -133,19 +145,39 @@ function favHtml(t) {
   if (t.favicon) return `<img src="${esc(t.favicon)}" alt="" data-fb="${esc((t.title || '?').trim().charAt(0).toUpperCase())}">`;
   return `<span class="glyph">${t.url ? esc((t.title || t.url).trim().charAt(0).toUpperCase()) : ''}</span>`;
 }
-function renderTabs() {
-  const html = S.tabs.map(t => `
-    <div class="tab${t.id === S.activeId ? ' on' : ''}${t.discarded ? ' zz' : ''}${t.pinned ? ' pin' : ''}" data-id="${t.id}">
-      <span class="fi">${favHtml(t)}</span>
-      <span class="tt">${esc(t.title)}</span>
-      ${t.audible || t.muted ? `<button class="snd" data-mute="${t.id}" title="${t.muted ? L('تشغيل الصوت', 'Unmute') : L('كتم الصوت', 'Mute')}">${t.muted ? ICO.mute : ICO.vol}</button>` : ''}
-      <button class="x" data-close="${t.id}" title="${L('إغلاق (Ctrl+W)', 'Close (Ctrl+W)')}">${ICO.x}</button>
-    </div>`).join('');
-  if (list._html === html) return;
-  const before = new Set([...list.querySelectorAll('.tab')].map(el => el.dataset.id));
-  list.innerHTML = html; list._html = html;
-  if (before.size) list.querySelectorAll('.tab').forEach(el => { if (!before.has(el.dataset.id)) { el.classList.add('new'); setTimeout(() => el.classList.remove('new'), 200); } });   // only a tab that just opened
-  list.querySelectorAll('img[data-fb]').forEach(im => { im.onerror = () => { const s = document.createElement('span'); s.className = 'glyph'; s.textContent = im.dataset.fb; im.replaceWith(s); }; });
+/* every tab keeps its element; only what changed in it is touched */
+const elOf = new Map();
+function tabEl(t) {
+  let el = elOf.get(t.id); if (el) return el;
+  el = document.createElement('div'); el.className = 'tab'; el.dataset.id = t.id; el.drawn = {};
+  el.innerHTML = `<span class="fi"></span><span class="tt"></span><button class="x" data-close="${t.id}">${ICO.x}</button>`;
+  elOf.set(t.id, el); drawTab(t);
+  return el;
+}
+function drawTab(t) {
+  const el = elOf.get(t.id); if (!el) return;
+  const c = el.classList, was = el.drawn, [fi, tt] = el.children, x = el.lastElementChild;
+  c.toggle('on', t.id === S.activeId); c.toggle('zz', !!t.discarded); c.toggle('pin', !!t.pinned); c.remove('closing');
+  const fav = favHtml(t);
+  if (was.fav !== fav) {
+    was.fav = fav; fi.innerHTML = fav;
+    const im = fi.querySelector('img[data-fb]'); if (im) im.onerror = () => { const s = document.createElement('span'); s.className = 'glyph'; s.textContent = im.dataset.fb; im.replaceWith(s); };
+  }
+  if (was.title !== t.title) tt.textContent = was.title = t.title;
+  const close = L('إغلاق (Ctrl+W)', 'Close (Ctrl+W)'); if (x.title !== close) x.title = close;
+  const snd = t.audible || t.muted ? `<button class="snd" data-mute="${t.id}" title="${t.muted ? L('تشغيل الصوت', 'Unmute') : L('كتم الصوت', 'Mute')}">${t.muted ? ICO.mute : ICO.vol}</button>` : '';
+  if ((was.snd || '') !== snd) { was.snd = snd; const b = el.querySelector('.snd'); if (b) b.remove(); if (snd) x.insertAdjacentHTML('beforebegin', snd); }
+}
+/* the elements as the tabs are: new ones in, closed ones out, the rest in their order */
+function orderTabs() {
+  const first = !elOf.size, now = new Set(S.tabs.map(t => t.id));
+  for (const [id, el] of elOf) if (!now.has(id)) { el.remove(); elOf.delete(id); }
+  let at = list.firstElementChild;
+  for (const t of S.tabs) {
+    const fresh = !elOf.has(t.id), el = tabEl(t);
+    if (el === at) at = at.nextElementSibling; else list.insertBefore(el, at);
+    if (fresh && !first) { el.classList.add('new'); setTimeout(() => el.classList.remove('new'), 200); }   // only a tab that just opened
+  }
   sizeTabs();
 }
 /* too many for every title: the first tabs give theirs up, as few as leaves room for the rest. Looked for by halves,
@@ -155,8 +187,9 @@ function sizeTabs() {
   list.querySelectorAll('.tab.pin').forEach(el => el.classList.add('narrow'));
   const room = k => { tabs.forEach((el, i) => el.classList.toggle('narrow', i < k)); return k === n || tabs[k].offsetWidth >= 74; };
   if (!room(0)) { let lo = 1, hi = n; while (lo < hi) { const k = (lo + hi) >> 1; if (room(k)) hi = k; else lo = k + 1; } room(lo); }
-  const on = list.querySelector('.tab.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  showOn();
 }
+function showOn() { const on = list.querySelector('.tab.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
 new ResizeObserver(sizeTabs).observe(list);
 list.addEventListener('wheel', e => { list.scrollLeft += (e.deltaY || e.deltaX) * (en() ? 1 : -1); }, { passive: true });
 
@@ -222,12 +255,12 @@ function endDrag() {
   dragging = null;
   d.el.classList.remove('drag');
   expand(!!openKind);
-  if (d.out) { ui.send('tab:dragend'); list._html = null; renderTabs(); return; }
+  if (d.out) { ui.send('tab:dragend'); orderTabs(); return; }
   if (d.moved) {
     const to = [...list.querySelectorAll('.tab')].indexOf(d.el);
     ui.send('tab', 'move', { id: d.id, to });
   }
-  list._html = null; renderTabs();
+  orderTabs();
 }
 window.addEventListener('pointerup', endDrag);
 /* this window is the one following the mouse (a tab pulled out): end the move as soon as the button is up */
@@ -240,11 +273,11 @@ window.addEventListener('keydown', e => { if (beingMoved && e.key === 'Escape') 
 window.addEventListener('pointercancel', endDrag);
 list.addEventListener('click', e => {
   const c = e.target.closest('[data-close]');
-  if (c) { const el = c.closest('.tab'); if (el && !el.classList.contains('closing')) { el.classList.add('closing'); setTimeout(() => ui.send('tab', 'close', +c.dataset.close), matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 110); } return; }
+  if (c) { const el = c.closest('.tab'); if (el && !el.classList.contains('closing')) { el.classList.add('closing'); setTimeout(() => ui.send('tab', 'close', +c.dataset.close), matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 110); setTimeout(() => el.classList.remove('closing'), 1500); } return; }
   const m = e.target.closest('[data-mute]'); if (m) { ui.send('tab', 'mute', +m.dataset.mute); }
 });
 list.addEventListener('auxclick', e => { const t = e.target.closest('.tab'); if (t && e.button === 1) e.preventDefault(); });
-list.addEventListener('contextmenu', e => { const t = e.target.closest('.tab'); if (t) { e.preventDefault(); ui.send('tab', 'menu', +t.dataset.id); } });
+list.addEventListener('contextmenu', e => { const t = e.target.closest('.tab'); if (t) { e.preventDefault(); ui.send('tab', 'menu', { id: +t.dataset.id, x: e.clientX, y: e.clientY }); } });
 $('tabs').addEventListener('dblclick', e => { if (e.target === $('tabs') || e.target === list) ui.send('tab', 'new'); });
 
 /* ---------- pinned extensions + popups ---------- */
@@ -311,71 +344,108 @@ $('act').onclick = () => { if (S.isWeb) ui.send('tab', 'translate'); };
 
 /* ---------- tab search: every window's tabs, then the recently closed ones ---------- */
 async function renderTabSearch(d) {
-  const all = await ui.invoke('tabs:all'); if (openKind !== 'tabs' || !all) return;
+  const asked = ui.invoke('tabs:all');
   d.innerHTML = `<div class="tsq">${ICO.search}<input id="tsIn" spellcheck="false" placeholder="${esc(L('ابحث في التبويبات', 'Search tabs'))}"></div><div class="tsl" id="tsList"></div>`;
-  const inp = d.querySelector('#tsIn'), box = d.querySelector('#tsList');
-  let sel = 0, rows = [];
+  const inp = d.querySelector('#tsIn'), box = d.querySelector('#tsList'); inp.focus({ preventScroll: true });
+  const all = await asked; if (openKind !== 'tabs' || !all || !box.isConnected) return;
+  let sel = 0, rows = [], later = 0;
   const fav = x => x.favicon === 'app' ? '<img src="app.png" alt="">' : x.favicon ? `<img src="${esc(x.favicon)}" alt="">` : `<span class="ph"></span>`;
   const winName = x => x.here ? L('هذي النافذة', 'This window') : x.private ? L('متخفية', 'Incognito') : L('نافذة ', 'Window ') + x.winN;
-  const draw = () => {
+  const draw = opening => {
     const q = inp.value.trim().toLowerCase();
     const hit = x => !q || (x.title || '').toLowerCase().includes(q) || (x.url || '').toLowerCase().includes(q);
     const open = all.tabs.filter(hit), closed = all.closed.filter(hit);
     rows = [...open.map(x => ({ x, kind: 'open' })), ...closed.map(x => ({ x, kind: 'closed' }))];
     if (sel >= rows.length) sel = Math.max(0, rows.length - 1);
-    let h = '', n = 0;
-    if (open.length) h += `<div class="tsh">${L('التبويبات المفتوحة', 'Open tabs')} · ${open.length}</div>`;
-    for (const x of open) h += `<button class="mi${n === sel ? ' sel' : ''}" data-n="${n++}">${fav(x)}<span class="tc"><span class="t">${esc(x.title)}</span><span class="u">${esc(x.url || '')}</span></span>${x.here ? (x.active ? `<span class="tsw here">${esc(L('الحالي', 'Current'))}</span>` : '') : `<span class="tsw">${esc(winName(x))}</span>`}</button>`;
-    if (closed.length) h += `<div class="tsh">${L('مقفولة مؤخراً', 'Recently closed')}</div>`;
-    for (const x of closed) h += `<button class="mi${n === sel ? ' sel' : ''}" data-n="${n++}">${fav(x)}<span class="tc"><span class="t">${esc(x.title)}</span><span class="u">${esc(x.url || '')}</span></span></button>`;
-    if (!rows.length) h = `<div class="note">${L('ما لقيت تبويب بهذا الاسم.', 'No tab matches.')}</div>`;
-    box.innerHTML = h;
-    const s = box.querySelector('.mi.sel'); if (s) s.scrollIntoView({ block: 'nearest' });
+    const h = []; let n = 0;
+    const row = (x, end = '') => h.push(`<button class="mi${n === sel ? ' sel' : ''}" data-n="${n++}">${fav(x)}<span class="tc"><span class="t">${esc(x.title)}</span><span class="u">${esc(x.url || '')}</span></span>${end}</button>`);
+    if (open.length) h.push(`<div class="hd">${L('التبويبات المفتوحة', 'Open tabs')} · ${open.length}</div>`);
+    for (const x of open) row(x, x.here ? (x.active ? `<span class="tsw here">${esc(L('الحالي', 'Current'))}</span>` : '') : `<span class="tsw">${esc(winName(x))}</span>`);
+    if (closed.length) h.push(`<div class="hd">${L('مقفولة مؤخراً', 'Recently closed')}</div>`);
+    for (const x of closed) row(x);
+    if (!rows.length) h.push(`<div class="note">${L('ما لقيت تبويب بهذا الاسم.', 'No tab matches.')}</div>`);
+    // while it opens, a few rows at a time, in the room they will all need: a long list does not hold it up
+    clearTimeout(later); box.textContent = '';
+    const more = k => { box.insertAdjacentHTML('beforeend', h.splice(0, k).join('')); box.style.minHeight = h.length ? rows.length * 44 + 'px' : ''; if (h.length) later = setTimeout(more, 20, k); };
+    if (opening && !document.hidden) later = setTimeout(more, 20, 4); else more(h.length);   // (the next picture is busy: the bar's layer grows over the page)
   };
+  const mark = n => { sel = n; box.querySelectorAll('.mi.sel').forEach(x => x.classList.remove('sel')); const b = box.querySelector(`[data-n="${n}"]`); if (b) b.classList.add('sel'); return b; };
   const go = n => { const r = rows[n]; if (!r) return; closeDrop(); ui.send('tabs:go', r.kind === 'closed' ? { closed: r.x.closed, url: r.x.url } : { win: r.x.win, id: r.x.id }); };
-  inp.addEventListener('input', () => { sel = 0; draw(); });
+  inp.addEventListener('input', () => { sel = 0; draw(); d.scrollTop = 0; });
   inp.addEventListener('keydown', e => {
-    if (e.key === 'ArrowDown') { e.preventDefault(); sel = Math.min(rows.length - 1, sel + 1); draw(); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); sel = Math.max(0, sel - 1); draw(); }
+    const to = { ArrowDown: Math.min(rows.length - 1, sel + 1), ArrowUp: Math.max(0, sel - 1) }[e.key];
+    if (to >= 0) { e.preventDefault(); const b = mark(to); if (b) b.scrollIntoView({ block: 'nearest' }); }
     else if (e.key === 'Enter') { e.preventDefault(); go(sel); }
   });
   box.addEventListener('click', e => { const b = e.target.closest('[data-n]'); if (b) go(+b.dataset.n); });
-  box.addEventListener('mousemove', e => { const b = e.target.closest('[data-n]'); if (b && +b.dataset.n !== sel) { sel = +b.dataset.n; box.querySelectorAll('.mi.sel').forEach(x => x.classList.remove('sel')); b.classList.add('sel'); } });
-  draw(); inp.focus();
+  box.addEventListener('mousemove', e => { const b = e.target.closest('[data-n]'); if (b && +b.dataset.n !== sel) mark(+b.dataset.n); });
+  draw(!inp.value);
 }
 
 /* ---------- menus ---------- */
 let openKind = null;
 function expand(on) { ui.send('ui:expand', on ? true : permOn ? permHeight() : (toastOn ? stripH + 64 : false)); }
 function openDrop(kind, anchor) {
-  openKind = kind;
+  if (ctx && kind !== 'ctx') closeDrop();
+  openKind = kind; place(anchor);   // (first: asked for after the menu is in, its button's place would lay everything out once more)
   if (kind === 'shield') permChanged = false;
   if (kind === 'dl' && toastOn) { clearTimeout(toastT); hideToast(); }
   $('drop').classList.toggle('wide', kind === 'dl');
   $('drop').classList.toggle('tabs', kind === 'tabs');
   hidePrev();
+  $('drop').classList.toggle('ctx', kind === 'ctx');
   $('drop').hidden = false; $('backdrop').hidden = false;
-  $('drop').classList.add('enter'); requestAnimationFrame(() => requestAnimationFrame(() => $('drop').classList.remove('enter')));
   expand(true);
   renderMenu(kind);
-  place(anchor);
 }
+let dropAt = null, wide = innerWidth;
 function place(anchor) {
-  const d = $('drop'), r = anchor.getBoundingClientRect();
-  if (openKind === 'sug') { const o = $('omni').getBoundingClientRect(); d.style.width = o.width + 'px'; d.style.left = o.left + 'px'; return; }
-  d.style.width = '';
-  const w = d.offsetWidth;
-  let left = en() ? r.right - w : r.left;
-  left = Math.max(8, Math.min(innerWidth - w - 8, left));
-  d.style.left = left + 'px';
+  if (openKind === 'ctx') return;
+  dropAt = anchor;
+  const s = $('drop').style, sug = openKind === 'sug', r = (sug ? $('omni') : anchor.hidden ? $('menuBtn') : anchor).getBoundingClientRect();
+  s.width = sug ? r.width + 'px' : '';
+  // under its button, inside the window; its width is what toolbar.css says (--w), so nothing has to be laid out to know it
+  s.left = sug ? r.left + 'px' : `clamp(8px,${en() ? `${r.right}px - var(--w)` : r.left + 'px'},100vw - var(--w) - 8px)`;
 }
+// (a window made narrower or wider with a menu open)
+window.addEventListener('resize', () => { if (wide === innerWidth) return; wide = innerWidth; if (openKind === 'ctx') closeDrop(); else if (dropAt && !$('drop').hidden) place(dropAt); });
 function closeDrop() {
   if ($('drop').hidden) return;
   $('drop').hidden = true; $('backdrop').hidden = true; openKind = null; sugSel = -1;
+  if (ctx) ui.send('menu:done', ctx.id, -1);
+  ctx = null; $('drop').classList.remove('ctx'); $('drop').removeAttribute('role'); $('drop').style.top = $('drop').style.maxHeight = '';
   expand(false);
 }
+/* the right-click menus of pages and tabs, at the mouse; src/menus.js says what is in them */
+let ctx = null;
+ui.on('menu', showCtx);
+function showCtx(m) {
+  closeDrop(); ctx = m; const d = $('drop'), { x, y, width, height, first } = m.at; wide = width;   // (over a page on the whole screen the bar gets its size only now)
+  d.innerHTML = m.items.map((it, i) => it ? `<button class="mi" role="menuitem" tabindex="-1" data-n="${i}"${it.off ? ' disabled' : ''}><span class="t">${esc(it.label)}</span>${it.keys ? `<span class="sub">${esc(it.keys)}</span>` : ''}</button>` : '<div class="sep"></div>').join('');
+  d.style.width = ''; d.style.maxHeight = height - 16 + 'px'; openDrop('ctx');
+  const w = d.offsetWidth, h = d.offsetHeight, left = en() ? (x + w > width - 8 ? x - w : x) : (x - w < 8 ? x : x - w);
+  d.style.left = Math.max(8, Math.min(width - w - 8, left)) + 'px'; d.style.top = (y + h <= height - 8 ? y : y - h >= 8 ? y - h : Math.max(8, height - h - 8)) + 'px'; d.scrollTop = 0;   // (no room under the mouse: above it, or as low as it fits)
+  d.setAttribute('role', 'menu'); tell(L('قائمة', 'Menu')); if (first) ctxKey('Home');
+}
+// (the keyboard stays with the page, so a screen reader has to be told)
+const tell = s => { if (document.ariaNotify) document.ariaNotify(s, { priority: 'high' }); };
+function ctxKey(k) {
+  if (!ctx) return; const all = [...$('drop').querySelectorAll('.mi:not(:disabled)')], at = all.findIndex(e => e.classList.contains('sel'));
+  if (k === 'Escape' || k === 'Tab') { closeDrop(); return; }
+  if (k === 'Enter' || k === ' ') { if (all[at]) all[at].click(); return; }
+  const starts = i => all[i].querySelector('.t').textContent.toLowerCase().startsWith(k.toLowerCase());
+  const to = k.length === 1 ? [...all.keys()].map(i => (at + 1 + i) % all.length).find(starts) ?? at : k === 'Home' ? 0 : k === 'End' ? all.length - 1 : at < 0 ? (k === 'ArrowUp' ? all.length - 1 : 0) : (at + (k === 'ArrowUp' ? -1 : 1) + all.length) % all.length;
+  all.forEach((e, i) => e.classList.toggle('sel', i === to)); if (all[to]) { all[to].scrollIntoView({ block: 'nearest' }); tell(all[to].querySelector('.t').textContent); }
+}
+ui.on('menu-key', ctxKey);
+$('drop').addEventListener('mousemove', e => { if (!ctx) return; const b = e.target.closest('.mi'), s = $('drop').querySelector('.sel'); if (s && s !== b) s.classList.remove('sel'); });
+/* a question of the browser: one after another, over everything */
+let asking = Promise.resolve();
+ui.on('ask', q => { asking = asking.then(async () => { closeDrop(); openKind = 'ask'; expand(true); const a = await ask(q); openKind = null; expand(false); ui.send('ask:answer', q.id, a); }); });
 ui.on('close-menus', closeDrop);
 $('backdrop').addEventListener('mousedown', e => { e.preventDefault(); closeDrop(); if (document.activeElement === $('addr')) $('addr').blur(); });
+// a press on the bar: a right-click menu goes, as Windows' own do; the others when there is nothing under the mouse
+$('strip').addEventListener('mousedown', e => { if (ctx || openKind && !e.target.closest('button,input,.tab')) closeDrop(); }, true);
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && openKind && openKind !== 'sug') closeDrop(); });
 /* the music button: one press listens to the tab that plays sound; the answer drops down with a copy button */
 let songRes = null, songOn = false;
@@ -406,14 +476,14 @@ async function renderMenu(kind) {
       d.innerHTML = `<div class="song"><div class="st" dir="auto">${esc(r.title)}</div>${r.artist ? `<div class="sa" dir="auto">${esc(r.artist)}</div>` : ''}</div>
         <button class="mi" data-a="songCopy">${ICO.copy}<span class="t">${L('نسخ', 'Copy')}</span></button>`;
     } else {
-      d.innerHTML = `<div class="note song-msg">${r.status === 'silent' ? L('ما فيه صوت شغال.', 'Nothing is playing.') : r.status === 'none' ? L('ما لقيت الأغنية.', 'Could not find the song.') : L('ما قدرت أتعرّف عليها الحين. جرّب مرة ثانية.', 'Could not check right now. Try again.')}</div>`;
+      d.innerHTML = `<div class="note">${r.status === 'silent' ? L('ما فيه صوت شغال.', 'Nothing is playing.') : r.status === 'none' ? L('ما لقيت الأغنية.', 'Could not find the song.') : L('ما قدرت أتعرّف عليها الحين. جرّب مرة ثانية.', 'Could not check right now. Try again.')}</div>`;
     }
   } else if (kind === 'shield') {
     const host = (() => { try { return new URL(S.url).hostname.replace(/^www\./, ''); } catch (e) { return ''; } })();
     d.innerHTML = `
       <div class="hd">${L('مانع الإعلانات والمتتبعات', 'Ad and tracker blocker')}</div>
       <div class="big">${S.adblock && !S.adSiteOff ? S.blocked : '—'}</div>
-      <div class="note" style="padding-top:0">${L('محظورة في هذي الصفحة', 'blocked on this page')}</div>
+      <div class="note">${L('محظورة في هذي الصفحة', 'blocked on this page')}</div>
       <div class="row"><span class="lbl">${esc(host)}</span>
         <button class="chip${S.adblock && !S.adSiteOff ? ' on' : ''}" data-a="adSite" ${S.adblock ? '' : 'disabled'}>${S.adSiteOff ? L('طافي لهذا الموقع', 'Off for this site') : L('شغّال', 'On')}</button></div>
       <div class="note">${L('لو موقع ما اشتغل صح، طفّه لهذا الموقع بس.', 'If a site breaks, turn it off for that site only.')}</div>
@@ -435,14 +505,15 @@ async function renderMenu(kind) {
       if (x.state === 'progressing') {
         const pct = x.total ? Math.min(100, x.received / x.total * 100) : 0;
         st = x.paused ? L('متوقف مؤقتاً', 'Paused') + ' · ' + size(x.received) : (x.total ? Math.floor(pct) + '% · ' : '') + size(x.received) + (x.total ? ' ' + L('من', 'of') + ' ' + size(x.total) : '') + (x.speed ? ' · ' + size(x.speed) + L('/ث', '/s') : '');
-        bar = `<span class="pb${x.paused ? ' paused' : ''}${x.total ? '' : ' ind'}"><i style="width:${pct}%"></i></span>`;
+        bar = `<span class="pb${x.paused ? ' paused' : ''}${x.total ? '' : ' ind'}"><i style="--p:${pct / 100}"></i></span>`;
         acts = `<button class="ab" data-dla="${x.paused ? 'resume' : 'pause'}" title="${x.paused ? L('استئناف', 'Resume') : L('إيقاف مؤقت', 'Pause')}">${x.paused ? ICO.play : ICO.pause}</button><button class="ab" data-dla="cancel" title="${L('إلغاء', 'Cancel')}">${ICO.x}</button>`;
       } else if (x.state === 'completed') {
         st = x.exists ? size(x.total || x.received) : L('الملف انحذف أو انتقل', 'File moved or deleted');
         if (x.exists) acts = `<button class="ab" data-dla="show" title="${L('عرض في المجلد', 'Show in folder')}">${ICO.folder}</button>`;
       } else {
-        st = x.state === 'cancelled' ? L('انلغى', 'Cancelled') : L('توقف التنزيل', 'Download stopped');
-        acts = `<button class="ab" data-dla="${x.state === 'interrupted' && x.canResume && x.received ? 'resume' : 'retry'}" title="${L('إعادة المحاولة', 'Retry')}">${ICO.retry}</button>`;
+        st = x.state === 'cancelled' ? L('انلغى', 'Cancelled') : x.error ? L('ما يكمل مع هذا البروكسي، يبدأ من الصفر', 'Cannot resume with this proxy, start over') : L('توقف التنزيل', 'Download stopped');
+        // (going on or starting over is asked on the page of the downloads: one of them deletes what is there)
+        acts = x.error ? `<button class="ab" data-a="downloads" title="${L('كل التنزيلات', 'All downloads')}">${ICO.retry}</button>` : `<button class="ab" data-dla="${x.state === 'interrupted' && x.canResume && x.received ? 'resume' : 'retry'}" title="${L('إعادة المحاولة', 'Retry')}">${ICO.retry}</button>`;
       }
       const openable = x.state === 'completed' && x.exists;
       h += `<div class="mi dli${openable ? ' ok' : ''}${x.state === 'completed' && !x.exists ? ' gone' : ''}" data-dlid="${esc(x.id)}"${openable ? ` draggable="true" title="${L('اضغط للفتح، أو اسحبه إلى موقع أو مجلد', 'Click to open, or drag it onto a website or a folder')}"` : ''}>
@@ -464,9 +535,9 @@ async function renderMenu(kind) {
     for (const x of items) {
       h += `<div class="mi" data-ext="${esc(x.id)}" title="${esc(x.name)} ${esc(x.version)}">
         ${x.icon ? `<img src="${esc(x.icon)}" alt="">` : '<span class="ph"></span>'}<span class="t">${esc(x.name)}</span>
-        ${x.options ? `<span class="sub" data-opt="${esc(x.options)}" title="${L('الإعدادات', 'Options')}">⚙</span>` : ''}
+        ${x.options ? `<button class="sub" data-opt="${esc(x.options)}" title="${L('الإعدادات', 'Options')}">⚙</button>` : ''}
         <button class="pin${x.pinned ? ' on' : ''}" data-pinx="${esc(x.id)}" title="${x.pinned ? L('إلغاء التثبيت من الشريط', 'Unpin from the bar') : L('تثبيت في الشريط', 'Pin to the bar')}">${ICO.pin}</button>
-        <span class="x" data-rm="${esc(x.id)}" title="${L('إزالة', 'Remove')}">${ICO.x}</span></div>`;
+        <button class="x" data-rm="${esc(x.id)}" title="${L('إزالة', 'Remove')}">${ICO.x}</button></div>`;
     }
     h += `<div class="sep"></div><button class="mi" data-a="store">${ICO.globe}<span class="t">${L('متجر كروم للإضافات', 'Chrome Web Store')}</span></button>
       <button class="mi" data-a="extImport">${ICO.down}<span class="t">${L('استيراد إضافاتي من كروم', 'Import my Chrome extensions')}</span></button>
@@ -496,12 +567,12 @@ async function renderMenu(kind) {
       <button class="mi" data-a="devtools">${ICO.code}<span class="t">${L('أدوات المطور', 'Developer tools')}</span><span class="sub">F12</span></button>
       <button class="mi" data-a="settings">${ICO.gear}<span class="t">${L('الإعدادات', 'Settings')}</span></button>`;
   }
-  if (openKind && openKind !== 'sug') place($(kind === 'ext' ? 'ext' : kind === 'song' ? 'songBtn' : 'menuBtn'));
 }
 
 $('drop').addEventListener('mousedown', e => { if (openKind === 'sug') e.preventDefault(); });
 $('drop').addEventListener('click', async e => {
   const t = e.target;
+  if (ctx) { const b = t.closest('[data-n]'), id = ctx.id; if (b) { ctx = null; closeDrop(); ui.send('menu:done', id, +b.dataset.n); } return; }
   const pv = t.closest('[data-perm]'); if (pv) { ui.send('perm:set', { kind: pv.dataset.perm, value: pv.dataset.v }); permChanged = true; setTimeout(() => openKind === 'shield' && renderMenu('shield'), 120); return; }
   const dla = t.closest('[data-dla]'); if (dla) { const id = dla.closest('[data-dlid]').dataset.dlid; ui.send('dl:uiAct', id, dla.dataset.dla); if (dla.dataset.dla === 'show') closeDrop(); else setTimeout(() => openKind === 'dl' && renderMenu('dl'), 150); return; }
   const dli = t.closest('.dli.ok'); if (dli) { ui.send('dl:uiAct', dli.dataset.dlid, 'open'); closeDrop(); return; }
@@ -595,10 +666,7 @@ async function updateSug() {
   if (!q) {
     const past = await ui.invoke('search:history', '', 8) || [];
     if (my !== sugSeq || document.activeElement !== addr) return;
-    sugItems = past.map(s => ({ v: s, label: s, ico: ICO.clock })); sugSel = -1;
-    if (!sugItems.length) { if (openKind === 'sug') closeDrop(); return; }
-    if (openKind !== 'sug') { closeDrop(); openKind = 'sug'; $('drop').hidden = false; $('backdrop').hidden = false; expand(true); }
-    drawSug(); place($('omni')); return;
+    return void showSug(past.map(s => ({ v: s, label: s, ico: ICO.clock })));
   }
   const [past, hist, live] = await Promise.all([ui.invoke('search:history', q, 3), ui.invoke('history:search', q, 6), ui.invoke('suggest', q, S.lang)]);
   if (my !== sugSeq || document.activeElement !== addr) return;
@@ -610,16 +678,21 @@ async function updateSug() {
     pages++; items.push({ v: h.url, label: h.title || h.url, sub: (() => { try { return decodeURI(h.url); } catch (e) { return h.url; } })().replace(/^https?:\/\/(www\.)?/, '').slice(0, 40), ico: h.favicon ? `<img src="${esc(h.favicon)}" alt="">` : ICO.globe }); seen.add(h.url);
   }
   for (const s of live || []) { if (seen.has(s) || seen.has(String(s).toLowerCase())) continue; items.push({ v: s, label: s, ico: ICO.search }); if (items.length >= 9) break; }
-  sugItems = items; sugSel = -1;
-  if (!items.length) { if (openKind === 'sug') closeDrop(); return; }
-  if (openKind !== 'sug') { closeDrop(); openKind = 'sug'; $('drop').hidden = false; $('backdrop').hidden = false; expand(true); }
-  drawSug(); place($('omni'));
+  if (!showSug(items)) return;
   warmFor(q, items[0] && items[0].v);
 }
 function warmFor(typed, first) {
   const site = v => { v = String(v || '').trim(); if (/^https?:\/\//i.test(v)) return v; if (!/\s/.test(v) && /^[\w-]+(\.[\w-]+)+(:\d+)?(\/\S*)?$/.test(v)) return 'https://' + v; return ''; };
   const u = site(typed) || site(first) || 'https://www.google.com';
   try { ui.send('net:warm', new URL(u).origin); } catch (e) {}
+}
+function showSug(items) {
+  sugItems = items; sugSel = -1;
+  if (!items.length) { if (openKind === 'sug') closeDrop(); return false; }
+  const opens = openKind !== 'sug'; if (opens) { closeDrop(); openKind = 'sug'; }
+  place(addr); if (!opens) drawSug();
+  else { $('drop').innerHTML = '<div class="mi"></div>'.repeat(items.length); $('drop').hidden = $('backdrop').hidden = false; expand(true); setTimeout(() => openKind === 'sug' && drawSug(), 20); }   // (its rows' text with the next picture: this one is busy with the panel)
+  return true;
 }
 function drawSug() {
   $('drop').innerHTML = sugItems.map((s, i) =>
@@ -649,7 +722,7 @@ function toast(text, btn, opts = {}) {
   const t = $('toast');
   const btns = Array.isArray(btn) ? btn : btn ? [btn] : [];
   t.innerHTML = (opts.sub ? `<span class="t2"><span>${esc(text)}</span><small>${esc(opts.sub)}</small></span>` : `<span>${esc(text)}</span>`)
-    + btns.map((b, i) => `<button class="${b.alt ? 'alt' : ''}" data-i="${i}">${esc(b.label)}</button>`).join('');
+    + btns.map((b, i) => `<button class="${b.alt ? '' : 'main'}" data-i="${i}">${esc(b.label)}</button>`).join('');
   t.querySelectorAll('button').forEach(b => { b.onclick = () => { const x = btns[+b.dataset.i]; hideToast(); x.fn && x.fn(); }; });
   t.classList.toggle('ok', !!opts.ok);
   t.hidden = false; toastOn = true;
@@ -724,7 +797,8 @@ function permAnswer(choice, pick) {
 function hidePerm() { clearTimeout(permT); permQ = null; permOn = false; $('perm').hidden = true; $('perm').className = ''; permFit(); }
 function armPerm(ms) { clearTimeout(permT); permT = setTimeout(() => permAnswer('ignore'), ms); }
 ui.on('perm-cancel', id => { if (permQ && permQ.id === id) hidePerm(); });
-ui.on('perm-ask', q => {
+ui.on('perm-ask', askPerm);
+function askPerm(q) {
   permQ = q; permOn = true;
   if (toastOn) { clearTimeout(toastT); $('toast').hidden = true; toastOn = false; }
   const el = $('perm'); el.className = q.type;
@@ -733,24 +807,24 @@ ui.on('perm-ask', q => {
     const list = what.length > 1 ? what.slice(0, -1).join(L('، ', ', ')) + L(' و', ' and ') + what[what.length - 1] : what[0];
     el.innerHTML = `<span class="pi">${q.kinds.slice(0, 2).map(k => pIco(k)).join('')}</span>
       <span class="pt"><b>${esc(q.host)}</b> ${L('يبي يستخدم', 'wants to use')} ${esc(list)}</span>
-      <button class="pa" data-pc="allow">${L('سماح', 'Allow')}</button><button class="pb" data-pc="block">${L('رفض', 'Block')}</button>
+      <button class="pa" data-pc="allow">${L('سماح', 'Allow')}</button><button data-pc="block">${L('رفض', 'Block')}</button>
       <i class="pbar"></i>`;
     armPerm(PERM_MS);
   } else if (q.type === 'device') {
     el.innerHTML = `<div class="ph">${pIco(q.kind)}<span><b>${esc(q.host)}</b> ${L('يبي يتصل بـ', 'wants to connect to')} ${esc(pName(q.kind))}</span></div>
       <div class="pl">${q.devices.length ? q.devices.map(d => `<button class="pd" data-pick="${esc(d.id)}">${esc(d.name || d.id)}</button>`).join('') : `<div class="pn">${L('ما فيه أجهزة متصلة.', 'No devices found.')}</div>`}</div>
-      <div class="pf"><button class="pb" data-pc="ignore">${L('إلغاء', 'Cancel')}</button></div>`;
+      <div class="pf"><button data-pc="ignore">${L('إلغاء', 'Cancel')}</button></div>`;
   } else if (q.type === 'screen') {
     const screens = q.sources.filter(x => x.screen), winds = q.sources.filter(x => !x.screen);
-    const grid = arr => arr.map(x => `<button class="ps" data-pick="${esc(x.id)}" title="${esc(x.name)}">${x.thumb ? `<img src="${esc(x.thumb)}" alt="">` : '<span class="pe"></span>'}<span>${esc(x.name)}</span></button>`).join('');
+    const grid = arr => arr.map(x => `<button class="ps" data-pick="${esc(x.id)}" title="${esc(x.name)}">${x.thumb ? `<img src="${esc(x.thumb)}" alt="">` : '<span class="pe"></span>'}<span class="cut-off">${esc(x.name)}</span></button>`).join('');
     el.innerHTML = `<div class="ph">${pIco('screen')}<span><b>${esc(q.host)}</b> ${L('يبي يشوف شاشتك. اختر وش تشارك:', 'wants to see your screen. Choose what to share:')}</span></div>
       ${screens.length ? `<div class="pg-t">${L('الشاشة كاملة', 'Entire screen')}${q.audio ? ` <small>${L('(مع صوت الجهاز)', '(with computer sound)')}</small>` : ''}</div><div class="pg">${grid(screens)}</div>` : ''}
       ${winds.length ? `<div class="pg-t">${L('نافذة', 'A window')}</div><div class="pg">${grid(winds)}</div>` : ''}
-      <div class="pf"><button class="pb" data-pc="ignore">${L('إلغاء', 'Cancel')}</button></div>`;
+      <div class="pf"><button data-pc="ignore">${L('إلغاء', 'Cancel')}</button></div>`;
   }
   el.hidden = false;
   requestAnimationFrame(permFit);
-});
+}
 $('perm').addEventListener('click', e => {
   const c = e.target.closest('[data-pc]'); if (c) { permAnswer(c.dataset.pc); return; }
   const p = e.target.closest('[data-pick]'); if (p) permAnswer('allow', p.dataset.pick);
@@ -773,7 +847,7 @@ function drawPermChip() {
   b.title = L('انرفض: ', 'Blocked: ') + d.map(pName).join(L('، ', ', ')) + L(' — اضغط عشان تغيّر', ' — click to change');
 }
 $('permChip').onclick = () => (openKind === 'shield' ? closeDrop() : (closeDrop(), openDrop('shield', $('menuBtn'))));
-ui.on('state', drawPermChip);
+ui.on('page:state', drawPermChip);
 
 /* the site's permissions inside the shield panel */
 function permPanel() {

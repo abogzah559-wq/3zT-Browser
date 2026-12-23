@@ -69,6 +69,7 @@ const exists = f => fs.promises.stat(f).catch(() => null);
 class AdBlocker {
   constructor(dir) {
     this.dir = dir;
+    this.at = { url: '', host: '', site: '' };   // the page asked about last
     this.block = table(SEED.map(keyOf));   // block everywhere, every type
     this.block3p = table([]);         // block only when loaded by another site, every type
     this.typed = new Map();           // host -> [{ types: Set|null, tp: bool }] rules limited to some resource types
@@ -210,6 +211,12 @@ class AdBlocker {
     return false;
   }
 
+  /* the page's host and site, kept from one request to the next */
+  page(url) {
+    if (url !== this.at.url) { const host = AdBlocker.hostOf(url); this.at = { url, host, site: host && AdBlocker.site(host) }; }
+    return this.at;
+  }
+
   /* should this request be blocked? pageUrl = the page that is loading it, type = Electron resourceType */
   shouldBlock(url, pageUrl, type) {
     const host = AdBlocker.hostOf(url); if (!host) return false;
@@ -221,8 +228,8 @@ class AdBlocker {
         const i = h.indexOf('.'); h = i < 0 ? '' : h.slice(i + 1);
       }
     }
-    const page = AdBlocker.hostOf(pageUrl);
-    const thirdParty = !!page && AdBlocker.site(page) !== AdBlocker.site(host);
+    const { host: page, site: pageSite } = this.page(pageUrl);
+    const thirdParty = !!page && pageSite !== AdBlocker.site(host);
     // never block a site's own resources (e.g. visiting doubleclick.net itself)
     if (inTable(this.block, keys)) return !page || thirdParty;
     if (inTable(this.block3p, keys)) return thirdParty;

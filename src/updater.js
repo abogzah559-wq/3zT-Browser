@@ -223,8 +223,8 @@ function installOnQuit() {
     fs.writeFileSync(lockFile(), String(Date.now()));
     // remember what to show on the next start
     fs.writeFileSync(path.join(dir(), 'updated.json'), JSON.stringify({ from: app.getVersion(), to: pend.version, body: pend.body || '' }));
-    // the setup itself, silent; it waits for / closes what is left of this browser before replacing files
-    const child = spawn(pend.file, ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/NOCANCEL', '/CLOSEAPPLICATIONS'],
+    // the setup itself, silent; it waits until this browser has ended before it replaces a file
+    const child = spawn(pend.file, ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/NOCANCEL'],
       { detached: true, stdio: 'ignore', windowsHide: true });
     child.on('error', () => { try { fs.unlinkSync(lockFile()); } catch (x) {} });
     child.unref();
@@ -263,4 +263,4 @@ function start(opts = {}) {
   return true;
 }
 
-module.exports = { start, check, installOnQuit, settled, takeUpdated, installed, newer, notesFor, signedText };
+module.exports = { start, check, installOnQuit, settled, takeUpdated, installed, newer };
