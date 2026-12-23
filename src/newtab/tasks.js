@@ -25,16 +25,16 @@ async function refresh() {
   const rows = d.rows.slice().sort((a, b) => b.mem - a.mem);
   $('rows').innerHTML = rows.map(r => {
     const canSleep = r.kind === 'tab' && r.tabs && r.tabs.every(t => !t.active);
-    const icon = r.favicon ? `<img class="icon" src="${esc(r.favicon)}" alt="">` : `<span class="ph">${r.kind === 'tab' ? '◫' : ICON[r.kind] || '•'}</span>`;
+    const icon = r.favicon ? `<img src="${esc(r.favicon)}" alt="">` : `<span class="ic">${r.kind === 'tab' ? '◫' : ICON[r.kind] || '•'}</span>`;
     return `<tr class="${r.mem > 400 * 1048576 ? 'hot' : ''}">
-      <td><div class="name">${icon}<span class="t cut-off" title="${esc(r.name)}">${esc(r.name)}</span><span class="small muted">${esc((KIND[r.kind] || KIND.other)[lang === 'en' ? 1 : 0])}</span></div>
-        <div class="pb"><i style="--p:${Math.max(.02, r.mem / max).toFixed(3)}"></i></div></td>
+      <td><div class="name">${icon}<span class="t" title="${esc(r.name)}">${esc(r.name)}</span><span class="kind">${esc((KIND[r.kind] || KIND.other)[lang === 'en' ? 1 : 0])}</span></div>
+        <div class="bar"><i style="width:${Math.max(2, Math.round(r.mem / max * 100))}%"></i></div></td>
       <td class="num mem">${esc(mb(r.mem))}</td><td class="num">${esc(r.cpu.toFixed(1))}%</td><td class="num">${r.pid}</td>
       <td>${canSleep ? `<button data-sleep="${r.tabs.map(t => t.id).join(',')}">${L('نوّم', 'Sleep')}</button>` : ''}</td></tr>`;
   }).join('');
   $('sleep').innerHTML = d.sleeping.length
-    ? d.sleeping.map(t => `<div class="zz muted">💤 ${esc(t.title)}</div>`).join('')
-    : `<div class="zz muted">${L('ما فيه', 'None')}</div>`;
+    ? d.sleeping.map(t => `<div class="zz">💤 ${esc(t.title)}</div>`).join('')
+    : `<div class="zz">${L('ما فيه', 'None')}</div>`;
 }
 $('rows').addEventListener('click', async e => {
   const b = e.target.closest('[data-sleep]'); if (!b) return;

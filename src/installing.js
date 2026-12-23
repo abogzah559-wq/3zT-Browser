@@ -30,4 +30,4 @@ function waitIfInstalling(dir) {
   return true;
 }
 
-module.exports = { waitIfInstalling };
+module.exports = { quoteArg, waitIfInstalling };

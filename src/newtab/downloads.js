@@ -37,9 +37,9 @@ function status(r) {
 function buttons(r) {
   const b = (cmd, t, cls = '') => `<button data-c="${cmd}" class="${cls}">${t}</button>`;
   if (r.state === 'progressing') return (r.paused ? b('resume', L('استئناف', 'Resume')) : b('pause', L('إيقاف مؤقت', 'Pause'))) + b('cancel', L('إلغاء', 'Cancel'));
-  if (r.state === 'completed') return (r.exists !== false && /\.(mp4|webm|mov|m4v|mkv)$/i.test(r.name || '') ? b('trim', L('قص', 'Trim')) : '') + b('show', L('عرض في المجلد', 'Show in folder')) + b('remove', '✕', 'bare');
-  if (r.state === 'interrupted') return (r.canResume !== false && r.received ? b('resume', L('استئناف', 'Resume')) : '') + b('retry', L('إعادة المحاولة', 'Retry')) + b('remove', '✕', 'bare');
-  return b('retry', L('إعادة المحاولة', 'Retry')) + b('remove', '✕', 'bare');
+  if (r.state === 'completed') return (r.exists !== false && /\.(mp4|webm|mov|m4v|mkv)$/i.test(r.name || '') ? b('trim', L('قص', 'Trim')) : '') + b('show', L('عرض في المجلد', 'Show in folder')) + b('remove', '✕', 'x');
+  if (r.state === 'interrupted') return (r.canResume !== false && r.received ? b('resume', L('استئناف', 'Resume')) : '') + b('retry', L('إعادة المحاولة', 'Retry')) + b('remove', '✕', 'x');
+  return b('retry', L('إعادة المحاولة', 'Retry')) + b('remove', '✕', 'x');
 }
 function draw() {
   document.title = $('h').textContent = L('التنزيلات', 'Downloads');
@@ -59,12 +59,12 @@ function draw() {
     const [st, cls] = status(r);
     const pct = r.total ? Math.min(100, r.received / r.total * 100) : 0;
     const ext = ((r.name || '').split('.').pop() || '').slice(0, 4).toUpperCase();
-    h += `<div class="it box${r.state === 'completed' && r.exists === false ? ' gone' : ''}" data-id="${esc(r.id)}"${r.state === 'completed' && r.exists !== false ? ` draggable="true" title="${esc(L('اسحبه إلى موقع أو مجلد', 'Drag it onto a website or a folder'))}"` : ''}>
+    h += `<div class="it${r.state === 'completed' && r.exists === false ? ' gone' : ''}" data-id="${esc(r.id)}"${r.state === 'completed' && r.exists !== false ? ` draggable="true" title="${esc(L('اسحبه إلى موقع أو مجلد', 'Drag it onto a website or a folder'))}"` : ''}>
       <div class="ic">${icons.get(r.id) ? `<img src="${icons.get(r.id)}" alt="">` : `<span class="ph">${esc(ext)}</span>`}</div>
       <div class="tx"><div class="nm">${r.state === 'completed' ? `<a data-c="open">${esc(r.name)}</a>` : esc(r.name)}</div>
         <div class="src" title="${esc(r.url)}">${esc(r.url)}</div>
         <div class="st ${cls}">${esc(st)}</div>
-        ${r.state === 'progressing' ? `<div class="pb${r.paused ? ' paused' : ''}${r.total ? '' : ' ind'}"><i style="--p:${pct / 100}"></i></div>` : ''}</div>
+        ${r.state === 'progressing' ? `<div class="pb${r.paused ? ' paused' : ''}${r.total ? '' : ' ind'}"><i style="width:${pct}%"></i></div>` : ''}</div>
       <div class="acts">${buttons(r)}</div></div>`;
   }
   $('list').innerHTML = h;

@@ -5,32 +5,38 @@ const trimHooks = Object.assign({ done: () => {}, err: e => String(e || '') }, w
 const fileUrl = p => 'file:///' + String(p).replace(/\\/g, '/').split('/').map((s, i) => (i === 0 && /^[A-Za-z]:$/.test(s) ? s : encodeURIComponent(s))).join('/');
 (() => {
   const st = document.createElement('style'); st.textContent = `/* trimming */
-#trim{position:fixed;inset:0;background:var(--shade);display:grid;place-items:center;z-index:10}
-.tbox{width:min(760px,94vw);background:var(--panel);border:1px solid var(--line);border-radius:var(--r3);box-shadow:var(--s3);padding:16px}
-.tbox video{width:100%;max-height:52vh;background:var(--bg);border-radius:var(--r2);display:block}
-.tbox .tl{margin:14px 8px 4px}
-.ttm{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:6px}
-.ttm input{width:96px;direction:ltr;text-align:center}
-.ttm .len{color:var(--accent);font-weight:600}
-.mnote{font-size:var(--f1);color:var(--dim);margin-top:10px;line-height:1.7}
-.mnote.bad{color:var(--bad)}
-.tmode{display:flex;flex-direction:column;gap:4px;margin-top:12px}
-.tmode label{display:flex;gap:8px;align-items:flex-start;min-height:28px;cursor:pointer}
-.tmode input{accent-color:var(--accent);margin-top:4px}
-.tmode small{display:block;color:var(--dim);font-size:var(--f1)}
+#trim{position:fixed;inset:0;background:rgba(0,0,0,.72);display:grid;place-items:center;z-index:10}
+#trim[hidden]{display:none}
+.tbox{width:min(760px,94vw);background:#121218;border:1px solid var(--line);border-radius:16px;padding:16px}
+.tbox video{width:100%;max-height:52vh;background:#000;border-radius:10px;display:block}
+.tl{position:relative;height:34px;margin:14px 6px 4px}
+.tl .track{position:absolute;inset:14px 0;height:6px;border-radius:3px;background:rgba(255,255,255,.12)}
+.tl .sel{position:absolute;top:14px;height:6px;background:var(--acc);border-radius:3px}
+.tl input{position:absolute;inset:0;width:100%;margin:0;background:none;pointer-events:none;-webkit-appearance:none;appearance:none;height:34px}
+.tl input::-webkit-slider-thumb{pointer-events:auto;-webkit-appearance:none;width:16px;height:26px;border-radius:5px;background:#fff;cursor:ew-resize;border:2px solid var(--acc)}
+.tl input::-webkit-slider-runnable-track{background:none}
+.ttm{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px;margin-top:6px}
+.ttm input[type=text]{width:92px;padding:6px 8px;border-radius:8px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.05);color:#fff;font:inherit;direction:ltr;text-align:center}
+.ttm .len{color:var(--acc);font-weight:600}
+.mnote{font-size:12.5px;color:rgba(255,255,255,.55);margin-top:10px;line-height:1.7}
+.mnote.bad{color:#ff8a80}
+.tacts .go{background:#8ab4f8;color:#0b0b0f;border-color:transparent;font-weight:600}
+.tacts .go:disabled{opacity:.5;cursor:default}
+.tmode{display:flex;flex-direction:column;gap:6px;margin-top:12px;font-size:13px}
+.tmode label{display:flex;gap:8px;align-items:flex-start;cursor:pointer;color:#ddd}
+.tmode small{display:block;color:var(--muted);font-size:12px}
 .tacts{display:flex;gap:8px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap}
-.gap{flex:1}
 `; document.head.appendChild(st);
   document.body.insertAdjacentHTML('beforeend', `<div id="trim" hidden><div class="tbox">
   <video id="tv" controls preload="metadata"></video>
-  <div class="tl"><div class="track"></div><div class="range" id="tsel"></div><input type="range" id="ts" min="0" max="1000" value="0" step="1"><input type="range" id="te" min="0" max="1000" value="1000" step="1"></div>
-  <div class="ttm"><span id="tsL"></span><input type="text" id="tsi"><button id="tsNow"></button><span id="teL"></span><input type="text" id="tei"><button id="teNow"></button><span class="gap"></span><span id="tlenL"></span><span class="len" id="tlen"></span></div>
+  <div class="tl"><div class="track"></div><div class="sel" id="tsel"></div><input type="range" id="ts" min="0" max="1000" value="0" step="1"><input type="range" id="te" min="0" max="1000" value="1000" step="1"></div>
+  <div class="ttm"><span id="tsL"></span><input type="text" id="tsi"><button id="tsNow"></button><span id="teL"></span><input type="text" id="tei"><button id="teNow"></button><span style="flex:1"></span><span id="tlenL"></span><span class="len" id="tlen"></span></div>
   <div class="tmode">
     <label><input type="radio" name="tm" value="fast" checked><span><span id="tmF"></span><small id="tmFs"></small></span></label>
     <label><input type="radio" name="tm" value="exact"><span><span id="tmE"></span><small id="tmEs"></small></span></label>
   </div>
   <div class="mnote" id="tnote"></div>
-  <div class="tacts"><button id="tplay"></button><span class="gap"></span><button id="tcancel"></button><button id="twhole"></button><button class="pri" id="tsave"></button></div>
+  <div class="tacts"><button id="tplay"></button><span style="flex:1"></span><button id="tcancel"></button><button id="twhole"></button><button class="go" id="tsave"></button></div>
 </div></div>`);
 })();
 /* ================= trimming ================= */

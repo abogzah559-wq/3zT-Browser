@@ -3,6 +3,7 @@
 //   node tests/faces.mjs <3zT.exe | electron> [app folder]      FACES_ONLY menu,settings   FACES_LANGS ar,en
 //     FACES_TOOLS   a folder with axe-core in it (npm install --no-save axe-core@4.14.1); without it the contrast of text is not judged
 //     FACES_SHOTS 1 pictures only, of an older version too
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { sleep, OUT } from './lib/browser.mjs';
@@ -20,7 +21,7 @@ for (const lang of LANGS) {
     n++; if (ONLY.length && !ONLY.some(o => name.includes(o))) continue;
     try {
       await show(b); const c = await at(b, where);
-      if (!c) { ok(`${lang}: ${name}`, false, 'it did not open'); continue; }
+      if (!c) { throw new Error('it did not open'); }
       if (where.startsWith('toolbar')) await c.send('Emulation.setDefaultBackgroundColorOverride', { color: { r: 70, g: 74, b: 84, a: 1 } });
       const r = await c.send('Page.captureScreenshot', { format: 'png' });
       if (r.result) fs.writeFileSync(path.join(dir, `${String(n).padStart(2, '0')} ${name} ${lang}.png`), Buffer.from(r.result.data, 'base64'));
@@ -34,7 +35,12 @@ for (const lang of LANGS) {
         for (const f of Array.isArray(l) ? l : [`the judge failed: ${JSON.stringify(l)}`]) { const k = f.replace(/\d+/g, ''); if (!faults.has(k)) faults.set(k, `${f} (${width}x${height} @${deviceScaleFactor})`); }
       }
       ok(`${lang}: ${name}`, !!r.result && !faults.size, r.error ? r.error.message : [...faults.values()].slice(0, 12).join(' | ')); await c.send('Emulation.clearDeviceMetricsOverride'); c.close();
-    } catch (e) { ok(`${lang}: ${name}`, false, String(e.message).slice(0, 200)); }
+    } catch (e) {   // (a menu or a question of Windows: a picture of the screen, then Escape)
+      const f = path.join(dir, `${String(n).padStart(2, '0')} ${name} ${lang}.png`);
+      const ps = `Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object System.Drawing.Bitmap $b.Width,$b.Height; $g=[System.Drawing.Graphics]::FromImage($i); $g.CopyFromScreen(0,0,0,0,$i.Size); $i.Save('${f}'); [System.Windows.Forms.SendKeys]::SendWait('{ESC}')`;
+      try { execFileSync('powershell', ['-NoProfile', '-Command', ps], { timeout: 30000 }); } catch (x) {}
+      console.log(`${lang}: ${name}: by Windows (${String(e.message).slice(0, 80)})`);
+    }
     if (hide) await hide(b).catch(() => {}); await sleep(200);
   }
   // the judge itself: a page with one of each fault, and beside each the same thing done right

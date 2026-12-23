@@ -133,21 +133,13 @@ class DownloadManager {
     if (total - item.getReceivedBytes() < 2 * 1024 * 1024) return false;   // almost done anyway
     return this.aria.available();
   }
-  // the way out Chromium takes to this address: '' for straight there, a proxy, or null for one aria2 has no way through
-  async wayOut(ses, url) {
-    let p = ''; try { p = (await ses.resolveProxy(url)).split(';')[0].trim(); } catch (e) {}
-    return !p || /^direct$/i.test(p) ? '' : /^(proxy|http) \S+$/i.test(p) ? 'http://' + p.split(' ')[1] : null;
-  }
-  ariaOptions(rec, cookie, proxy) {
+  ariaOptions(rec, cookie) {
     const header = [];
     if (cookie) header.push('Cookie: ' + cookie);
     if (rec.referrer) header.push('Referer: ' + rec.referrer);
     return {
-      dir: path.dirname(rec.part), out: path.basename(rec.part), header, 'user-agent': rec.ua || '', ...(proxy ? { 'all-proxy': proxy } : {}),
+      dir: path.dirname(rec.part), out: path.basename(rec.part), header, 'user-agent': rec.ua || '',
       split: '16', 'max-connection-per-server': '16', 'min-split-size': '1M',
-      // big ones: every part right after the last one that was begun, so no connection runs out of work early (measured on
-      // seven networks: up to a third less time, where the line leaves room for it)
-      ...(rec.total >= 256 << 20 ? { 'min-split-size': '4M', 'stream-piece-selector': 'inorder' } : {}),
       'allow-overwrite': 'true', 'auto-file-renaming': 'false', 'max-tries': '5', 'retry-wait': '2',
       'connect-timeout': '15', timeout: '30', 'max-file-not-found': '2'
     };
@@ -168,11 +160,10 @@ class DownloadManager {
     let gid = null;
     try {
       item.pause();
-      const proxy = await this.wayOut(opts.ses, uri); if (proxy === null) return back('a proxy aria2 has no way through');
       await this.aria.start();
       own.part = this.free(rec.path + '.part', rec.id);
       Object.assign(rec, { part: own.part, ariaUrl: uri, referrer: /^https?:/i.test(opts.referrer || '') ? opts.referrer : '', ua: opts.ses.getUserAgent() });
-      gid = await this.aria.call('addUri', [uri], this.ariaOptions(rec, await this.cookieFor(opts.ses, uri), proxy));
+      gid = await this.aria.call('addUri', [uri], this.ariaOptions(rec, await this.cookieFor(opts.ses, uri)));
       for (let i = 0; i < 60; i++) {   // up to 15 s for the first bytes
         await new Promise(r => setTimeout(r, 250));
         const s = await this.aria.call('tellStatus', gid, ['status', 'totalLength', 'completedLength', 'errorMessage']);
@@ -208,11 +199,9 @@ class DownloadManager {
     Object.assign(rec, { state: 'progressing', paused: false, error: '' });
     const own = { id: rec.id, part: rec.part }, stopped = () => rec.state !== 'progressing' || !this.get(rec.id); this.beginning.add(own);
     try {
-      const proxy = await this.wayOut(ses, rec.ariaUrl || rec.url); if (proxy === null) throw new Error('proxy');
       await this.aria.start();
       const cookie = await this.cookieFor(ses, rec.ariaUrl || rec.url); if (stopped()) return this.dropPart(rec);
-      try { if (!fs.statSync(own.part + '.aria2').size) for (const f of [own.part, own.part + '.aria2']) fs.unlinkSync(f); } catch (e) {}   // (the disk was full: what it had is written down nowhere, so from the beginning)
-      const gid = await this.aria.call('addUri', [rec.ariaUrl || rec.url], { ...this.ariaOptions(rec, cookie, proxy), 'allow-overwrite': 'false', continue: 'true' });
+      const gid = await this.aria.call('addUri', [rec.ariaUrl || rec.url], { ...this.ariaOptions(rec, cookie), 'allow-overwrite': 'false', continue: 'true' });
       if (stopped()) return void await this.ariaDrop(gid, own);
       this.ariaLive.set(rec.id, { gid, rec });
       this.notify(rec, 'update');
@@ -423,4 +412,4 @@ function pickName(item, hint) {
   return n;
 }
 
-module.exports = { DownloadManager };
+module.exports = { DownloadManager, nameFromDisposition, pickName, safeName };

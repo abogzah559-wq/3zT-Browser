@@ -24,9 +24,9 @@ async function load() {
     if (d !== cur) { cur = d; html += `<h2>${esc(d)}</h2>`; }
     const tm = new Date(it.lastVisitTime).toLocaleTimeString(lang === 'en' ? 'en-GB' : 'ar-SA-u-nu-latn', { hour: '2-digit', minute: '2-digit' });
     let host = ''; try { host = new URL(it.url).hostname.replace(/^www\./, ''); } catch (e) {}
-    html += `<div class="it"><span class="tm small muted">${esc(tm)}</span>${it.favicon ? `<img class="icon" src="${esc(it.favicon)}" alt="">` : '<span class="ph"></span>'}
-      <a href="${esc(it.url)}">${esc(it.title || it.url)}</a><span class="host src">${esc(host)}</span>
-      <button class="bare del" data-url="${esc(it.url)}" title="${L('حذف', 'Remove')}">✕</button></div>`;
+    html += `<div class="it"><span class="tm">${esc(tm)}</span>${it.favicon ? `<img src="${esc(it.favicon)}" alt="">` : '<span class="ph"></span>'}
+      <a href="${esc(it.url)}">${esc(it.title || it.url)}</a><span class="host">${esc(host)}</span>
+      <button class="del" data-url="${esc(it.url)}" title="${L('حذف', 'Remove')}">✕</button></div>`;
   }
   $('list').innerHTML = html;
   $('empty').hidden = !!items.length;
@@ -37,7 +37,7 @@ $('list').addEventListener('click', async e => {
   await tzt.deleteHistory(b.dataset.url); load();
 });
 $('clear').onclick = async () => {
-  if (!await sure(L('مسح كل السجل؟', 'Clear all history?'), L('مسح', 'Clear'))) return;
+  if (!confirm(L('مسح كل السجل؟', 'Clear all history?'))) return;
   await tzt.clearHistory(); load();
 };
 speak(() => { texts(); load(); });

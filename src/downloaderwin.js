@@ -39,12 +39,14 @@ function open(url, partition) {
   mw.webContents.setWindowOpenHandler(d => { if (/^https?:/i.test(d.url)) { const w = host.wins.find(x => (x.private ? x.partition : null) === (partition || null)); if (w) { w.createTab(d.url); w.win.focus(); } else if (!partition) host.newWindow({ url: d.url }); } return { action: 'deny' }; });
   mw.once('ready-to-show', () => mw.show());
   for (const ev of ['maximize', 'unmaximize']) mw.on(ev, () => host.look(mw));
-  // closing it stops everything it started (after asking, if something is still downloading: its page asks)
-  let closeOk = false; mw.webContents.on('ipc-message', (e, ch) => { if (ch === 'media:leave') { closeOk = true; mw.close(); } });
+  // closing it stops everything it started (after asking, if something is still downloading)
+  let closeOk = false;
   mw.on('close', e => {
-    if (closeOk || host.quitting() || !media || !media.running(partition || null) || mw.webContents.isCrashed()) return;
+    if (closeOk || host.quitting() || !media || !media.running(partition || null)) return;
     e.preventDefault();
-    mw.webContents.send('media:leaving');
+    const r = dialog.showMessageBoxSync(mw, { type: 'question', buttons: [T('أوقفه وأقفل', 'Stop and close'), T('إلغاء', 'Cancel')], defaultId: 1, cancelId: 1, noLink: true,
+      title: '3zT', message: T('فيه تحميل شغال. توقفه وتقفل النافذة؟', 'A download is still running. Stop it and close?') });
+    if (r === 0) { closeOk = true; mw.close(); }
   });
   mw.on('closed', () => {
     for (const [k, v] of previewLinks) if (v.wc === id) previewLinks.delete(k);
