@@ -72,7 +72,12 @@ const picture = async c => {   // (a window that is just coming back has no pict
 /* the page as it is now, and the bar over it. -> the colour its white bar should have: white, unless Dark Reader (heavy
    profile) made the page over by itself; then its styles say what it wants, and nothing may change that a second time */
 async function judge(b, name, how, host) {
-  const c = await connect(await b.find(host)), [x, y, d] = JSON.parse(await c.ev(AT));
+  const c = await connect(await b.find(host)), at = await c.val(AT);
+  if (typeof at !== 'string') {   // (what is there instead is worth knowing)
+    count(`${name}, ${how}: the page is there`, false, `${host} ${at && at.evalError}; ${await c.ev(`[location.href, document.readyState, document.visibilityState, document.documentElement.outerHTML.slice(0, 300)].join(' ')`)}`);
+    c.close(); return null;
+  }
+  const [x, y, d] = JSON.parse(at);
   const style = async () => JSON.parse(await c.ev(`JSON.stringify(getComputedStyle(document.getElementById('bar')).backgroundColor.match(/\\d+/g).slice(0, 3).map(Number))`));
   // (Dark Reader starts when the machine lets it: on a page it is still to come to, up to 10 seconds more)
   if (KIND === 'heavy' && name === 'light') for (let i = 0; i < 20 && lum(await style()) >= 0.25; i++) await sleep(500);
@@ -111,7 +116,7 @@ for (let i = 0; i < REPEAT; i++) for (const name of names) {
     else if (how === 'resized') { await b.go(url(host)); for (let k = 0; k < 4; k++) { await sleep(250); await win(b, 'max'); } }
     else await b.go(url(host));
     await sleep(PAGES[name].wait); const want = await judge(b, name, how, host);
-    if (how === 'front' && PAGES[name].dark) await again(b, host, want);
+    if (want && how === 'front' && PAGES[name].dark) await again(b, host, want);
     const tb = await b.toolbar(); await tb.ev(`ui.send('tab', 'close', S.activeId), 1`); tb.close(); await sleep(500);
   }
 }
