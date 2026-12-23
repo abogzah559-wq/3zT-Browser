@@ -9,20 +9,24 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
+      - uses: actions/checkout@v4
       - name: What there is
         shell: pwsh
-        env: { GH_TOKEN: '${{ github.token }}' }
+        env: { GH_TOKEN: '${{ github.token }}', PYTHONIOENCODING: utf8 }
         run: |
-          foreach ($r in 'anefzaoui/misterdownloadmanager', 'aria2/aria2', 'Shopify/toxiproxy') {
-            "== $r"; gh api "repos/$r" --jq '[.license.spdx_id, .stargazers_count, .pushed_at, .created_at] | @tsv'
-            gh api "repos/$r/releases?per_page=4" --jq '.[] | [.tag_name, .prerelease, .published_at] | @tsv'
-            gh api "repos/$r/releases/latest" --jq '.assets[] | [.name, .size, .digest] | @tsv'
-          }
-          gh release download -R anefzaoui/misterdownloadmanager -p '*' -D mdm
-          Get-ChildItem mdm | Format-Table Name, Length
-          Get-ChildItem mdm -Filter *.zip | ForEach-Object { Expand-Archive $_.FullName "x\$($_.BaseName)" -Force }
-          Get-ChildItem x -Recurse -File | Format-Table FullName, Length
+          $PSNativeCommandUseErrorActionPreference = $false; $ErrorActionPreference = 'Continue'
+          gh release download v0.6.1 -R anefzaoui/misterdownloadmanager -p 'MisterDownloadManager-0.6.1-x64.zip' -p SHA256SUMS.txt -D mdm
+          (Get-FileHash mdm\*.zip).Hash.ToLower(); Select-String 'x64.zip' mdm\SHA256SUMS.txt | ForEach-Object Line
+          Expand-Archive mdm\*.zip x
+          Get-ChildItem x -Recurse -File | Where-Object { $_.FullName -notmatch 'extension' } | ForEach-Object { "$($_.Length) $($_.FullName.Substring($PWD.Path.Length))" }
           $cli = Get-ChildItem x -Recurse -Filter '*cli*.exe' | Select-Object -First 1 -ExpandProperty FullName
-          "CLI $cli"
-          if ($cli) { & $cli --version; & $cli --help; foreach ($c in 'get', 'resume', 'config') { "== $c"; & $cli $c --help } }
+          "CLI $cli"; & $cli --version; & $cli --help
+          foreach ($c in 'get', 'resume', 'pause', 'settings', 'config') { "== $c"; & $cli $c --help }
+          "== a try"
+          mkdir t | Out-Null; $b = [byte[]]::new(30MB); [Random]::new(1).NextBytes($b); [IO.File]::WriteAllBytes("$PWD\t\file.bin", $b)
+          $s = Start-Process node -ArgumentList '-e', '"const h=require(''http''),f=require(''fs'').readFileSync(''t/file.bin'');h.createServer((q,r)=>{const m=/bytes=(\d+)-(\d*)/.exec(q.headers.range||'''');console.log(q.method,q.url,JSON.stringify(q.headers));const a=m?+m[1]:0,b=m&&m[2]?+m[2]:f.length-1;r.writeHead(m?206:200,{''Accept-Ranges'':''bytes'',''Content-Length'':b-a+1,...(m?{''Content-Range'':`bytes ${a}-${b}/${f.length}`}:{})});r.end(q.method===''HEAD''?undefined:f.subarray(a,b+1))}).listen(8820)"' -PassThru -NoNewWindow -RedirectStandardOutput t\server.txt
+          Start-Sleep 2; mkdir t\in | Out-Null; Push-Location t\in
+          & $cli --json get http://127.0.0.1:8820/file.bin; "exit $LASTEXITCODE"; Pop-Location
+          Get-ChildItem t\in -Recurse | ForEach-Object { "$($_.Length) $($_.FullName)" }; Get-ChildItem "$env:USERPROFILE\Downloads", $env:APPDATA, $env:LOCALAPPDATA -Recurse -File -ErrorAction SilentlyContinue | Where-Object LastWriteTime -gt (Get-Date).AddMinutes(-2) | Select-Object -First 20 | ForEach-Object { "$($_.Length) $($_.FullName)" }
+          Get-Content t\server.txt | Select-Object -First 12; Stop-Process $s
           exit 0
