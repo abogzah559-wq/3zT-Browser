@@ -253,10 +253,16 @@ jobs:
       - env:
           TZT_PROFILE: ${{ runner.temp }}\profile
         run: node tests/menus.mjs "${{ steps.app.outputs.exe }}"
+      - uses: ./.github/actions/electron
       - if: always()
+        shell: bash
         env:
+          GH_TOKEN: ${{ github.token }}
           TZT_PROFILE: ${{ runner.temp }}\profile-frames
-        run: node tests/frames.mjs "${{ steps.app.outputs.exe }}"
+        run: |
+          git fetch -q --depth=1 origin "$(gh api 'repos/${{ github.repository }}/releases/latest' --jq .tag_name)"
+          git worktree add -q ../last FETCH_HEAD
+          node tests/frames.mjs "${{ steps.app.outputs.exe }}" "" electron-bin/electron.exe ../last
 
   layout:
     name: The TikTok layout while the window changes size
