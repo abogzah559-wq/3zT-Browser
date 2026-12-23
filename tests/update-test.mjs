@@ -127,7 +127,7 @@ async function open() {
   // a person runs it: it asks for the browser to be closed, and goes on when it is
   const log = OUT + '/by-hand.log', said = () => { try { return fs.readFileSync(log, 'utf8'); } catch (e) { return ''; } }, asked = () => said().split('3zT is still running').length - 1;
   const press = name => { const r = JSON.parse(execFileSync('python', [fileURLToPath(new URL('lib/press.py', import.meta.url)), '3zt-browser-setup', name]).toString()); if (r.pressed) console.log('pressed', name); return r; };
-  let last;
+  let last; fs.rmSync(log, { force: true });   // (of a run before this one)
   const copy = `${TEMP}/3zT-Browser-Setup.exe`; fs.copyFileSync(nextSetup, copy);   // (the name people download)
   const hand = spawn(copy, ['/SP-', '/LANG=en', '/LOG=' + log], { stdio: 'ignore' });
   await poll(() => { if (!asked()) for (const b of ['Next', 'Install']) if ((last = press(b)).pressed) break; return asked(); }, 60000, 1500);
@@ -137,7 +137,9 @@ async function open() {
   await close(); press('OK');   // (at once: its helper programs may still be ending)
   ok('by hand: the browser closed, it goes on', await poll(() => version() === nextVer && /Installation process succeeded/.test(said()), 120000), version());
   await poll(() => press('Finish').pressed, 20000, 1000);
-  ok('by hand: the browser opens at the end', !!await poll(() => main(), 20000) && await poll(() => hand.exitCode !== null, 20000), JSON.stringify(last).slice(0, 300));
+  if (hand.exitCode === null) await poll(() => hand.exitCode !== null, 20000);
+  ok('by hand: the browser opens at the end', !!await poll(() => main(), 20000) && hand.exitCode === 0, `exit code ${hand.exitCode}, ${JSON.stringify(last).slice(0, 300)}`);
+  if (hand.exitCode === null) execFileSync('taskkill', ['/T', '/F', '/PID', String(hand.pid)], { stdio: 'ignore' });   // (left open, it would keep every later setup out)
   await sleep(3000); await close();
 }
 
