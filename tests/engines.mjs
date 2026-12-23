@@ -1,5 +1,6 @@
 // aria2 with 3zT's settings against another download program, on networks written down below. Windows (test machines).
 //   node tests/engines.mjs <net> <aria2c.exe> <other-cli.exe> [toxiproxy-server.exe]     ROUNDS (5), SIZES (MB, "1024,20")
+//   net "real": public files, URLS "name=url name=url"; nobody says what they should be, so what the programs got is compared
 // Each download is a program of its own, started cold; the order turns from round to round. The file's bytes are
 // different everywhere, and what arrives is compared by SHA-256.
 import { spawn, execFileSync } from 'node:child_process';
@@ -9,14 +10,19 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const [net, aria, other, toxi] = process.argv.slice(2), ROUNDS = +process.env.ROUNDS || 5, SIZES = (process.env.SIZES || '1024,20').split(',').map(Number), MB = 1024 * 1024;
+const [net, aria, other, toxi] = process.argv.slice(2), ROUNDS = +process.env.ROUNDS || 5, REAL = net === 'real' ? Object.fromEntries(process.env.URLS.trim().split(/\s+/).map(u => [u.slice(0, u.indexOf('=')), u.slice(u.indexOf('=') + 1)])) : null, SIZES = REAL ? Object.keys(REAL) : (process.env.SIZES || '1024,20').split(',').map(Number), MB = 1024 * 1024;
 const HERE = path.dirname(fileURLToPath(import.meta.url)), OUT = path.join(HERE, 'out'), WORK = path.resolve('work'); fs.mkdirSync(OUT, { recursive: true }); fs.rmSync(WORK, { recursive: true, force: true }); fs.mkdirSync(WORK);
 const sleep = ms => new Promise(r => setTimeout(r, ms)), median = l => [...l].sort((a, b) => a - b)[l.length >> 1];
 const sha = f => new Promise((yes, no) => { const h = crypto.createHash('sha256'); fs.createReadStream(f, { highWaterMark: 4 * MB }).on('data', d => h.update(d)).on('end', () => yes(h.digest('hex'))).on('error', no); });
 
 /* the files: a stream cipher over zeros, so no two parts are alike */
 const files = {};
-for (const mb of SIZES) {
+for (const mb of REAL ? [...SIZES] : []) {
+  const r = await fetch(REAL[mb], { headers: { Range: 'bytes=0-0' } }), size = +(/\/(\d+)$/.exec(r.headers.get('content-range') || '') || [])[1]; await r.arrayBuffer();
+  console.log(`${mb}: ${r.status}, ${(size / MB).toFixed(1)} MB, from ${new URL(r.url).host}`); if (r.status !== 206 || !size) { console.log('no parts from there: left out'); SIZES.splice(SIZES.indexOf(mb), 1); continue; }
+  files[`/file-${mb}.bin`] = { size };
+}
+for (const mb of REAL ? [] : SIZES) {
   const name = `file-${mb}.bin`, p = path.join(WORK, name), fd = fs.openSync(p, 'w'), c = crypto.createCipheriv('aes-128-ctr', Buffer.alloc(16, mb & 255), Buffer.alloc(16)), zero = Buffer.alloc(4 * MB);
   for (let left = mb; left > 0; left -= 4) fs.writeSync(fd, c.update(zero.subarray(0, Math.min(4, left) * MB))); fs.closeSync(fd);
   files['/' + name] = { p, size: mb * MB, sha: await sha(p) };
@@ -58,12 +64,12 @@ const ENGINES = {
 const only = (process.env.ENGINES || 'aria2 16,mdm 8,mdm 16').split(','), rows = [];
 for (const mb of SIZES) for (let i = 0; i < ROUNDS; i++) for (const e of (i % 2 ? [...only].reverse() : only)) {
   const dir = path.join(WORK, 'in'); fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir); most = 0;
-  const [exe, ...args] = ENGINES[e](`http://127.0.0.1:${port}/file-${mb}.bin`, dir, 'got.bin'), limit = net === 'n3' ? 400 : 300;
+  const [exe, ...args] = ENGINES[e](REAL ? REAL[mb] : `http://127.0.0.1:${port}/file-${mb}.bin`, dir, 'got.bin'), limit = net === 'n3' ? 400 : 300;
   const res = JSON.parse(await new Promise(y => { let s = ''; const c = spawn(process.platform === 'win32' ? 'python' : 'python3', [path.join(HERE, 'lib', 'timed.py'), String(limit), exe, ...args], { stdio: ['ignore', 'pipe', 'inherit'] }); c.stdout.on('data', d => (s += d)); c.on('close', () => y(s)); }));
-  const got = fs.readdirSync(dir).filter(n => !/\.(aria2|json|mdm|part)$/.test(n)), good = got.length === 1 && await sha(path.join(dir, got[0])) === files[`/file-${mb}.bin`].sha;
+  const got = fs.readdirSync(dir).filter(n => !/\.(aria2|json|mdm|part)$/.test(n)), is = files[`/file-${mb}.bin`], what = got.length === 1 ? await sha(path.join(dir, got[0])) : '', good = got.length === 1 && what === (is.sha || (is.sha = fs.statSync(path.join(dir, got[0])).size === is.size ? what : 'none'));
   rows.push({ net, mb, engine: e, round: i, s: +(res.ms / 1000).toFixed(2), cpu: res.cpu, peak: res.peak, all: res.all, left: res.left, exit: res.exit, good, connections: most }); console.log(JSON.stringify(rows.at(-1)) + (good ? '' : `  WRONG: ${fs.readdirSync(dir).join()} ${res.tail}`));
 }
 fs.writeFileSync(path.join(OUT, `${process.env.OUT_NAME || "engines"}-${net}.json`), JSON.stringify(rows, null, 1));
 console.log(`\n${net}\nMB | engine | seconds (median) | MB/s | CPU s | peak MB | connections | whole`);
-for (const mb of SIZES) for (const e of only) { const l = rows.filter(r => r.mb === mb && r.engine === e), s = median(l.map(r => r.s)); console.log([mb, e, s, (mb / s).toFixed(1), median(l.map(r => r.cpu)), median(l.map(r => r.peak)), Math.max(...l.map(r => r.connections)), `${l.filter(r => r.good).length}/${l.length}`].join(' | ')); }
+for (const mb of SIZES) for (const e of only) { const l = rows.filter(r => r.mb === mb && r.engine === e), s = median(l.map(r => r.s)); console.log([mb, e, s, ((REAL ? files[`/file-${mb}.bin`].size / MB : mb) / s).toFixed(1), median(l.map(r => r.cpu)), median(l.map(r => r.peak)), Math.max(...l.map(r => r.connections)), `${l.filter(r => r.good).length}/${l.length}`].join(' | ')); }
 process.exit();

@@ -9,7 +9,7 @@ jobs:
     name: ${{ matrix.net }}
     runs-on: windows-latest
     timeout-minutes: 180
-    strategy: { fail-fast: false, matrix: { net: [n1, n2, n3, n4, n5, n6, n7] } }
+    strategy: { fail-fast: false, matrix: { net: [n1, n2, n3, n4, n5, n6, n7, real] } }
     steps:
       - uses: actions/checkout@v4
       - name: The programs
@@ -31,9 +31,21 @@ jobs:
         shell: bash
         run: |
           mkdir alone && cp tools/mdm/misterdownloadmanager-cli.exe alone/ && cd alone && (./misterdownloadmanager-cli.exe --version; ./misterdownloadmanager-cli.exe get https://github.com/robots.txt; echo "exit $?"; ls -la) || true
-      - name: aria2 with other settings
+      - name: Middle sizes
+        if: matrix.net != 'real'
         run: node tests/engines.mjs ${{ matrix.net }} tools/aria2c.exe tools/mdm/misterdownloadmanager-cli.exe tools/toxiproxy-server-windows-amd64.exe
-        env: { ROUNDS: 5, ENGINES: 'aria2 16,aria2 inorder,inorder 8,inorder cache 64M,inorder trunc,inorder 4M parts,mdm 8', OUT_NAME: second }
+        env: { ROUNDS: 5, SIZES: '300,70', ENGINES: 'aria2 16,aria2 inorder,inorder 4M parts,mdm 8', OUT_NAME: third }
+      - name: Public files
+        if: matrix.net == 'real'
+        run: node tests/engines.mjs real tools/aria2c.exe tools/mdm/misterdownloadmanager-cli.exe
+        env:
+          ROUNDS: 3
+          ENGINES: 'aria2 16,inorder 4M parts,mdm 8'
+          OUT_NAME: third
+          URLS: >-
+            iso=https://cdimage.debian.org/cdimage/archive/12.7.0/amd64/iso-cd/debian-12.7.0-amd64-netinst.iso
+            github=https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz
+            cdn=https://dl.google.com/android/repository/android-ndk-r26d-windows.zip
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'engines-${{ matrix.net }}', path: tests/out/*.json }
