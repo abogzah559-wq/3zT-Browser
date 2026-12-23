@@ -108,7 +108,7 @@ function listen(ses) {
   ses.webRequest.onBeforeSendHeaders(every ? { urls: WEB } : { urls: WEB, types: ['mainFrame', 'subFrame'] }, (d, cb) => {
     const h = d.requestHeaders;
     if (s.bare.delete(d.id)) listen(ses);
-    if (h['Sec-Purpose'] && leaves(d, h)) return cb({ cancel: true });
+    if (d.resourceType === 'mainFrame' && h['Sec-Purpose'] && leaves(d, h)) return cb({ cancel: true });   // (what a page loads ahead for itself, scripts for the next one, is its own business)
     if (SIGNIN_HOST.test(hostOf(d.url))) {
       h['User-Agent'] = FIREFOX_UA;
       for (const k of Object.keys(h)) if (/^sec-ch-ua/i.test(k)) delete h[k];   // Firefox sends no client hints

@@ -91,4 +91,18 @@ const last = big('end.zip'); put('end.zip', 'mine'); let third; jobs.set(last.id
 dl.ariaWatch(); for (let i = 0; i < 60 && !third; i++) await new Promise(r => setTimeout(r, 100));
 ok('three of a name at the last moment: three files', last.state === 'completed' && last.name === 'end (1).zip' && fs.readFileSync(last.path, 'utf8') === last.id && fs.readFileSync(at('end.zip'), 'utf8') === 'mine' && third.name === 'end (2).zip', `${last.name}, ${third && third.name}`);
 
+/* the disk was full: aria2's notes then speak of parts that are not in the file */
+{ const call = aria.call, left = []; aria.call = async (m, a, o) => { if (m !== 'addUri') return call(m, a); left.push(has(path.basename(o.out))); return 'g' + left.length; };
+  const breaks = async (name, code, text) => { const r = big(name); put(name + '.part.aria2', 'notes'); jobs.set(r.id, { status: 'error', totalLength: '9', completedLength: '3', errorCode: code, errorMessage: text }); dl.ariaWatch(); for (let i = 0; i < 40 && r.state !== 'interrupted'; i++) await new Promise(y => setTimeout(y, 50)); return r; };
+  const full = await breaks('full.zip', '9', 'Write disk cache flush failure index=12'), net = await breaks('net.zip', '6', 'Network problem has occurred.'), was = stops(big('was.zip')); was.error = 'Write disk cache flush failure index=3'; put('was.zip.part.aria2', 'notes');
+  for (const r of [full, net, was]) await dl.ariaAction(r, 'resume', ses); aria.call = call;
+  ok('stopped by a full disk: it begins again, where a network that broke off is gone on from', left.join() === 'false,true,false' && !full.torn && !was.torn, left.join()); for (const r of [full, net, was]) dl.ariaLive.delete(r.id); }
+/* aria2 is about to end because everything is paused, and one of them is told to go on in that moment */
+{ const call = aria.call, end = aria.shutdown, timer = globalThis.setTimeout; let ended = 0; aria.shutdown = async () => { ended++; }; for (const r of dl.list()) r.paused = true;
+  const r = big('sleepy.zip'); globalThis.setTimeout = (f, ms, ...a) => timer(f, ms === 45000 ? 60 : ms, ...a);
+  aria.call = async (m, ...a) => { if (m === 'unpause') await new Promise(y => timer(y, 150)); return call(m, ...a); };
+  await dl.ariaAction(r, 'pause'); for (const x of dl.ariaLive.values()) x.rec.paused = true; dl.ariaRest(); await dl.ariaAction(r, 'resume', ses);
+  ok('told to go on just as aria2 is about to end: it stays, and goes on', !ended && !r.paused && dl.ariaLive.has(r.id), `ended ${ended} times`);
+  await dl.ariaAction(r, 'pause'); aria.call = async (m, ...a) => { if (m === 'unpause') throw new Error('no answer'); return call(m, ...a); }; await dl.ariaAction(r, 'resume', ses); await new Promise(y => timer(y, 200));
+  ok('and ends all the same when it did not go on', ended === 1 && r.paused, `ended ${ended} times`); globalThis.setTimeout = timer; Object.assign(aria, { call, shutdown: end }); }
 clearInterval(dl.ariaTimer); fs.rmSync(dir, { recursive: true, force: true }); process.exit(report('downloads'));

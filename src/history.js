@@ -37,6 +37,7 @@ class History {
     this.lines = ''; this.timer = null; this.writing = Promise.resolve();
     this.changed = null;                 // the visit whose title or time changed since it was written
     this.long = 0;                       // lines in the file
+    this.shown = new Promise(r => app.once('3zt-shown', r));
     this.blind = false;                  // the file is there and could not be read: it is not written anew then
     this.whole = new Writer(this.file, () => this.list.map(x => line(x)).join(''), { again: () => this.rewrite() });
     this.ready = this.load().catch(e => { console.error('history', e.message); this.list = this.list || []; });
@@ -53,8 +54,12 @@ class History {
     for (const f of this.early.splice(0)) f();
     this.cut();
     if (this.blind) return;
-    if (old) { await this.rewrite(); if (!this.whole.changed) await fs.promises.rename(this.before, this.before + '.bak').catch(e => console.error('history', e.message)); }
-    else if (lines > MANY) await this.rewrite();
+    // (once a window is there: a version that cannot start leaves the file as it was for the one that is put back)
+    if (old) this.moved = this.shown.then(() => this.rewrite()).then(() => { if (!this.whole.changed) return fs.promises.rename(this.before, this.before + '.bak'); }).catch(e => { if (e.code !== 'ENOENT') console.error('history', e.message); });
+    else {   // (what an earlier start put aside: every visit in it is in this file since then)
+      this.moved = this.shown.then(() => fs.promises.rm(this.before + '.bak', { force: true })).catch(() => {});
+      if (lines > MANY) await this.rewrite();
+    }
   }
   /* the file of the versions before this one: once, and again after a version from then was used in between */
   merge(list, old) {
@@ -89,8 +94,8 @@ class History {
   }
   async clear() { await this.ready; await this.keep([]); }
   async keep(list) {
-    this.list = list; this.blind = false; await this.rewrite();
-    this.old = [this.before, this.before + '.bak']; await this.forget();
+    this.list = list; this.blind = false; this.whole.changed = true; this.old = [this.before, this.before + '.bak'];   // (first: the browser may close now)
+    await this.rewrite(); await this.forget();
   }
   /* what is deleted is not left in the files of the versions before this one either; one that is held: again when the browser closes */
   async forget() { for (const f of [...this.old]) try { await fs.promises.rm(f, { force: true }); this.old = this.old.filter(x => x !== f); } catch (e) { console.error('history', e.message); } }
