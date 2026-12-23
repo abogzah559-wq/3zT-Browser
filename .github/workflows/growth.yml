@@ -1,20 +1,23 @@
-name: What grows in a long session
-on: { push: { branches: ['check/growth*'] } }
+name: What grows with every tab
+on: { push: { branches: ['check/tabgrowth*'] } }
 permissions: { contents: read }
 jobs:
   growth:
     runs-on: windows-latest
-    timeout-minutes: 230
-    strategy: { fail-fast: false, matrix: { kind: [clean, heavy, noext] } }
+    timeout-minutes: 90
+    strategy: { fail-fast: false, matrix: { kind: [heavy, noext, bare, bareext] } }
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/electron
       - shell: bash
-        env: { TZT_PROFILE: '${{ runner.temp }}\profile', MINUTES: 180, ONLY_MEASURE: 1 }
+        env: { TZT_PROFILE: '${{ runner.temp }}\profile' }
         run: |
-          k=${{ matrix.kind }}
-          if [ $k = noext ]; then export NOEXT=1 PROFILE=heavy; else export PROFILE=$k; fi
-          node tests/soak.mjs .
+          mkdir -p tests/out; case ${{ matrix.kind }} in
+            heavy) PROFILE=heavy node tests/fast.mjs 9481 150 ;;
+            noext) PROFILE=heavy NOEXT=1 node tests/fast.mjs 9481 150 ;;
+            bare) node tests/bare.mjs 9483 150 ;;
+            bareext) WITHEXT=1 node tests/bare.mjs 9483 150 ;;
+          esac
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: 'growth-${{ matrix.kind }}', path: tests/out/ }
+        with: { name: 'tabgrowth-${{ matrix.kind }}', path: tests/out/ }
