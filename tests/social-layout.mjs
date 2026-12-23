@@ -25,15 +25,15 @@ const RESTLESS = `<style>[data-e2e="anchoring-player-column"]{transition:width .
 const MENU = `<div id="menu" style="position:fixed;left:0;top:0;height:100%;background:#222;z-index:9"><div class="css-1-DivToggleTrigger" style="width:20px;height:20px;background:#fff"></div></div><script>{
   const m = document.getElementById('menu'); let small = false; const fit = () => { m.style.width = innerWidth > 1300 && !small ? '240px' : '72px'; }; addEventListener('resize', fit); fit(); m.firstChild.onclick = () => { small = !small; fit(); }; }</script>`;
 const srv = http.createServer((q, r) => { r.setHeader('Content-Type', 'text/html; charset=utf-8'); r.end(PAGE + (q.url.includes('restless') ? RESTLESS : q.url.includes('menu') ? MENU : '')); }).listen(8804, '127.0.0.1');
-const WATCH = `(() => { const n = window.__n = { placed: 0, marks: 0, moves: 0, batches: 0, log: [] }, de = document.documentElement; let on = de.classList.contains('tzt-placed'), st = '';
+const WATCH = `(() => { const n = window.__n = { placed: 0, marks: 0, moves: 0, batches: 0, log: [] }, de = document.documentElement; let on = de.classList.contains('tzt-placed'), st = ''; addEventListener('resize', () => { window.__t0 = performance.now(); }, true);
   const vars = () => [...de.style].filter(k => k.startsWith('--tzt-')).map(k => k + de.style.getPropertyValue(k)).join(); st = vars();
   new MutationObserver(list => { let hit = false; for (const m of list) if (m.attributeName === 'data-tzt-part') { n.marks++; hit = true; }
-    const now = de.classList.contains('tzt-placed'), v = vars(); if (now !== on) { on = now; n.placed++; hit = true; } if (v !== st) { st = v; n.moves++; hit = true; } if (hit) n.batches++; })
+    const now = de.classList.contains('tzt-placed'), v = vars(); if (now !== on) { on = now; n.placed++; hit = true; } if (v !== st) { n.log.push([Math.round(performance.now() - (window.__t0 || 0)), st, v]); st = v; n.moves++; hit = true; } if (hit) n.batches++; })
     .observe(document, { subtree: true, attributes: true, attributeFilter: ['data-tzt-part', 'class', 'style'] }); return 1; })()`;
 // (a real page) how long after the window's change its own video and bar still move
 const LATE = `(() => { let t0 = 0, last = ''; window.__late = []; addEventListener('resize', () => { t0 = performance.now(); __late.push(0); });
   const f = () => { const s = [...document.querySelectorAll('[data-e2e="anchoring-playback-chrome"], video')].map(e => { const r = e.getBoundingClientRect(); return [r.left, r.width, r.bottom].map(Math.round); }).join(); if (s !== last) { last = s; if (__late.length) __late[__late.length - 1] = Math.round(performance.now() - t0); } requestAnimationFrame(f); }; f(); return 1; })()`;
-const take = c => c.ev('(() => { const r = JSON.stringify(window.__n); Object.assign(window.__n, { placed: 0, marks: 0, moves: 0, batches: 0 }); return r; })()').then(JSON.parse);
+const take = c => c.ev('(() => { const r = JSON.stringify(window.__n); Object.assign(window.__n, { placed: 0, marks: 0, moves: 0, batches: 0, log: [] }); return r; })()').then(JSON.parse);
 
 for (const scale of (process.env.SCALES || '1,1.25,1.5').split(',')) for (const restless of process.env.SITE ? [false] : [false, true]) {
   const name = `scale ${scale}${restless ? ', a page that does not sit still' : ''}`, url = SITE + (restless ? '?restless' : '');
@@ -59,11 +59,12 @@ for (const scale of (process.env.SCALES || '1,1.25,1.5').split(',')) for (const 
   { const height = h => c.send('Emulation.setDeviceMetricsOverride', { width: 1456, height: h, deviceScaleFactor: 0, mobile: false }), seen = []; let more = 0, flips = 0;
     await height(760); await sleep(900); await take(c);
     for (const h of [680, 600, 540, 500, 470, 440, 410, 380, 410, 440, 480, 540, 600, 680, 760]) {
-      await height(h); await sleep(900); const n = await take(c); flips += n.placed; if (n.placed > 1 || n.moves > 1) more++;
+      await height(h); await sleep(900); const n = await take(c); flips += n.placed; if (n.placed > 1 || n.moves > 1) more++; console.log('LOW', h, n.placed, n.moves, JSON.stringify(n.log));
       seen.push([h, await c.ev(`(() => { const r = [...document.querySelectorAll('[data-tzt-part="actions"], [data-tzt-part="caption"]')].map(e => Math.round(e.getBoundingClientRect().top)); return document.documentElement.classList.contains('tzt-placed') ? r.join('/') : 'own'; })()`)]);
     }
     const own = seen.filter(x => x[1] === 'own').map(x => x[0]);
     ok(`${name}: a low window keeps the layout down to 430 high`, !more && flips === 2 && own.join() === '410,380,410,440', `${flips} times, ${more} with more than one change; top of the buttons/caption: ${seen.map(x => x.join(':')).join(' ')}`); await height(760); await sleep(900); }
+  if (process.env.SITE) for (let k = 0; k < 4; k++) for (const h of [500, 440, 410, 380, 410, 440, 480, 540, 760]) { await c.send('Emulation.setDeviceMetricsOverride', { width: 1456, height: h, deviceScaleFactor: 0, mobile: false }); await sleep(900); const n = await take(c); console.log('LOW again', k, h, n.placed, n.moves, JSON.stringify(n.log)); }
   if (process.env.SITE) {
     console.log('ms after each change of the window in which the page still moved:', await c.ev('JSON.stringify(__late)')); fs.mkdirSync(OUT, { recursive: true });
     // which of the names 3zT looks for are on the page, and what is in the head of its side menu
