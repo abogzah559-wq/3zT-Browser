@@ -45,6 +45,11 @@ ok('no window yet (a version that may not start): the file of the version before
 shown = true; for (const f of waits.splice(0)) f(); await h.moved; ok('with the first window it is taken over', lines() === 4 && !fs.existsSync(old) && fs.existsSync(old + '.bak')); h.end();
 shown = false; h = new History(); await h.ready; await sleep(50); const kept = fs.existsSync(old + '.bak'); shown = true; for (const f of waits.splice(0)) f(); await h.moved; h.end();
 ok('and the one put aside goes the next time, once there is a window', kept && !fs.existsSync(old + '.bak') && lines() === 4);
+for (const when of ['after the first try', 'during the first try', '']) {
+  const all = !when; fresh(); fs.writeFileSync(old, three); free = held('writeFile', file + '.tmp'); const sync = fs.writeFileSync; fs.writeFileSync = (f, ...a) => { if (f === file + '.end') throw new Error('ENOSPC'); return sync(f, ...a); };
+  h = new History(); await h.ready; if (when !== 'during the first try') await h.moved; if (all) await h.clear(); else await h.remove('https://w/o2'); await h.moved; h.end(); free(); fs.writeFileSync = sync; const is = await urls();
+  ok(`the disk is full, and ${all ? 'the history is cleared: nothing comes back' : `one page is deleted ${when}: the others are there`}`, all ? is === '' && !fs.existsSync(old) : /o1 .*o3 /.test(is), is);
+}
 for (const busy of [false, true]) {
   fresh(); fs.writeFileSync(old, three); h = new History(); await h.ready; await h.moved; if (busy) { h.add('https://w/a', 'A'); h.flush(); } h.clear(); await Promise.resolve(); await Promise.resolve(); h.end(); await sleep(100);
   ok(`cleared${busy ? ' while a visit was written' : ''}, and the browser closes in the same moment: nothing comes back`, await urls() === '', await urls());

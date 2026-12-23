@@ -216,7 +216,7 @@ class DownloadManager {
       await this.aria.start();
       const cookie = await this.cookieFor(ses, rec.ariaUrl || rec.url); if (stopped()) return this.dropPart(rec);
       try { if (!fs.statSync(own.part + '.aria2').size) rec.torn = true; } catch (e) {}
-      if (rec.torn) for (const f of [own.part, own.part + '.aria2']) fs.rmSync(f, { force: true });
+      if (rec.torn || !rec.part) { this.dropPart(rec); rec.part = own.part = this.free(rec.path + '.part', rec.id); }   // (another one can have that name by now)
       const gid = await this.aria.call('addUri', [rec.ariaUrl || rec.url], { ...this.ariaOptions(rec, cookie, proxy), 'allow-overwrite': 'false', continue: 'true' });
       if (stopped()) return void await this.ariaDrop(gid, own);
       this.ariaLive.set(rec.id, { gid, rec }); rec.torn = false;
@@ -255,7 +255,7 @@ class DownloadManager {
             this.store.save(); this.notify(rec, 'done');
           } else if (s.status === 'error' || s.status === 'removed') {
             this.ariaLive.delete(id);
-            if (s.status === 'error') { Object.assign(rec, { state: 'interrupted', canResume: true, error: s.errorMessage || '', torn: UNWRITTEN(s.errorCode, s.errorMessage), speed: 0, paused: false, end: Date.now() }); this.lost(rec); this.store.save(); this.notify(rec, 'done'); }
+            if (s.status === 'error') { Object.assign(rec, { state: 'interrupted', canResume: true, error: s.errorMessage || '', torn: UNWRITTEN(s.errorCode, s.errorMessage), speed: 0, paused: false, end: Date.now() }); if (rec.torn) this.dropPart(rec); this.lost(rec); this.store.save(); this.notify(rec, 'done'); }   // (torn: at once, the list may not fit on that disk either)
             try { await this.aria.call('removeDownloadResult', gid); } catch (e) {}
           } else this.notify(rec, 'update');
         }
@@ -376,7 +376,7 @@ class DownloadManager {
     const part = r.part, name = part.toLowerCase(); r.part = '';   // (from now on nothing there is this one's)
     const others = [...this.store.data, ...[...this.ariaLive.values()].map(x => x.rec), ...this.beginning];
     if (others.some(x => x.id !== r.id && x.part && x.part.toLowerCase() === name && x.state !== 'completed' && x.state !== 'cancelled')) return;
-    for (const f of [part, part + '.aria2']) { try { fs.unlinkSync(f); } catch (e) {} }
+    for (const f of [part, part + '.aria2']) try { fs.unlinkSync(f); } catch (e) { if (f === part && e.code !== 'ENOENT') r.part = part; }   // (held by another program: later)
   }
   T(ar, en) { return this.settings.data.lang === 'en' ? en : ar; }
 }

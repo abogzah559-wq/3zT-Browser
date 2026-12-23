@@ -55,9 +55,12 @@ class History {
     this.cut();
     if (this.blind) return;
     // (once a window is there: a version that cannot start leaves the file as it was for the one that is put back)
-    if (old) this.moved = this.shown.then(() => this.rewrite()).then(() => { if (!this.whole.changed) return fs.promises.rename(this.before, this.before + '.bak'); }).catch(e => { if (e.code !== 'ENOENT') console.error('history', e.message); });
+    if (old) this.moved = this.shown.then(() => {   // (in the row of what is written: nothing in between)
+      this.rewrite();
+      return (this.writing = this.writing.then(() => { if (!this.whole.changed) return fs.promises.rename(this.before, this.before + '.bak'); }).catch(e => { if (e.code !== 'ENOENT') console.error('history', e.message); }));
+    });
     else {   // (what an earlier start put aside: every visit in it is in this file since then)
-      this.moved = this.shown.then(() => fs.promises.rm(this.before + '.bak', { force: true })).catch(() => {});
+      if (lines) this.moved = this.shown.then(() => fs.promises.rm(this.before + '.bak', { force: true })).catch(() => {});
       if (lines > MANY) await this.rewrite();
     }
   }
@@ -95,10 +98,12 @@ class History {
   async clear() { await this.ready; await this.keep([]); }
   async keep(list) {
     this.list = list; this.blind = false; this.whole.changed = true; this.old = [this.before, this.before + '.bak'];   // (first: the browser may close now)
-    await this.rewrite(); await this.forget();
+    await this.rewrite();
   }
-  /* what is deleted is not left in the files of the versions before this one either; one that is held: again when the browser closes */
-  async forget() { for (const f of [...this.old]) try { await fs.promises.rm(f, { force: true }); this.old = this.old.filter(x => x !== f); } catch (e) { console.error('history', e.message); } }
+  /* what is deleted is not left in the files of the versions before this one either; one that is held: again when the browser closes.
+     (Not while this file could not be written, on a full disk: then they are all there is) */
+  spare() { return !this.old || this.whole.changed && this.list.length; }
+  async forget() { if (!this.spare()) for (const f of [...this.old]) try { await fs.promises.rm(f, { force: true }); this.old = this.old.filter(x => x !== f); } catch (e) { console.error('history', e.message); } }
 
   /* what is not in the file yet */
   rest() { const text = this.lines + (this.changed ? line(this.changed, true) : ''); this.lines = ''; this.changed = null; return text; }
@@ -115,7 +120,7 @@ class History {
     })).then(() => (this.long > MANY && !this.blind ? this.rewrite() : undefined));
   }
   rewrite() {
-    return (this.writing = this.writing.then(() => { this.rest(); this.long = this.list.length; this.whole.save(); return this.whole.flush(); }));
+    return (this.writing = this.writing.then(() => { this.rest(); this.long = this.list.length; this.whole.save(); return this.whole.flush(); }).then(() => this.forget()));
   }
   /* the moment the browser closes */
   end() {
@@ -123,7 +128,7 @@ class History {
     const text = this.rest();
     if (this.whole.changed || this.whole.writing) this.whole.end();
     else if (text) try { fs.appendFileSync(this.file, text); } catch (e) { console.error('save failed history', e.message); }
-    for (const f of this.old || []) try { fs.rmSync(f, { force: true }); } catch (e) {}
+    if (!this.spare()) for (const f of this.old) try { fs.rmSync(f, { force: true }); } catch (e) {}
   }
 }
 module.exports = { History };

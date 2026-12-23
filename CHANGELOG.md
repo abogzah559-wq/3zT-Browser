@@ -37,8 +37,9 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
 - A web page waits for one short answer of the browser instead of two or more; what a page does not use at once
   (passwords, translation, empty ad slots, reader view, cookie popups) reaches it when it is needed. What 3zT puts into
   a page is a quarter of what it was, and frames of the page's own website ask nothing.
-- The browser looks at a network request once, not twice, unless a page is opened.
-- The toolbar is told what changed, not everything again: with 30 tabs, about 1% of what was sent before while a page
+- The browser looks at a network request once, not twice, except for pages and frames, and while one of Google's sign-in
+  frames is open (YouTube has one).
+- The toolbar is told what changed, not everything again: with 30 tabs, about 2% of what was sent before while a page
   loads. A tab keeps its element, so nothing in the strip is made anew.
 - Files are saved while the browser goes on (only closing it waits for them), always beside the file and then renamed
   over it. History is one line added for each page instead of a file of up to 1 MB written whole. The history of the
@@ -52,7 +53,7 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
   browser while it runs takes about a tenth of a second instead of two and a half, and the download goes on later from
   exactly where it was.
 - AdGuard's YouTube rules are read while they arrive, not kept whole in memory first.
-- Everything 3zT remembers while it runs has a limit, so a session of days takes no more than one of hours.
+- Everything 3zT remembers while it runs has a limit.
 
 ### Fixed
 - TikTok: the buttons, the caption and the eye button jumped or flickered while the window changed size, and could be
@@ -60,7 +61,7 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
   distance from the window's edges meanwhile. A page smaller than 900 × 430 keeps TikTok's own layout.
 - A tab dragged to an edge of the screen left an invisible window behind.
 - A large download that stopped because the disk was full could be gone on with and end "complete" with parts missing
-  inside, or stop again every time. It begins again.
+  inside, or stop again every time. What it had is taken away at once, and it begins again.
 
 ## 0.23.0
 
