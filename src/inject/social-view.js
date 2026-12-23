@@ -315,7 +315,7 @@
     for (const k of ['actions', 'caption', 'nav']) mark(k, (p && p.parts && p.parts[k]) || null);
     for (const [k, n] of Object.entries(p ? p.vars : {})) if (root.style.getPropertyValue('--tzt-' + k) !== px(n)) root.style.setProperty('--tzt-' + k, px(n));
     if (p) ensureToggle();
-    if (on !== !!p) root.classList.toggle('tzt-placed', on = !!p);
+    if (on !== !!p) { root.classList.toggle('tzt-placed', on = !!p); if (p && shown()) return write(plan() || p); }   // (in this place the caption has another height)
     changes.takeRecords();   // what is written here is nothing new
   }
 
