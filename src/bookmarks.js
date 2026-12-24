@@ -44,7 +44,11 @@ class Bookmarks {
     for (const { parent, at, item } of out.reverse()) if (!again.has(whole(item.url))) parent.children.splice(at, 0, item);
     this.done();
   }
-  toggle(title, url) { const old = this.of(url); if (old) this.remove([old]); else { this.store.data.children.push({ title: title || url, url }); this.done(); } }
+  /* the star. Returns the number for restore() when more than one copy went */
+  toggle(title, url) {
+    const old = this.of(url), id = old && this.remove([old]); if (id) return this.gone.get(id).length > 1 ? id : 0;
+    this.store.data.children.push({ title: title || url, url }); this.done(); return 0;
+  }
   done() { this.store.save(); this.changed(); }
 }
 module.exports = { Bookmarks };

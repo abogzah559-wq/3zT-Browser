@@ -372,9 +372,9 @@ async function loadFavs(node){ const urls=[]; (function walk(n){ for(const c of 
   try{ favMap=(await tzt.favicons(urls))||{}; }catch(e){ favMap={}; } }
 /* ✕: the shortcut is gone for good, and its bookmark with it, wherever it is in the folders (the star goes out).
    The note offers it back: the browser puts the bookmarks in their place, and this page what it keeps itself */
-async function gone(urls,change){
+async function gone(urls,change,text){
   const id=await tzt.removeBookmarks(urls), was={mine:S.mine,hidden:S.hidden};
-  change(); save(); loadTiles(true); tzt.note(en()?'Deleted':'انحذف',id,was);
+  change(); save(); loadTiles(true); tzt.note(text||(en()?'Deleted':'انحذف'),id,was);
 }
 const back=was=>{ Object.assign(S,was); save(); loadTiles(true); };
 const removeUrl=u=>gone([u],()=>{ S.mine=S.mine.filter(m=>!same(m.url,u)); });
@@ -470,8 +470,10 @@ function buildList(){
 }
 $('scRestore').onclick=()=>{ S.hidden=[]; save(); loadTiles(); };
 $('scGone').onclick=async()=>{
-  const urls=[]; (function walk(n){ for(const c of (n&&n.children)||[]){ if(c.url&&isHidden(c.url)) urls.push(c.url); walk(c); } })(await tzt.getBookmarks());
-  gone(urls,()=>{ S.hidden=[]; });
+  const at={}; (function walk(n){ for(const c of (n&&n.children)||[]){ if(c.url&&isHidden(c.url)) (at[norm(c.url)]||=[]).push(c.url); walk(c); } })(await tzt.getBookmarks());
+  // (it hid every part of a page at once: which one was meant is not known)
+  const all=Object.values(at), sure=all.filter(l=>new Set(l.map(part)).size===1);
+  gone(sure.flat(),()=>{ S.hidden=[]; },sure.length<all.length&&(en()?'Some are back: press ✕ on what should go':'بعضها رجع: اضغط ✕ على اللي تبي تحذفه'));
 };
 tzt.onUndo(back);
 tzt.onBookmarks(()=>{ if(!document.hidden) loadTiles(true); });
@@ -539,7 +541,7 @@ function setLang(){
   document.documentElement.lang=S.lang; document.documentElement.dir=en()?'ltr':'rtl'; tick();
 }
 $('lang').onchange=e=>{S.lang=e.target.value;try{tzt.setLang(S.lang);}catch(err){}apply();if(S.src!=='off')loadTiles();};
-/* every new tab page keeps its settings in the same place: this one takes what another has written, and so does not write the old over it */
+/* all new tab pages keep their settings in one place: what another one has written is taken over */
 let stale=false;
 function take(){ stale=false; syncPanel(); show(); if(S.src!=='off') loadTiles(true); }
 const takeF=perFrame(take);

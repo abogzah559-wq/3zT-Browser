@@ -1,7 +1,7 @@
 'use strict';
 /* The small note under the mouse, for whatever has a `title`: the same words after the same wait as Windows' own, which
-   has Windows' colours (white over a dark interface). An element that is under the mouse has no title meanwhile; where
-   that is its only name, a screen reader finds it in aria-label.
+   has Windows' colours (white over a dark interface). An element has no title while it is under the mouse; where that is its
+   only name, it is in aria-label.
    A page that is too low for it says how it makes room: tipRoom(height), 0 when it is over (toolbar.js) */
 (() => {
   const WAIT = 500, tip = Object.assign(document.createElement('div'), { className: 'tip', popover: 'manual' });
