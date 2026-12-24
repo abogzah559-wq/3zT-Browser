@@ -104,8 +104,8 @@ async function notes(lang, [width, height]) {
   const KINDS = {
     'of a page': [`0`, () => c.ev(`tzt.note(${JSON.stringify(lang === 'ar' ? 'انتسخ سؤالك، الصقه بـ Ctrl+V' : 'Your question is copied: paste it with Ctrl+V')}), 1`)],
     'of a deletion': [`0`, () => cross(c, 'Five')],
-    'of a download': [`toast(L('تم التنزيل: ', 'Downloaded: ') + 'report.zip', [{ label: L('فتح المجلد', 'Show'), fn() {} }, { label: L('التنزيلات', 'Downloads'), fn() {} }])`],
-    'with a long name': [`toast(L('تم التنزيل: ', 'Downloaded: ') + ${JSON.stringify(LONG)}, [{ label: L('فتح المجلد', 'Show'), fn() {} }])`]
+    'of a download': [`toast(L('تم التنزيل: ', 'Downloaded: ') + 'report.zip', [{ label: L('عرض في المجلد', 'Show in folder'), fn() {} }, { label: L('التنزيلات', 'Downloads'), fn() {} }])`],
+    'with a long name': [`toast(L('تم التنزيل: ', 'Downloaded: ') + ${JSON.stringify(LONG)}, [{ label: L('عرض في المجلد', 'Show in folder'), fn() {} }])`]
   };
   const top = Math.max((await mid(tb, '#strip'))[2], (await mid(c, '#tiles'))[2]);
   for (const [kind, [show, also]] of Object.entries(KINDS)) {

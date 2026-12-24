@@ -1064,8 +1064,8 @@ function taskRows() {
   for (const w of wins) if (!w.ui.webContents.isDestroyed()) add('ui', T('شريط الأدوات', 'Toolbar') + (wins.length > 1 ? ' #' + w.id : ''), w.ui.webContents.getOSProcessId());
   for (const x of m) {
     if (used.has(x.pid)) continue;
-    const n = x.type === 'Utility' ? (x.serviceName || x.name || 'Utility').replace(/^.*\./, '') : x.type;
-    add(x.type === 'Tab' ? 'other' : 'util', x.type === 'Tab' ? T('إضافة / عامل خلفية', 'Extension / worker') : n, x.pid);
+    const n = x.type === 'Utility' ? (x.serviceName || x.name || 'Utility').replace(/^.*\./, '').replace(/Service$/, '') : x.type, own = { Network: 'الشبكة', Audio: 'الصوت', Storage: 'التخزين' }[n];
+    add(x.type === 'Tab' ? 'other' : 'util', x.type === 'Tab' ? T('إضافة / عامل خلفية', 'Extension / worker') : T(own || n, n), x.pid);
   }
   const sleeping = allTabs().filter(t => t.discarded || !t.view).map(t => ({ id: t.id, title: t.title || t.url }));
   const total = rows.reduce((a, r) => a + r.mem, 0);

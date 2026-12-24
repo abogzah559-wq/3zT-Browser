@@ -83,13 +83,19 @@ body.plainClock #clock{font-stretch:normal;font-variation-settings:normal;font-w
 /* ---------- the settings panel (no live blur over the video, a layer of its own) ---------- */
 #gear{position:fixed;bottom:16px;left:16px;width:42px;height:42px;border-radius:var(--round);border:1px solid var(--line);background:var(--glass);font-size:var(--f4);line-height:1;opacity:.7;transition:opacity var(--t2) var(--ease)}
 #gear:hover,#gear:focus-visible{opacity:1}
-#panel{position:fixed;bottom:68px;left:16px;width:310px;max-height:80vh;overflow:auto;padding:16px;border-radius:var(--r3);background:var(--panel);border:1px solid var(--line);box-shadow:var(--s3);display:flex;flex-direction:column;gap:8px;font-size:var(--f2);
+/* (over the shortcuts, and never under the browser's bar) */
+#panel{position:fixed;z-index:6;bottom:68px;left:16px;width:310px;max-height:min(80vh,calc(100vh - 74px - var(--strip,56px)));overflow:auto;padding:16px;border-radius:var(--r3);background:var(--panel);border:1px solid var(--line);box-shadow:var(--s3);display:flex;flex-direction:column;gap:8px;font-size:var(--f2);
   color-scheme:dark;scrollbar-width:thin;scrollbar-color:var(--press) transparent;will-change:transform;contain:layout paint}
 #panel>*{flex:none}
 #panel h3{margin:6px 0 0;font-size:var(--f3);padding-top:12px;border-top:1px solid var(--line)}
 #panel h3:first-child{border-top:0;padding-top:0}
 #panel label{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:30px}
-#panel :is(select,input[type=text],button),.file{min-height:32px;padding:4px 10px;background:var(--fill);color:inherit;border:1px solid var(--line);border-radius:var(--r2);font:inherit}
+#panel :where(select,input[type=text],button),.file{min-height:32px;padding:4px 10px;background-color:var(--fill);color:inherit;border:1px solid var(--line);border-radius:var(--r2);font:inherit}
+#panel select{padding-inline-end:30px}
+#panel input[type=color]{appearance:none;width:46px;height:28px;padding:3px;border:1px solid var(--line);border-radius:var(--r2);background:var(--fill);cursor:pointer}
+#panel input[type=color]:hover{background:var(--hover)}
+#panel ::-webkit-color-swatch-wrapper{padding:0}
+#panel ::-webkit-color-swatch{border:0;border-radius:var(--r1)}
 #panel input[type=text]{width:150px}
 /* (their own width is that of the longest name, which changes when the fonts come; the list is as wide as its field then: long names are smaller) */
 #panel .fontSel{width:190px}

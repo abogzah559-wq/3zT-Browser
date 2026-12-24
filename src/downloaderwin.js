@@ -27,7 +27,7 @@ function open(url, partition) {
   const give = () => { if (!url || mw.isDestroyed()) return; mediaPending.set(mw.webContents.id, { url, partition: partition || null }); mw.webContents.send('media:url', url); };
   if (mw && !mw.isDestroyed()) { if (mw.isMinimized()) mw.restore(); mw.focus(); give(); return mw; }
   mw = new BrowserWindow(Object.assign({
-    width: 620, height: Math.min(820, Math.max(540, screen.getPrimaryDisplay().workAreaSize.height - 40)), minWidth: 460, minHeight: 540, show: false, backgroundColor: '#0b0b0f', title: '3zT',
+    width: 620, height: Math.min(820, Math.max(540, screen.getPrimaryDisplay().workAreaSize.height - 40)), minWidth: 560, minHeight: 540, show: false, backgroundColor: '#0b0b0f', title: '3zT',
     autoHideMenuBar: true, frame: false,
     webPreferences: { preload: path.join(__dirname, 'preload-newtab.js'), partition: partition || undefined, contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false }
   }, host.icon));

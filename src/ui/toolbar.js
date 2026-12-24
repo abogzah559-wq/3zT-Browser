@@ -92,7 +92,7 @@ ui.on('page:state', p => {
     if ($('addr').value !== S.url) $('addr').value = S.url;
     if (focused) $('addr').select();
   } else if (!focused || !addrDirty) { if ($('addr').value !== S.url) { const all = focused && $('addr').selectionStart === 0 && $('addr').selectionEnd === $('addr').value.length; $('addr').value = S.url; if (all) $('addr').select(); } }
-  $('addr').placeholder = L('ابحث في Google أو اكتب رابط', 'Search Google or type a URL');
+  asks();
   $('findq').placeholder = L('ابحث في الصفحة', 'Find in page');
   if (langChanged) applyTips();
   if (langChanged) { S.tabs.forEach(drawTab); sizeTabs(); }
@@ -408,13 +408,16 @@ let dropAt = null, wide = innerWidth;
 function place(anchor) {
   if (openKind === 'ctx') return;
   dropAt = anchor;
-  const s = $('drop').style, sug = openKind === 'sug', r = (sug ? $('omni') : anchor.hidden ? $('menuBtn') : anchor).getBoundingClientRect();
+  const s = $('drop').style, sug = openKind === 'sug', box = sug && $('omni').getBoundingClientRect(),
+    r = !sug ? (anchor.hidden ? $('menuBtn') : anchor).getBoundingClientRect() : box.width < 240 ? $('bar').getBoundingClientRect() : box;   // (suggestions under a very short address bar: as wide as the whole bar)
   s.width = sug ? r.width + 'px' : '';
   // under its button, inside the window; its width is what toolbar.css says (--w), so nothing has to be laid out to know it
   s.left = sug ? r.left + 'px' : `clamp(8px,${en() ? `${r.right}px - var(--w)` : r.left + 'px'},100vw - var(--w) - 8px)`;
 }
-// (a window made narrower or wider with a menu open)
-window.addEventListener('resize', () => { if (wide === innerWidth) return; wide = innerWidth; if (openKind === 'ctx') closeDrop(); else if (dropAt && !$('drop').hidden) place(dropAt); });
+// what the empty address bar says; a narrow window gets it shorter: a field that is being typed in cuts it off without a "…"
+function asks() { $('addr').placeholder = innerWidth < 700 ? L('ابحث', 'Search') : innerWidth < 900 ? L('ابحث أو اكتب رابط', 'Search or type a URL') : L('ابحث في Google أو اكتب رابط', 'Search Google or type a URL'); }
+// (a window made narrower or wider, with a menu open too)
+window.addEventListener('resize', () => { if (wide === innerWidth) return; wide = innerWidth; asks(); if (openKind === 'ctx') closeDrop(); else if (dropAt && !$('drop').hidden) place(dropAt); });
 function closeDrop() {
   if ($('drop').hidden) return;
   $('drop').hidden = true; $('backdrop').hidden = true; openKind = null; sugSel = -1;
@@ -624,11 +627,11 @@ $('drop').addEventListener('click', async e => {
       if (openKind === 'ext') renderMenu('ext');
       break;
     }
-    case 'import': { const n = await ui.invoke('bm:import'); closeDrop(); toast(n ? L(`انضافت ${n} من مفضلة كروم`, `Imported ${n} bookmarks from Chrome`) : L('تم تحديث الأيقونات، وما فيه مفضلة جديدة', 'Icons updated, no new bookmarks')); break; }
+    case 'import': { const n = await ui.invoke('bm:import'); closeDrop(); toast(n ? L(`انضافت ${n} من مفضلة كروم`, `Bookmarks imported from Chrome: ${n}`) : L('تم تحديث الأيقونات، وما فيه مفضلة جديدة', 'Icons updated, no new bookmarks')); break; }
     case 'extImport': {
       $('drop').innerHTML = `<div class="note">${L('جاري نقل الإضافات من كروم…', 'Importing extensions from Chrome…')}</div>`;
       const r = await ui.invoke('ext:importChrome');
-      if (r) toast(L(`انضافت ${r.imported.length} إضافة من كروم`, `Imported ${r.imported.length} extensions from Chrome`) + (r.imported.length ? ': ' + r.imported.join('، ') : ''));
+      if (r) toast(L(`انضافت ${r.imported.length} من إضافات كروم`, `Extensions imported from Chrome: ${r.imported.length}`) + (r.imported.length ? ': ' + r.imported.join('، ') : ''));
       if (openKind === 'ext') renderMenu('ext');
       break;
     }
@@ -636,7 +639,7 @@ $('drop').addEventListener('click', async e => {
       closeDrop(); ui.send('tab', 'passwords'); break;
     }
     case 'ytAds': ui.send('set', 'ytAds', !S.ytAds); break;
-    case 'makeDefault': closeDrop(); ui.send('misc', 'makeDefault'); toast(L('اختار "3zT" من الصفحة اللي فتحت لك', 'Pick "3zT" on the page that just opened')); break;
+    case 'makeDefault': closeDrop(); ui.send('misc', 'makeDefault'); toast(L('اختر "3zT" من الصفحة اللي فتحت لك', 'Pick "3zT" on the page that just opened')); break;
     case 'importLook': { const ok = await ui.invoke('ntp:import'); closeDrop(); toast(ok ? L('تم. افتح تبويب جديد عشان تشوف الشكل', 'Done. Open a new tab to see it') : L('ما لقيت إعدادات بلاك كروم في كروم', 'Black Chrome settings not found in Chrome')); break; }
   }
 });
@@ -766,7 +769,7 @@ ui.on('download', d => {
   if (d.state === 'cancelled' || d.state === 'interrupted') { drawDl(); }
   if (openKind === 'dl') { dlDoneUntil = d.state === 'completed' ? Date.now() + 8000 : dlDoneUntil; return; }   // the list is open: it already shows it
   const page = { label: L('التنزيلات', 'Downloads'), fn: () => ui.send('misc', 'downloads') };
-  if (d.state === 'completed') { dlDoneUntil = Date.now() + 8000; setTimeout(drawDl, 8100); drawDl(); toast(L('تم التنزيل: ', 'Downloaded: ') + d.name, [{ label: L('فتح المجلد', 'Show'), fn: () => ui.send('download:show', d.path) }, page]); }
+  if (d.state === 'completed') { dlDoneUntil = Date.now() + 8000; setTimeout(drawDl, 8100); drawDl(); toast(L('تم التنزيل: ', 'Downloaded: ') + d.name, [{ label: L('عرض في المجلد', 'Show in folder'), fn: () => ui.send('download:show', d.path) }, page]); }
   else if (d.state === 'interrupted') toast(L('توقف التنزيل: ', 'Download stopped: ') + d.name, page);
   else if (d.state === 'started') toast(L('جاري التنزيل: ', 'Downloading: ') + d.name, page);
 });
@@ -787,6 +790,8 @@ const PK = {
   screen: ['مشاركة الشاشة', 'to share your screen', '<rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M9 20h6M12 16.5V20"/>']
 };
 const pName = k => (PK[k] ? L(PK[k][0], PK[k][1]) : k);
+// on a line of its own, not in the middle of a question
+const pTitle = k => (en() ? pName(k).replace(/^(your|an?|to) /, '').replace(/^./, c => c.toUpperCase()) : pName(k).replace(/^يعرف/, 'معرفة'));
 const pIco = (k, off) => `<svg viewBox="0 0 24 24">${PK[k] ? PK[k][2] : ''}${off ? '<path d="M4 4l16 16"/>' : ''}</svg>`;
 var permQ = null, permOn = false, permT = 0, permChanged = false;   // var: used by expand() above
 const PERM_MS = 6000;               // long enough to read, short enough not to get in the way
@@ -821,8 +826,8 @@ function askPerm(q) {
     const screens = q.sources.filter(x => x.screen), winds = q.sources.filter(x => !x.screen);
     const grid = arr => arr.map(x => `<button class="ps" data-pick="${esc(x.id)}" title="${esc(x.name)}">${x.thumb ? `<img src="${esc(x.thumb)}" alt="">` : '<span class="pe"></span>'}<span class="cut-off">${esc(x.name)}</span></button>`).join('');
     el.innerHTML = `<div class="ph">${pIco('screen')}<span><b>${esc(q.host)}</b> ${L('يبي يشوف شاشتك. اختر وش تشارك:', 'wants to see your screen. Choose what to share:')}</span></div>
-      ${screens.length ? `<div class="pg-t">${L('الشاشة كاملة', 'Entire screen')}${q.audio ? ` <small>${L('(مع صوت الجهاز)', '(with computer sound)')}</small>` : ''}</div><div class="pg">${grid(screens)}</div>` : ''}
-      ${winds.length ? `<div class="pg-t">${L('نافذة', 'A window')}</div><div class="pg">${grid(winds)}</div>` : ''}
+      <div class="pl">${screens.length ? `<div class="pg-t">${L('الشاشة كاملة', 'Entire screen')}${q.audio ? ` <small>${L('(مع صوت الجهاز)', '(with computer sound)')}</small>` : ''}</div><div class="pg">${grid(screens)}</div>` : ''}
+      ${winds.length ? `<div class="pg-t">${L('نافذة', 'A window')}</div><div class="pg">${grid(winds)}</div>` : ''}</div>
       <div class="pf"><button data-pc="ignore">${L('إلغاء', 'Cancel')}</button></div>`;
   }
   el.hidden = false;
@@ -860,7 +865,7 @@ function permPanel() {
   if (!kinds.length) h += `<div class="note">${L('ما طلب أي صلاحية حساسة.', 'It has not asked for anything sensitive.')}</div>`;
   for (const k of kinds) {
     const v = (p.site || {})[k] || '';
-    h += `<div class="row prow"><span class="pk">${pIco(k, v === 'block')}</span><span class="lbl">${esc(pName(k))}</span>
+    h += `<div class="row prow"><span class="pk">${pIco(k, v === 'block')}</span><span class="lbl">${esc(pTitle(k))}</span>
       <span class="seg"><button data-perm="${k}" data-v="allow" class="${v === 'allow' ? 'on' : ''}">${L('سماح', 'Allow')}</button><button data-perm="${k}" data-v="block" class="${v === 'block' ? 'on off' : ''}">${L('رفض', 'Block')}</button><button data-perm="${k}" data-v="" class="${!v ? 'on ask' : ''}" title="${L('يسألك كل مرة', 'Ask every time')}">${L('اسأل', 'Ask')}</button></span></div>`;
   }
   if (permChanged && kinds.length) h += `<button class="mi" data-a="permReload">${ICO.retry || ''}<span class="t">${L('أعد تحميل الصفحة عشان يتطبق', 'Reload the page to apply')}</span></button>`;

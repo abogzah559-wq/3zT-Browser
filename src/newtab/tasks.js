@@ -1,5 +1,5 @@
 'use strict';
-const mb = b => (b / 1048576 >= 1024 ? (b / 1073741824).toFixed(2) + ' GB' : Math.round(b / 1048576) + ' MB');
+const mb = b => (b / 1048576 >= 1024 ? (b / 1073741824).toFixed(2) + L(' ج.ب', ' GB') : Math.round(b / 1048576) + L(' م.ب', ' MB'));
 
 function texts() {
   document.title = $('h').textContent = L('مدير المهام', 'Task manager');
@@ -18,7 +18,7 @@ const ICON = { browser: '⌂', gpu: '▣', ui: '▭', util: '⚙', other: '◌' 
 async function refresh() {
   const d = await tzt.tasks(); if (!d) return;
   $('vMem').innerHTML = esc(mb(d.total));
-  $('vCpu').innerHTML = esc(d.cpu.toFixed(1)) + ' <small>%</small>';
+  $('vCpu').innerHTML = esc(d.cpu.toFixed(1)) + '<small>%</small>';
   $('vProc').textContent = d.procs;
   $('vAds').textContent = Number(d.blockedTotal).toLocaleString('en');
   const max = Math.max(1, ...d.rows.map(r => r.mem));

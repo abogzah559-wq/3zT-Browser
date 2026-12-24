@@ -29,14 +29,14 @@ function explain(e) {
   if (e === 'busy') return L('فيه 3 تحميلات شغالة، انتظر واحد يخلص.', 'Three downloads are running, wait for one to finish.');
   if (e === 'expired') return L('انتهت صلاحية هذا العنصر، ابدأه من جديد.', 'This item expired, start it again.');
   if (e === 'no-picture') return L('الموقع ما أعطى إلا الصوت لهذا المقطع.', 'The site only gave the sound for this video.');
-  if (e === 'empty') return L('الملف وصل فاضي. جرب مرة ثانية.', 'The file came back empty. Try again.');
+  if (e === 'empty') return L('الملف وصل فاضي. جرّب مرة ثانية.', 'The file came back empty. Try again.');
   if (e === 'no-photos') return L('ما لقيت صور في هذا الرابط.', 'No photos found at this link.');
   if (/^tools:/.test(e)) return L('أدوات التحميل ما اشتغلت. جرّب «تحديث أدوات التحميل».', 'The download tools did not start. Try "Update download tools".');
-  if (/unsupported url/i.test(e)) return L('هذا الرابط مو رابط مقطع. افتح المقطع نفسه (مو الصفحة الرئيسية) وجرب.', 'This is not a link to a video. Open the video itself (not the home page) and try again.');
+  if (/unsupported url/i.test(e)) return L('هذا الرابط مو رابط مقطع. افتح المقطع نفسه (مو الصفحة الرئيسية) وجرّب.', 'This is not a link to a video. Open the video itself (not the home page) and try again.');
   if (/not a bot/i.test(e)) return L('يوتيوب شاكّ إنك روبوت، وهذا يصير من شبكتك مو من المقطع. افتح المقطع وشغّله هنا وأنت مسجّل دخولك، وبعد دقايق جرّب مرة ثانية.', 'YouTube suspects a robot: that is about your connection, not this video. Play the video here while signed in, and try again in a few minutes.');
-  if (/sign in|log ?in|private (video|account|post)|this (video|post|account) is private|--cookies|\bage[- ]?(restricted|gate|limit|verif)|confirm your age|inappropriate for some users/i.test(e)) return L('هذا المحتوى يحتاج تسجيل دخول أو هو خاص. سجّل دخولك في الموقع من المتصفح وجرب مرة ثانية.', 'This needs you to be signed in, or it is private. Sign in to the site in the browser and try again.');
+  if (/sign in|log ?in|private (video|account|post)|this (video|post|account) is private|--cookies|\bage[- ]?(restricted|gate|limit|verif)|confirm your age|inappropriate for some users/i.test(e)) return L('هذا المحتوى يحتاج تسجيل دخول أو هو خاص. سجّل دخولك في الموقع من المتصفح وجرّب مرة ثانية.', 'This needs you to be signed in, or it is private. Sign in to the site in the browser and try again.');
   if (/unavailable|removed|not available|404/i.test(e)) return L('المقطع محذوف أو غير متاح في منطقتك.', 'The video was removed or is not available in your region.');
-  if (/HTTP Error (403|429)\b|\brate[- ]?limit|too many requests/i.test(e)) return L('الموقع رفض الطلب مؤقتاً. جرب بعد شوي، أو حدّث أدوات التحميل.', 'The site refused for now. Try again shortly, or update the download tools.');
+  if (/HTTP Error (403|429)\b|\brate[- ]?limit|too many requests/i.test(e)) return L('الموقع رفض الطلب مؤقتاً. جرّب بعد شوي، أو حدّث أدوات التحميل.', 'The site refused for now. Try again shortly, or update the download tools.');
   return L('ما قدرت أحمّل هذا المقطع.', 'Could not download this.');
 }
 const isCode = e => /^(bad-url|busy|busy-update|cancelled|expired|no-photos|no-picture|empty)$/.test(String(e || ''));
@@ -52,7 +52,7 @@ function setMode(m) {
 
 function drawTexts() {
   document.title = $('wt').textContent = L('محمّل 3zT', '3zT downloader');
-  $('murl').placeholder = L('الصق رابط المقطع أو المنشور (يوتيوب، تيك توك، انستقرام، إكس…)', 'Paste a video or post link (YouTube, TikTok, Instagram, X…)');
+  $('murl').placeholder = L('الصق رابط المقطع أو المنشور (يوتيوب، تيك توك، إنستقرام، إكس…)', 'Paste a video or post link (YouTube, TikTok, Instagram, X…)');
   $('mpasteT').textContent = L('لصق', 'Paste');
   $('m-video').lastElementChild.textContent = L('فيديو', 'Video');
   $('m-audio').lastElementChild.textContent = L('MP3', 'MP3');
@@ -137,8 +137,8 @@ function drawJobs() {
         <div class="st${bad ? ' bad' : j.state === 'done' ? ' ok' : ''}">${esc(jobText(j))}</div>
         ${j.state === 'running' || j.state === 'trim' ? `<div class="pb${ind ? ' ind' : ''}"><i style="--p:${j.pct / 100}"></i></div>` : ''}</div>
       <div class="acts">${j.state === 'running' || j.state === 'trim' ? `<button data-m="cancel" title="${L('إلغاء', 'Cancel')}">${ICON.x}</button>` : ''}
-        ${j.state === 'done' && j.file ? `<button data-m="show">${ICON.folder}${L('عرض', 'Show')}</button>` : ''}
-        ${bad || j.state === 'cancelled' ? `<button data-m="retry">${ICON.retry}${L('مرة ثانية', 'Retry')}</button>` : ''}</div>
+        ${j.state === 'done' && j.file ? `<button data-m="show">${ICON.folder}${L('عرض في المجلد', 'Show in folder')}</button>` : ''}
+        ${bad || j.state === 'cancelled' ? `<button data-m="retry">${ICON.retry}${L('إعادة المحاولة', 'Retry')}</button>` : ''}</div>
       ${gal ? gallery(j) : ''}</div>`;
   }
   $('mjobs').innerHTML = h;

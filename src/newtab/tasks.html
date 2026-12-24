@@ -12,18 +12,18 @@
 <style>
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:20px}
 .card{padding:12px 16px}
-.card .v{font-size:var(--f4);font-weight:600;direction:ltr;text-align:start}
+.card .v{font-size:var(--f4);font-weight:600}
 .card .v small{font-size:var(--f2);font-weight:400;color:var(--dim)}
 table{width:100%;border-collapse:collapse}
 th{font-weight:600;font-size:var(--f1);color:var(--dim);text-align:start}
 th,td{padding:7px 10px;border-bottom:1px solid var(--fill)}
-td.num,th.num{text-align:end;direction:ltr;white-space:nowrap;font-variant-numeric:tabular-nums}
+td.num,th.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 .name{display:flex;align-items:center;gap:9px;min-width:0}
 .name span.t{max-width:440px}
 td .pb{margin-top:5px}
 .hot td.num.mem{color:var(--warn)}
 .zz{padding:4px 10px}
-.tip{line-height:1.7;margin-top:22px}
+.hint{line-height:1.7;margin-top:22px}
 </style>
 </head>
 <body>
@@ -41,7 +41,7 @@ td .pb{margin-top:5px}
   </table>
   <h2 id="hSleep">تبويبات نايمة (ما تستهلك رام)</h2>
   <div id="sleep"></div>
-  <p class="tip small muted" id="tip"></p>
+  <p class="hint small muted" id="tip"></p>
 </main>
 <script src="../ui/tip.js"></script>
 <script src="page.js"></script>

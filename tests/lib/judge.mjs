@@ -3,6 +3,10 @@
 //   out       something outside the window, or a page that must be moved sideways to be read
 //   over      two things to press over each other
 //   small     something to press that is less than 28 x 28
+//   edge      words that begin on the edge of a round field
+//   covered   something of a menu, a panel or a question that lies under something else
+//   theirs    a field drawn by the system, not by 3zT
+//   aside     words of an Arabic interface that hang on its left side
 //   pale      text with less than 4.5 to 1 against what is behind it (axe-core)
 /* eslint-disable no-undef */
 async function judge(o) {
@@ -16,10 +20,10 @@ async function judge(o) {
   const layer = e => e.closest('dialog,#drop,#perm,#toast,#find,#strip,#pwbar,#tprev,#panel,#aiMenu,.pop') || document.body, moves = document.documentElement.scrollHeight > H + 1;
 
   // words
-  const RANGE = document.createRange();
+  const RANGE = document.createRange(), PEN = document.createElement('canvas').getContext('2d');
   for (const e of all) {
     const own = [...e.childNodes].filter(n => n.nodeType === 3 && n.data.trim()); if (!own.length) continue;
-    const s = css(e), dots = s.textOverflow === 'ellipsis' || s.webkitLineClamp !== 'none', theirs = e.closest('[dir=auto],[dir=ltr]:not(html,body),.ltr,.cut-off,.tt,a,.host,.path,[data-sg],.tc,[data-ext],[data-dlid]');
+    const s = css(e), dots = s.textOverflow === 'ellipsis' || s.webkitLineClamp !== 'none', theirs = e.closest('[dir=auto],[dir=ltr]:not(html,body),.ltr,.src,#mwhere,.cut-off,.tt,a,.host,.path,[data-sg],.tc,[data-ext],[data-dlid]');
     if (s.overflowX !== 'visible' && e.scrollWidth > e.clientWidth + 1 && !/auto|scroll/.test(s.overflowX) && !(dots && theirs && (e.clientWidth > 60 || e.closest('.tab')))) faults.push(`cut ${say(e)} ${e.scrollWidth} > ${e.clientWidth}`);   // (of a title at least a word or two must be left; tabs get as narrow as there are many)
     if (dots && s.overflowX !== 'visible' && s.whiteSpace.startsWith('nowrap')) { const n = own[0], at = n.data.search(/\S/), b = box(e); RANGE.setStart(n, at); RANGE.setEnd(n, at + 1); const r = RANGE.getBoundingClientRect(); if (r.width && (r.right < b.left + 1 || r.left > b.right - 1)) faults.push(`cut the beginning of ${say(e)}`); }
     for (const n of own) { RANGE.selectNodeContents(n); const r = RANGE.getBoundingClientRect(), v = view(e); if (!r.width) continue;
@@ -36,6 +40,26 @@ async function judge(o) {
     const big = [e, ...(e.closest('label') ? [e.closest('label')] : []), ...(e.id ? document.querySelectorAll(`label[for="${CSS.escape(e.id)}"]`) : [])].map(box);
     if (!big.some(b => b.width >= 27.5 && b.height >= 27.5) && !(e.matches('a') && css(e).display === 'inline' && e.parentElement.textContent.trim() !== e.textContent.trim())) faults.push(`small ${say(e)} ${r.width.toFixed(0)}x${r.height.toFixed(0)}`);
   }
+  // fields: what is typed ends in "…" where it does not fit, what we ask for fits; both begin inside the round edge, and nothing of the system's drawing is left
+  for (const { e, r } of spots) if (e.matches('select,input[type=color],input[type=text],input[type=search],input:not([type])')) {
+    const s = css(e), rtl = s.direction === 'rtl', words = !e.matches('select,[type=color]');
+    if (s.appearance !== 'none' && !words) faults.push(`theirs ${say(e)}`);
+    if (words && /, 0\)$|transparent/.test(getComputedStyle(e, '::selection').backgroundColor)) faults.push(`theirs ${say(e)}, what is selected in it`);
+    if (words && s.textOverflow !== 'ellipsis') faults.push(`cut ${say(e)} without "…"`);
+    if (!words && !e.matches('[type=color]') && parseFloat(rtl ? s.paddingLeft : s.paddingRight) < 24) faults.push(`edge ${say(e)}, its arrow`);
+    if (e.placeholder && !e.value) { PEN.font = s.font; const w = PEN.measureText(e.placeholder).width, room = e.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight); if (w > room + 1) faults.push(`cut ${say(e)} "${e.placeholder}" ${w.toFixed(0)} > ${room.toFixed(0)}`); }
+    let round = e; while (round && !(parseFloat(css(round).borderTopLeftRadius) > 0 && parseFloat(css(round).borderTopWidth) > 0)) round = round.parentElement;
+    if (!words || !round || parseFloat(css(round).borderTopLeftRadius) < 14 || round.matches('#drop')) continue;   // (a corner takes nothing from the words of a high box)
+    const q = box(round), from = rtl ? q.right - r.right + parseFloat(s.paddingRight) : r.left - q.left + parseFloat(s.paddingLeft); if (from < 10) faults.push(`edge ${say(e)} ${from.toFixed(0)}`);
+  }
+  // what lies over the page can be reached: nothing of the page, and no other layer, is over it (the bar is under an open menu)
+  for (const x of spots) if (x.layer !== document.body && x.layer.id !== 'strip' && !x.v.scroll) { const h = document.elementFromPoint((x.v.l + x.v.r) / 2, (x.v.t + x.v.b) / 2); if (h && layer(h) !== x.layer) faults.push(`covered ${say(x.e)} by ${say(h)}`); }
+  for (const p of document.querySelectorAll('#panel:not([hidden]),#drop:not([hidden]),dialog[open]')) if (seen(p)) { const q = box(p); for (const [x, y] of [[q.left + 20, q.top + 8], [q.right - 20, q.top + 8], [q.left + 20, q.bottom - 8], [q.right - 20, q.bottom - 8]]) { const h = document.elementFromPoint(x, y); if (h && !p.contains(h)) faults.push(`covered ${say(p).slice(0, 12)} by ${say(h)}`); } }
+  // (addresses and code go from left to right in every language, and a centred line has no side)
+  if (document.documentElement.dir === 'rtl') for (const e of all) { const s = css(e); if (s.display === 'inline' || !/start|left/.test(s.textAlign) || (s.direction !== 'ltr' && s.textAlign !== 'left') || e.closest('[dir=ltr],.ltr,.src,article,.path,#addr,.head,.cut') || e.matches('input') || ![...e.childNodes].some(n => n.nodeType === 3 && n.data.trim())) continue;
+    RANGE.selectNodeContents(e); if (box(e).width - RANGE.getBoundingClientRect().width > 24) faults.push(`aside ${say(e)}`); }
+
+  const under = document.querySelector('.big+.note'); if (under && seen(under) && css(under).textAlign !== 'center') faults.push(`aside ${say(under)}`);   // (the words of a number stand under it)
   // (a button at the end of a field stands in the room the field keeps for it)
   for (const x of spots) if (x.e.matches('input,textarea')) { const s = css(x.e); x.v = { ...x.v, l: Math.max(x.v.l, x.r.left + parseFloat(s.paddingLeft)), r: Math.min(x.v.r, x.r.right - parseFloat(s.paddingRight)) }; }
   for (let i = 0; i < spots.length; i++) for (let j = i + 1; j < spots.length; j++) { const a = spots[i], b = spots[j];

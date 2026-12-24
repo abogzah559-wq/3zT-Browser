@@ -9,12 +9,12 @@ const { settings, T } = require('./settings');
 function why(code) {
   if (code === -106) return [T('ما فيه إنترنت', 'No internet connection'), T('تأكد من الواي فاي أو السلك. إذا رجع الإنترنت تفتح الصفحة لحالها.', 'Check the Wi-Fi or the cable. The page opens by itself when the connection is back.')];
   if (code === -105 || code === -137 || code === -300) return [T('ما لقينا هذا الموقع', 'This site could not be found'), T('تأكد إن العنوان مكتوب صح.', 'Check the address for a typing mistake.')];
-  if (code === -7 || code === -118) return [T('الموقع تأخر وما رد', 'The site took too long to answer'), T('يمكن عليه ضغط أو الإنترنت بطيء. جرب بعد شوي.', 'It may be busy, or the connection slow. Try again in a moment.')];
+  if (code === -7 || code === -118) return [T('الموقع تأخر وما رد', 'The site took too long to answer'), T('يمكن عليه ضغط أو الإنترنت بطيء. جرّب بعد شوي.', 'It may be busy, or the connection slow. Try again in a moment.')];
   if ((code <= -200 && code > -300) || code === -107 || code === -113) return [T('الاتصال بهذا الموقع غير آمن', 'The connection to this site is not secure'), T('أوقف 3zT الاتصال عشان ما يطّلع أحد على اللي ترسله له.', '3zT stopped the connection so that nobody can see what you send to it.')];
   if (code === -20) return [T('هذي الصفحة محجوبة', 'This page is blocked'), T('حجبها مانع الإعلانات أو إضافة.', 'The ad blocker or an extension blocked it.')];
-  if (code === -310) return [T('الموقع يحوّلك بدون نهاية', 'The site sends you around in circles'), T('جرب تمسح الكوكيز حقته.', 'Clearing its cookies may help.')];
+  if (code === -310) return [T('الموقع يحوّلك بدون نهاية', 'The site sends you around in circles'), T('جرّب تمسح الكوكيز حقته.', 'Clearing its cookies may help.')];
   if (code === -6) return [T('الملف مو موجود', 'The file is not there'), T('يمكن انحذف أو انتقل.', 'It may have been moved or deleted.')];
-  return [T('الموقع ما رد', 'The site did not answer'), T('يمكن متوقف الحين. جرب بعد شوي.', 'It may be down. Try again in a moment.')];
+  return [T('الموقع ما رد', 'The site did not answer'), T('يمكن متوقف الحين. جرّب بعد شوي.', 'It may be down. Try again in a moment.')];
 }
 
 let css = '';
@@ -31,6 +31,6 @@ function draw(p) {
 }
 module.exports = (wc, code, desc, url) => {
   css = css || ['tokens', 'failed'].map(n => fs.readFileSync(path.join(__dirname, 'ui', n + '.css'), 'utf8')).join('\n');
-  const p = { why: why(code), url, desc, css, lang: settings.data.lang === 'en' ? 'en' : 'ar', title: T('تعذّر فتح الصفحة', 'Could not open page'), again: T('جرب مرة ثانية', 'Try again'), offline: code === -106 };
+  const p = { why: why(code), url, desc, css, lang: settings.data.lang === 'en' ? 'en' : 'ar', title: T('تعذّر فتح الصفحة', 'Could not open page'), again: T('جرّب مرة ثانية', 'Try again'), offline: code === -106 };
   wc.executeJavaScript(`(${draw})(${JSON.stringify(p)})`).then(go => { if (go && !wc.isDestroyed()) return wc.loadURL(url); }).catch(() => {});
 };

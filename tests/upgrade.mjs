@@ -53,6 +53,12 @@ async function run() {
   ok(`${name}: the older release opens`, !!await opened(9341, 90000), appLog(4));
   const marked = await poll(() => ev(9341, SITE + '/active', 'document.documentElement.dataset.marker'), 30000);
   ok(`${name}: its extension works`, marked === 'here', String(marked));
+  // two shortcuts are taken off the new tab page with their ✕: up to 0.25.0 that only hid them, the bookmarks stayed
+  const page = 'newtab/newtab.html', newTab = async port => { await ev(port, 'ui/toolbar.html', `ui.send('tab', 'new'), 1`); return poll(() => ev(port, page, `typeof loadTiles === 'function' && document.querySelectorAll('#tiles .tile[href^=http]').length > 5`), 20000, 300); };
+  const away = () => ev(9341, page, `(l => { const n = l.slice(0, 2).map(t => norm(t.href)); l.slice(0, 2).forEach(t => t.querySelector('.x').click()); return JSON.stringify([n, S.hidden]); })([...document.querySelectorAll('#tiles .tile[href^=http]')])`).then(r => JSON.parse(r || '[]'));
+  const shown = await newTab(9341), [hidden, kept] = shown ? await away() : [];
+  ok(`${name}: two shortcuts are hidden`, !!hidden && hidden.length === 2 && JSON.stringify(hidden) === JSON.stringify(kept), JSON.stringify([shown, hidden, kept])); await sleep(1500);
+  await ev(9341, 'ui/toolbar.html', `ui.send('tab', 'close', S.activeId), 1`); await sleep(1000);
   await ev(9341, SITE + '/active', `location.href = '/slow.bin', 1`);   // (a download leaves the page where it is)
   const dl = await poll(() => (json(path.join(PROFILE, 'downloads.json')) || []).find(d => d.url.endsWith('/slow.bin') && d.received > 0), 40000);
   ok(`${name}: a download is running`, !!dl && dl.state === 'progressing', dl ? `${dl.received} of ${dl.total}` : 'not in the list');
@@ -76,6 +82,11 @@ async function run() {
   ok(`${name}: the session is back and the extension works`, again === 'here', String(again));
   const tabs = JSON.parse(await ev(9342, 'ui/toolbar.html', 'JSON.stringify(S.tabs.map(t => t.url))') || '[]'), had = before.session.windows.flatMap(w => w.tabs.map(t => t.url));
   ok(`${name}: every tab is back`, had.length >= 8 && had.every(u => tabs.includes(u)), `${tabs.length} of ${had.length}`);
+  // (nobody but the person deletes what was hidden before: it stays hidden, with the two buttons for it in the page's panel)
+  await newTab(9342); await sleep(1500);
+  const still = JSON.parse(await ev(9342, page, `$('panel').hidden && $('gear').click(), JSON.stringify([S.hidden, [...document.querySelectorAll('#tiles .tile[href^=http]')].map(t => norm(t.href)), $('scOld').hidden])`) || '[[],[],true]');
+  ok(`${name}: what was hidden stays hidden, and is not deleted`, JSON.stringify(still[0]) === JSON.stringify(hidden) && still[1].length > 5 && !hidden.some(u => still[1].includes(u)) && !still[2], JSON.stringify([still[0], still[1].length, still[2]]));
+  await ev(9342, 'ui/toolbar.html', `ui.send('tab', 'close', S.activeId), 1`);
   // the download goes on (the releases without aria2 delete what they had when they close: then from the beginning,
   // as a new entry in place of the old one)
   await ev(9342, 'ui/toolbar.html', `ui.send('tab','go',{text:'3zt://downloads',newTab:true}), 1`);

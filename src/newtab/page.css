@@ -7,8 +7,8 @@ h2{font-size:var(--f3);font-weight:600;margin:26px 4px 8px}
 svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 a{color:inherit;text-decoration:none}
 a[href]:hover,.it a:hover{text-decoration:underline}
-input:is([type=text],[type=search],:not([type])),select{min-height:34px;padding:5px 14px;border-radius:var(--round);border:1px solid var(--line);background:var(--fill);color:inherit;font:inherit}
-select{padding-inline:10px;background:var(--panel)}
+input:is([type=text],[type=search],:not([type])),select{min-height:34px;padding:5px 14px;border-radius:var(--round);border:1px solid var(--line);background-color:var(--fill);color:inherit;font:inherit}
+select{padding-inline-end:32px;background-color:var(--panel)}
 ::placeholder{color:var(--dim)}
 #q{width:260px;max-width:50vw}
 button{min-height:32px;padding:4px 14px;border-radius:var(--round);border:1px solid var(--line);background:transparent;white-space:nowrap}

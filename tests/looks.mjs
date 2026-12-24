@@ -71,7 +71,12 @@ async function buttons() {
   ok('the slider in the settings moves the buttons at once', Math.abs(await top() - before - 20) < 1, `${before} → ${await top()}`);
   await sp.ev(`document.querySelector('[data-set=winSide][data-v=right]').click(), 1`); await sleep(600);
   ok('the side in the settings moves them at once', await bar(`document.getElementById('winctl').dataset.side`) === 'right');
-  await sp.ev(`document.querySelector('[data-set=winY]').click(), document.querySelector('[data-set=winSide][data-v=auto]').click(), 1`); await sleep(700); await shot(sp, 'looks-settings'); sp.close();
+  await sp.ev(`document.querySelector('[data-set=winY]').click(), document.querySelector('[data-set=winSide][data-v=auto]').click(), 1`); await sleep(700); await shot(sp, 'looks-settings');
+  // the note under the mouse says what cannot be read there: the names of the settings' groups only where the window has no room for them
+  const over = async wide => { await size(sp, [wide, 600], 1); await sleep(300); const [x, y] = JSON.parse(await sp.ev(`(r => JSON.stringify([r.x + r.width / 2, r.y + r.height / 2]))(document.querySelector('[data-nav=perf]').getBoundingClientRect())`));
+    await sp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 400, y: 580 }); await sp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }); await sleep(900); return sp.ev(`(document.querySelector('.tip') || {}).textContent || ''`); };
+  const said = [await over(1100), await over(700)]; ok('a name that can be read has no note under the mouse, an icon has one', said[0] === '' && said[1].length > 3, JSON.stringify(said));
+  await sp.send('Emulation.clearDeviceMetricsOverride'); sp.close();
   ok('and back to where they were', await top() === before && await bar(`document.getElementById('winctl').dataset.side`) === 'left');
   // what they do, in the browser's window and the downloader's (this needs a real desktop: Windows)
   const real = async code => { const c = await media(); try { return await c.ev(code, true); } finally { c.close(); } };
@@ -149,6 +154,9 @@ async function clock() {
     mid[name] = (((await box(ids[0]))[1] + (await box(ids.at(-1)))[3]) / 2 - SIZES[1][1] / 2).toFixed(1); }
   ok('with a part switched off, the rest is in the middle', Object.values(mid).every(v => Math.abs(v) <= 1.5), JSON.stringify(mid)); await c.ev(`Object.assign(S, { clockOn: true, dateOn: true, searchOn: true }), apply(), 1`);
   await c.ev(`S.shiftY = 25, save(), $('gear').click(), 1`); ok('the vertical offset has its slider', await c.ev(`$('shiftY').type === 'range' && !$('panel').hidden`)); await shot(c, 'looks-panel');
+  // a button of the panel: at rest, under the mouse, pressed
+  const [x, y] = JSON.parse(await c.ev(`(r => JSON.stringify([r.x + r.width / 2, r.y + r.height / 2]))($('themes').children[2].getBoundingClientRect())`)), colour = () => c.ev(`getComputedStyle($('themes').children[2]).backgroundColor`), mouse = async (type, more = {}) => { await c.send('Input.dispatchMouseEvent', { type, x, y, ...more }); await sleep(120); return colour(); };
+  const states = [await colour(), await mouse('mouseMoved'), await mouse('mousePressed', { button: 'left', clickCount: 1 })]; ok('a button shows that the mouse is on it, and that it is pressed', new Set(states).size === 3, states.join(' '));
   await c.ev(`localStorage.removeItem('ntp'), 1`); c.close();
 }
 

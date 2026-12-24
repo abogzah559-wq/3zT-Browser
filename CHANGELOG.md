@@ -2,6 +2,33 @@
 
 All notable changes to 3zT, newest first. Release notes are generated from this file.
 
+## 0.25.1
+
+### Added
+- Grok is in the list of the AI button in the new tab page. What was typed is in its box when it opens; Grok itself asks
+  before it sends it.
+
+### Changed
+- The ✕ of a shortcut in the new tab page deletes the bookmark, not only the shortcut: the star of that website goes out
+  too, in every window. For three seconds a note offers to undo it, and the bookmark comes back to the place and the
+  folder it had. Shortcuts that an older version had hidden stay hidden and are not deleted; two buttons in the page's
+  panel bring them back or delete them.
+- Small notes ("Copied", "Downloaded", "Deleted") leave after three seconds, or at once with a press anywhere, and while
+  the mouse is on one it stays. The question about saving a password is a question, and stays as before.
+- The note under the mouse is 3zT's own: Windows' was white over a dark interface.
+- In a narrow window (half of a laptop's screen) the bar takes the room beside the window's buttons: its address was 8
+  pixels wide in the smallest window, with the buttons over each other.
+
+### Fixed
+- The lists in the panel of the new tab page were white with white text, whatever theme Windows had.
+- The panel of the new tab page lay under the row of shortcuts.
+- Words in a field that is too small for them end in "…", and "Find in page" no longer begins on the round edge.
+- The question about sharing the screen keeps its Cancel button in reach in a low window.
+- The selected address in the bar can be read while a menu is open: it was grey on grey.
+- Buttons in menus, questions and the new tab page's panel show that they are being pressed.
+- The task manager in Arabic: numbers stand under their names, and sizes and services have Arabic names.
+- One spelling and one name for one thing, in Arabic and in English.
+
 ## 0.25.0
 
 ### Added

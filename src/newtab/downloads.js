@@ -11,9 +11,9 @@ function size(b) {
 }
 function left(sec) {
   if (!isFinite(sec) || sec <= 0) return '';
-  if (sec < 60) return L(`باقي ${Math.ceil(sec)} ثانية`, `${Math.ceil(sec)} s left`);
-  if (sec < 3600) return L(`باقي ${Math.ceil(sec / 60)} دقيقة`, `${Math.ceil(sec / 60)} min left`);
-  return L(`باقي ${(sec / 3600).toFixed(1)} ساعة`, `${(sec / 3600).toFixed(1)} h left`);
+  if (sec < 60) return L('باقي ' + count(Math.ceil(sec), 'ثانية', 'ثانيتين', 'ثواني', 'ثانية'), `${Math.ceil(sec)} s left`);
+  if (sec < 3600) return L('باقي ' + count(Math.ceil(sec / 60), 'دقيقة', 'دقيقتين', 'دقايق', 'دقيقة'), `${Math.ceil(sec / 60)} min left`);
+  return L('باقي ' + count((sec / 3600).toFixed(1), 'ساعة', 'ساعتين', 'ساعات', 'ساعة'), `${(sec / 3600).toFixed(1)} h left`);
 }
 function dayOf(t) {
   const d = new Date(t), n = new Date();

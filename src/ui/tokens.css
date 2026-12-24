@@ -22,14 +22,25 @@
   --s1:0 2px 12px var(--shade); --s2:0 8px 26px var(--shade); --s3:0 14px 40px var(--shade);
   --t1:.12s; --t2:.2s; --t3:.32s; --ease:cubic-bezier(.2,.8,.2,1);
   --f1:12px; --f2:13.5px; --f3:16px; --f4:24px;
+  --arrow:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
   --face:"Thmanyah","Segoe UI",Tajawal,Tahoma,system-ui,sans-serif;
 }
 *{box-sizing:border-box}
 [hidden]{display:none!important}      /* whatever display a class gives */
 button{font:inherit;color:inherit;cursor:pointer}
 button:disabled{opacity:.4;cursor:default}
+/* under the finger: what is empty is filled, what has a colour of its own gets darker */
+button:not(:disabled,.on,.pri,.main,.risky,.pa):active{background-color:var(--press)!important}
+button:is(.on,.pri,.main,.risky,.pa):not(:disabled):active{filter:brightness(.85)}
 :focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 input:is([type=text],[type=search],:not([type])):focus-visible{outline:0;border-color:var(--accent)}
+/* what is selected: the system greys it out, words and all, while something else has the keyboard */
+::selection{background:color-mix(in srgb,var(--panel),var(--accent) 45%);color:var(--text)}
+/* words that do not fit end in "…" */
+input,::placeholder{text-overflow:ellipsis}
+/* a list: the system's own arrow stands on the edge, whatever room the field has */
+select{appearance:none;background:var(--arrow) no-repeat right 12px center/12px}
+select:dir(rtl){background-position:left 12px center}
 /* an open list is a window of its own, white under whatever can be seen through: its lines need a full colour */
 option{background:var(--panel);color:var(--text)}
 option:checked{background:color-mix(in srgb,var(--panel),var(--accent) 22%)}

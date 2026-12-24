@@ -46,6 +46,13 @@ ok('no colour is hidden in a script or in a page', !js.length, js.slice(0, 12).j
 // no menu or question of Windows: they are ours (src/menus.js, src/ui/ask.js); choosing a file or a folder stays with Windows
 const theirs = fs.readdirSync('src', { recursive: true }).map(f => String(f).replaceAll('\\', '/')).filter(f => f.endsWith('.js') && !f.startsWith('vendor/')).filter(f => /buildFromTemplate|showMessageBox|showErrorBox|(?<![.\w])(confirm|alert|prompt)\(/.test(fs.readFileSync('src/' + f, 'utf8')));
 ok('no menu and no question of Windows is left', !theirs.length, theirs.join());
+// the words: one spelling and one name for one thing, "…" and not three dots, no Arabic in the English text
+const said = fs.readdirSync('src', { recursive: true }).map(f => 'src/' + String(f).replaceAll('\\', '/')).filter(f => /\.(js|html)$/.test(f) && !f.includes('/vendor/') && !f.endsWith('trword.js')), word = [];
+const NOT = [[/جرب(?![\u0600-\u06ff])/, 'جرّب'], [/انستقرام/, 'إنستقرام'], [/كلمة المرور/, 'كلمة السر'], [/اختار "/, 'اختر'], [/البار(?![\u0600-\u06ff])/, 'الشريط'], [/[\u0600-\u06ff]\.\.\./, '…']];
+for (const f of said) fs.readFileSync(f, 'utf8').split('\n').forEach((l, i) => { l = l.replace(/^\s*(\/\/|\/?\*).*$/, '');
+  for (const [re, good] of NOT) if (re.test(l)) word.push(`${f}:${i + 1} ${good}`);
+  for (const m of l.matchAll(/\b[LT]\((['`])(?:\\.|(?!\1).)*\1, (['"`])((?:\\.|(?!\2).)*)\2\)/g)) if (/[\u0600-\u06ff]|\.\.\./.test(m[3])) word.push(`${f}:${i + 1} ${m[3].slice(0, 60)}`); });
+ok('one spelling and one name for one thing, in both languages', said.length > 40 && !word.length, `${said.length} files ${word.slice(0, 12).join(' | ')}`);
 // the checker itself: each of these is a fault
 const wrong = ['a{color:#fff}', 'a{color:red}', 'a{background:rgba(0,0,0,.5)}', 'a{border-radius:12px}', 'a{transition:width var(--t1) var(--ease)}', 'a{transition:opacity .5s ease}', 'a{box-shadow:0 0 9px var(--shade)}', 'a{font-size:14px}', 'a{animation:x 2s ease}'];
 const seen = []; for (const w of wrong) seen.push((await lint(w, '')).length);

@@ -11,7 +11,7 @@ import { JUDGE } from './lib/judge.mjs';
 import { ok, report } from './lib/report.mjs';
 
 const [exe, app] = process.argv.slice(2), ONLY = (process.env.FACES_ONLY || '').split(',').filter(Boolean), LANGS = (process.env.FACES_LANGS || 'ar,en').split(',');
-const SIZES = [[800, 600], [1366, 768], [1920, 1080]], SCALES = [1, 1.25, 1.5], SHOTS = process.env.FACES_SHOTS === '1';
+const SIZES = [[560, 400], [800, 600], [1366, 768], [1920, 1080]], SCALES = [1, 1.25, 1.5], SHOTS = process.env.FACES_SHOTS === '1';
 const AXE = process.env.FACES_TOOLS ? fs.readFileSync(path.join(process.env.FACES_TOOLS, 'node_modules', 'axe-core', 'axe.min.js'), 'utf8') : '';
 const dir = path.join(OUT, 'faces'); fs.mkdirSync(dir, { recursive: true });
 for (const lang of LANGS) {
@@ -27,7 +27,7 @@ for (const lang of LANGS) {
       if (where.startsWith('toolbar')) await c.send('Emulation.setDefaultBackgroundColorOverride', {});
       // the same at every size of the window and every scale of the display; each fault once, with where it was seen first
       const faults = new Map(); if (AXE && !SHOTS) await c.ev(AXE + ';1');
-      if (!SHOTS) for (const [width, height] of SIZES) for (const deviceScaleFactor of SCALES) {
+      if (!SHOTS) for (const [width, height] of SIZES) for (const deviceScaleFactor of width < 800 ? [1] : SCALES) {   // (the smallest a window can be, and three usual ones)
         await c.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor, mobile: false }); await sleep(150); if (how.again) await how.again(c); await sleep(250);
         // (contrast does not depend on the size: once is enough)
         const l = await c.val(`(${JUDGE})(${JSON.stringify({ axe: deviceScaleFactor === 1 && width === 1366, behind: where.startsWith('toolbar') ? '#0b0b0f' : '', skip: how.skip })})`);
@@ -40,7 +40,7 @@ for (const lang of LANGS) {
   // the judge itself: a page with one of each fault, and beside each the same thing done right
   if (!SHOTS && AXE && lang === LANGS.at(-1)) {
     await b.go(SITE + '/faults', false); await sleep(1500); const c = await at(b, SITE + '/faults'); await c.ev(AXE + ';1'); await c.send('Emulation.setDeviceMetricsOverride', { width: 800, height: 600, deviceScaleFactor: 1, mobile: false }); await sleep(300);
-    const l = await c.val(`(${JUDGE})({ axe: true })`); ok('the judge finds one fault of each kind, and no more', Array.isArray(l) && [...new Set(l.map(f => f.split(' ')[0]))].sort().join() === 'cut,out,over,pale,small' && l.every(f => /wrong|the page is/.test(f)), JSON.stringify(l)); c.close();
+    const l = await c.val(`(${JUDGE})({ axe: true })`); ok('the judge finds one fault of each kind, and no more', Array.isArray(l) && [...new Set(l.map(f => f.split(' ')[0]))].sort().join() === 'aside,covered,cut,edge,out,over,pale,small,theirs' && l.every(f => /wrong|the page is/.test(f)), JSON.stringify(l)); c.close();
   }
   await b.quit();
 }

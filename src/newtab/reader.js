@@ -117,7 +117,7 @@ async function main() {
   let host = ''; try { host = new URL(base).hostname.replace(/^www\./, ''); } catch (e) {}
   $('site').textContent = a.siteName || host; $('site').href = webUrl(base);
   const words = (text.match(/\S+/g) || []).length, mins = Math.max(1, Math.round(words / (rtl ? 180 : 230)));
-  const meta = [a.byline, fmtDate(a.published), L(`${mins} دقيقة قراءة`, `${mins} min read`)].filter(Boolean);
+  const meta = [a.byline, fmtDate(a.published), L(`${mins === 1 ? 'دقيقة' : mins === 2 ? 'دقيقتين' : mins < 11 ? mins + ' دقايق' : mins + ' دقيقة'} قراءة`, `${mins} min read`)].filter(Boolean);
   for (const m of meta) { const s = document.createElement('span'); s.textContent = m; s.dir = 'auto'; $('meta').appendChild(s); }
   $('endT').textContent = L('من', 'From');
   $('endA').textContent = base; $('endA').href = webUrl(base);

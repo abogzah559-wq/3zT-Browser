@@ -5,11 +5,13 @@
 (() => {
   const WAIT = 500, tip = Object.assign(document.createElement('div'), { className: 'tip', popover: 'manual' });
   let on = null, words = '', timer = 0, mouse = [0, 0];
+  // (words that can be read there already are not said twice)
+  const read = e => e.innerText.trim() === words && ![e, ...e.querySelectorAll('*')].some(x => x.scrollWidth > x.clientWidth + 1 && getComputedStyle(x).overflowX !== 'visible');
   const take = () => { words = on.title; on.removeAttribute('title'); };
   const hide = () => { clearTimeout(timer); if (!tip.isConnected) return; tip.remove(); if (globalThis.tipRoom) tipRoom(0); };
   const leave = () => { hide(); if (on && words && !on.hasAttribute('title')) on.title = words; on = null; words = ''; };
   function show() {
-    if (!on || !on.isConnected || !words) return;
+    if (!on || !on.isConnected || !words || read(on)) return;
     tip.textContent = words; document.body.append(tip); tip.showPopover();
     const w = tip.offsetWidth, h = tip.offsetHeight, r = on.getBoundingClientRect(), room = globalThis.tipRoom ? tipRoom(h + 12) : innerHeight;
     // under its middle; of something large, under the mouse
