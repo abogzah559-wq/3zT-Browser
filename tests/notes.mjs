@@ -115,23 +115,23 @@ async function alone() {
 
 /* ---------- what an older version had hidden ---------- */
 async function kept() {
-  const TWO = { children: [page('One', '/one'), page('Two', '/two'), { title: 'Folder', children: [page('Three', '/three'), page('Two again', '/two/'), { title: 'Deeper', children: [page('Four', '/four')] }] }, page('Five', '/five'), page('Inbox', '/mail#inbox'), page('Work', '/mail#work')] };
+  const TWO = { children: [page('One', '/one'), page('Two', '/two'), { title: 'Folder', children: [page('Three', '/three'), page('Two again', '/two/'), { title: 'Deeper', children: [page('Four', '/four')] }] }, page('Five', '/five'), page('Inbox', '/mail#inbox'), page('Work', '/mail#work'), { title: 'Flags', url: 'edge://flags/' }, { title: 'Set', url: 'edge://settings/' }] };
   await start({ 'bookmarks.json': TWO }); let [c] = await pages('newtab.html');
   const S = o => c.ev(`Object.assign(S, ${JSON.stringify(o)}), save(), loadTiles(), $('panel').hidden && $('gear').click(), 1`), old = () => c.ev(`JSON.stringify([$('scOld').hidden, $('scOld').innerText.replace(/\\s+/g, ' ').trim(), S.hidden.length])`).then(JSON.parse);
   await S({ hidden: [] }); await sleep(600); ok('nothing hidden: no button for it', (await old())[0]);
   const hidden = await c.ev(`JSON.stringify(['${SITE}/two', '${SITE}/five'].map(norm))`).then(JSON.parse); await S({ hidden }); await sleep(600);
-  ok('hidden ones stay hidden, with two buttons', await names(c) === 'One,Folder,Inbox,Work' && same(await old(), [false, 'إرجاع المحذوفة (2) حذفها نهائياً', 2]), `${await names(c)} ${await old()}`);
+  ok('hidden ones stay hidden, with two buttons', await names(c) === 'One,Folder,Inbox,Work,Flags,Set' && same(await old(), [false, 'إرجاع المحذوفة (2) حذفها نهائياً', 2]), `${await names(c)} ${await old()}`);
   await b.quit(); await start(); [c] = await pages('newtab.html');
-  ok('and nobody deletes them: every bookmark is in the file after a restart', same(file(), TWO) && await names(c) === 'One,Folder,Inbox,Work', await names(c));
+  ok('and nobody deletes them: every bookmark is in the file after a restart', same(file(), TWO) && await names(c) === 'One,Folder,Inbox,Work,Flags,Set', await names(c));
   await c.ev(`$('gear').click(), 1`); await sleep(400); await c.ev(`$('scGone').click(), 1`); await undo(); await sleep(1300);
-  ok('"for good" and Undo: all is as before', same(file(), TWO) && (await old())[2] === 2 && await names(c) === 'One,Folder,Inbox,Work', `${await old()} ${await names(c)}`);
-  await c.ev(`$('scRestore').click(), 1`); await sleep(500); ok('"Restore" shows them again, and the buttons go', await names(c) === 'One,Two,Folder,Five,Inbox,Work' && (await old())[0], await names(c));
+  ok('"for good" and Undo: all is as before', same(file(), TWO) && (await old())[2] === 2 && await names(c) === 'One,Folder,Inbox,Work,Flags,Set', `${await old()} ${await names(c)}`);
+  await c.ev(`$('scRestore').click(), 1`); await sleep(500); ok('"Restore" shows them again, and the buttons go', await names(c) === 'One,Two,Folder,Five,Inbox,Work,Flags,Set' && (await old())[0], await names(c));
   await S({ hidden }); await sleep(500); await c.ev(`$('scGone').click(), 1`); await poll(note, 3000, 30); await poll(none, 6000, 50); await sleep(1300);
   ok('"for good" deletes them, and nothing else', same(file(), { children: [page('One', '/one'), { title: 'Folder', children: [page('Three', '/three'), { title: 'Deeper', children: [page('Four', '/four')] }] }, ...TWO.children.slice(4)] }) && (await old())[0], JSON.stringify(file()));
-  // one ✕ had hidden every part of a page: which one was meant is not known, so none of them is deleted
-  const parts = await c.ev(`JSON.stringify(['${SITE}/mail', '${SITE}/one'].map(norm))`).then(JSON.parse); await S({ hidden: parts }); await sleep(600); const away = await names(c); await c.ev(`$('scGone').click(), 1`); const said = await (await poll(note, 3000, 30)).ev(`document.body.innerText`); await sleep(1300);
-  ok('"for good" where one ✕ had hidden two parts of a page: both are back, the other page is deleted', away === 'Folder' && await names(c) === 'Folder,Inbox,Work' && /رجع/.test(said) && !JSON.stringify(file()).includes('/one"'), `${away} -> ${await names(c)}: ${said}`);
-  await S({ hidden: parts.slice(0, 1) }); await sleep(600); await c.ev(`$('scGone').click(), 1`); await undo(); await sleep(600); ok('and Undo there: as it was', await names(c) === 'Folder' && (await old())[2] === 1, `${await names(c)} ${await old()}`); await S({ hidden: [] });
+  // one ✕ had hidden every part of a page (and every page of another browser): which one was meant is not known, so none of them is deleted
+  const parts = await c.ev(`JSON.stringify(['${SITE}/mail', '${SITE}/one', 'edge://flags/'].map(norm))`).then(JSON.parse); await S({ hidden: parts }); await sleep(600); const away = await names(c); await c.ev(`$('scGone').click(), 1`); const said = await (await poll(note, 3000, 30)).ev(`document.body.innerText`); await sleep(1300);
+  ok('"for good" where one ✕ had hidden two parts of a page: both are back, the other page is deleted', away === 'Folder' && await names(c) === 'Folder,Inbox,Work,Flags,Set' && /رجع/.test(said) && !JSON.stringify(file()).includes('/one"'), `${away} -> ${await names(c)}: ${said}`);
+  await S({ hidden: parts.slice(0, 1) }); await sleep(600); await c.ev(`$('scGone').click(), 1`); await undo(); await sleep(600); ok('and Undo there: as it was', await names(c) === 'Folder,Flags,Set' && (await old())[2] === 1, `${await names(c)} ${await old()}`); await S({ hidden: [] });
   // a shortcut that is this page's own, not a bookmark
   await S({ src: 'top', mine: [{ title: 'Mine', url: SITE + '/mine' }, { title: 'Mine too', url: SITE + '/mine2' }] }); await sleep(900); await cross(c, 'Mine'); await sleep(500); const less = await names(c); await undo();
   ok('a shortcut of its own: ✕ takes it away, Undo puts it back', !/Mine,/.test(less) && /Mine,Mine too/.test(await names(c)), `${less} -> ${await names(c)}`); await b.quit();
@@ -190,8 +190,8 @@ async function notes(lang, [width, height, X = 0, Y = 0, K = 1]) {
   };
   for (const how of WIN ? ['press', 'touch'] : ['press']) await button(how, [X, Y, width, height]);
   if (WIN && K !== 1) {
-    await tb.ev(`ui.send('win', 'max'), 1`); await sleep(1500); const big = JSON.parse(await w.ev(`JSON.stringify([screenX, screenY + innerHeight, innerWidth])`)); console.log(`${at}: maximized, ${big}`);
-    for (const how of ['press', 'touch']) await button(how, [big[0], 0, big[2], big[1]], ', maximized');
+    await tb.ev(`ui.send('win', 'max'), 1`); await sleep(1500); const big = JSON.parse(await w.ev(`JSON.stringify([screen.availLeft, screen.availTop, screen.availWidth, screen.availHeight])`)); console.log(`${at}: maximized, ${big}`);
+    for (const how of ['press', 'touch']) { await button(how, big, ', maximized'); picture(path.join(out, `${at} maximized.png`)); }
   }
   await b.quit();
 }

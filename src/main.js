@@ -179,7 +179,7 @@ class Win {
     this.tint = null;          // colour last sent to the bar
 
     const b = opts.bounds && onScreen(opts.bounds) ? opts.bounds : null;
-    if (screen.getPrimaryDisplay().scaleFactor > 4) delete ICON_OPT.icon;   // (larger than any in that file: the one in the exe)
+    if (screen.getPrimaryDisplay().scaleFactor > 4) delete ICON_OPT.icon;   // (larger than any in that file: the exe's own)
     this.win = new BaseWindow(Object.assign({
       width: 1280, height: 800, minWidth: 560, minHeight: 320,
       frame: false, backgroundColor: '#000000', show: false, title: '3zT'

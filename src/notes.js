@@ -40,8 +40,8 @@ class Note {
   }
   /* is this dot in the note? The mouse's is counted from the window's corner, a finger's from the screen's */
   over(x, y, finger) {
-    const w = this.w.win.getContentBounds(), k = screen.getDisplayMatching(w).scaleFactor, b = this.view.getBounds();
-    if (finger) { ({ x, y } = screen.screenToDipPoint({ x, y })); x -= w.x; y -= w.y; } else { x /= k; y /= k; }
+    const win = this.w.win, w = win.getContentBounds(), k = screen.getDisplayMatching(w).scaleFactor, b = this.view.getBounds();
+    if (finger) { const at = screen.dipToScreenRect(win, w); x -= at.x; y -= at.y; } x /= k; y /= k;
     return x >= b.x && y >= b.y && x < b.x + b.width && y < b.y + b.height;
   }
   /* pressed somewhere else */
@@ -60,7 +60,7 @@ class Note {
   }
 }
 
-let undone = null;   // { of, was } for the next new tab page: the one it was deleted in has gone to a website, and there is no other
+let undone = null;   // { of, was } for the next new tab page: the one it was deleted in is gone, and there is no other
 /* windowOf(e): the window whose toolbar it is   tabOf(e): the tab, when it is one of our own pages
    restore(id): bookmarks   newtabs(): the new tab pages that are open. A private window's have lists of their own */
 function setup({ windowOf, tabOf, restore, newtabs }) {

@@ -362,7 +362,7 @@ function applyFonts(){
 
 /* ---- shortcuts ---- */
 const norm=u=>{ try{ const x=new URL(u); return x.origin+x.pathname.replace(/\/$/,'')+x.search; }catch(e){ return u; } };
-const part=u=>{ try{ return new URL(u).hash; }catch(e){ return ''; } }, same=(a,b)=>norm(a)===norm(b)&&part(a)===part(b);
+const bare=u=>u.replace(/^([^#]*?)\/(#|$)/,'$1$2');   // (the whole address; a.b/ is a.b)
 const isHidden=u=>S.hidden.includes(norm(u));
 /* icons: the browser gives us Chrome's own icons (and icons of sites you visited); otherwise ask Google's icon service */
 let favMap={};
@@ -377,7 +377,7 @@ async function gone(urls,change,text){
   change(); save(); loadTiles(true); tzt.note(text||(en()?'Deleted':'انحذف'),id,was);
 }
 const back=was=>{ Object.assign(S,was); save(); loadTiles(true); };
-const removeUrl=u=>gone([u],()=>{ S.mine=S.mine.filter(m=>!same(m.url,u)); });
+const removeUrl=u=>gone([u],()=>{ S.mine=S.mine.filter(m=>bare(m.url)!==bare(u)); });
 function tile(title,url,fn,glyph,removable){
   const a=document.createElement('a'); a.className='tile'; a.href=url||'#';
   const i=document.createElement('i');
@@ -472,7 +472,7 @@ $('scRestore').onclick=()=>{ S.hidden=[]; save(); loadTiles(); };
 $('scGone').onclick=async()=>{
   const at={}; (function walk(n){ for(const c of (n&&n.children)||[]){ if(c.url&&isHidden(c.url)) (at[norm(c.url)]||=[]).push(c.url); walk(c); } })(await tzt.getBookmarks());
   // (it hid every part of a page at once: which one was meant is not known)
-  const all=Object.values(at), sure=all.filter(l=>new Set(l.map(part)).size===1);
+  const all=Object.values(at), sure=all.filter(l=>new Set(l.map(bare)).size===1);
   gone(sure.flat(),()=>{ S.hidden=[]; },sure.length<all.length&&(en()?'Some are back: press ✕ on what should go':'بعضها رجع: اضغط ✕ على اللي تبي تحذفه'));
 };
 tzt.onUndo(back);
@@ -541,7 +541,8 @@ function setLang(){
   document.documentElement.lang=S.lang; document.documentElement.dir=en()?'ltr':'rtl'; tick();
 }
 $('lang').onchange=e=>{S.lang=e.target.value;try{tzt.setLang(S.lang);}catch(err){}apply();if(S.src!=='off')loadTiles();};
-/* all new tab pages keep their settings in one place: what another one has written is taken over */
+/* all new tab pages keep their settings in one place: what another one has written is taken over
+   (shown, not saved: two pages in sight would answer each other without end) */
 let stale=false;
 function take(){ stale=false; syncPanel(); show(); if(S.src!=='off') loadTiles(true); }
 const takeF=perFrame(take);
