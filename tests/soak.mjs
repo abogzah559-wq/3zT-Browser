@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { OUT, sleep, profileDir, launch } from './lib/browser.mjs';
 import { makeProfile } from './lib/profiles.mjs';
-import { playVideo, startSite } from './lib/site.mjs';
+import { playVideo, startSite, stillPlays } from './lib/site.mjs';
 import { sidesOf, probe } from './lib/sides.mjs';
 import { table, ok, report } from './lib/report.mjs';
 import { GLOBAL, ARABIC } from './site-list.mjs';
@@ -44,8 +44,8 @@ const timer = setInterval(() => note().catch(e => console.log(e.message)), 60000
 
 while (!over()) {
   const start = await ids();
-  await go(`${site.url}/video.mp4?${round}`); await sleep(5000);
-  await playVideo(br, `${site.url}/video.mp4?${round}`).then(v => v.close(), e => still.push(`round ${round}: ${e.message}`));
+  const video = `${site.url}/video.mp4?${round}`; await go(video); await sleep(5000);
+  await playVideo(br, video).then(v => v.close(), e => still.push(`round ${round}: ${e.message}`));
   for (let i = 0; i < 30 && !over(); i++) {
     await go(i % 2 ? real[at++ % real.length] : `${site.url}/${i % 10 === 4 ? 'news' : 'p' + (i % 10)}?${at++}`); await sleep(i % 5 === 4 ? 25000 : 6000);
     const open = (await ids()).filter(x => !start.includes(x)); if (i % 5 === 4) for (const x of open.slice(1, 4)) await tab('close', x);
@@ -55,7 +55,7 @@ while (!over()) {
   const wake = round % 4 === 3, pages = async () => (await probe('windows')).contents.length, was = await pages(), all = (await ids()).filter(x => wake || !left.includes(x)); for (let i = 0; i < 40; i++) { await tab('activate', all[i % all.length]); await sleep(150); }
   woken += Math.max(0, await pages() - was);
   for (const [w, h] of [[900, 700], [1366, 768], [1700, 950], [1366, 768]]) { await probe(`size&w=${w}&h=${h}`); await sleep(1500); }
-  await tab('activate', start[0]); await sleep(60000);
+  await tab('activate', start[0]); await sleep(60000); if (!await stillPlays(br, video)) still.push(`round ${round}: it had stopped by the end`);
   const others = (await ids()).filter(x => x !== start[0]); if (round++ % 4 === 0) left = others.slice(-8);   // (8 stay, and are left alone until they sleep)
   for (const x of others) if (!left.includes(x)) await tab('close', x);
 }
@@ -74,7 +74,7 @@ const first = good[0].memory, last = good.at(-1).memory, long = MINUTES >= 180, 
 // megabytes per hour: the straight line closest to every minute after the first hour
 const slope = k => { const x = later.map(m => m.min / 60), y = later.map(k), mx = x.reduce((a, b) => a + b, 0) / x.length, my = y.reduce((a, b) => a + b, 0) / y.length; return Math.round(10 * x.reduce((a, v, i) => a + (v - mx) * (y[i] - my), 0) / x.reduce((a, v) => a + (v - mx) ** 2, 0)) / 10; };
 console.log(`Tabs woken: ${woken}. Memory before anything was opened ${first} MB, two minutes after everything was closed ${last} MB`, JSON.stringify([good[0].byKind, good.at(-1).byKind]));
-ok('a video played in every round', !still.length && round > 0, still.join('; ') || `${round} rounds`);
+ok('a video played in every round, from its beginning to its end', !still.length && round > 0, still.join('; ') || `${round} rounds`);
 if (MINUTES >= 45) ok('tabs slept and were woken', woken > 0, String(woken));
 if (long) {
   for (const [n, k] of [['the main process', main], ['the toolbar', m => m.byKind.Toolbar || 0]]) { const v = slope(k); ok(`memory of ${n} does not grow after the first hour (3 MB an hour)`, v <= 3, `${v} MB an hour`); }

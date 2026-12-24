@@ -80,3 +80,9 @@ export async function playVideo(br, url) {
   for (let i = 0; i < 40; i++) { const a = await drawn(); await sleep(500); if (a && await drawn() > a + 5) return { drawn, close: () => c.close() }; }
   c.close(); throw new Error('the video does not play');
 }
+/* does it go on by itself? (By its time: Chromium may leave out the pictures of a tab nobody sees) */
+export async function stillPlays(br, url) {
+  const t = await br.find(u => u === url, 4); if (!t) return false;
+  const c = await connect(t), at = () => c.ev(`(v => v && !v.paused ? v.currentTime : null)(document.querySelector('video'))`), a = await at(); await sleep(1500); const b = await at(); c.close();
+  return typeof a === 'number' && typeof b === 'number' && a !== b;
+}
