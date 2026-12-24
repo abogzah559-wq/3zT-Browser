@@ -133,8 +133,8 @@ async function kept() {
   ok('"for good" where one ✕ had hidden two parts of a page: both are back, the other page is deleted', away === 'Folder' && await names(c) === 'Folder,Inbox,Work,Flags,Set' && /رجع/.test(said) && !JSON.stringify(file()).includes('/one"'), `${away} -> ${await names(c)}: ${said}`);
   await S({ hidden: parts.slice(0, 1) }); await sleep(600); await c.ev(`$('scGone').click(), 1`); await undo(); await sleep(600); ok('and Undo there: as it was', await names(c) === 'Folder,Flags,Set' && (await old())[2] === 1, `${await names(c)} ${await old()}`); await S({ hidden: [] });
   // a shortcut that is this page's own, not a bookmark
-  await S({ src: 'top', mine: [{ title: 'Mine', url: SITE + '/mine' }, { title: 'Mine too', url: SITE + '/mine2' }] }); await sleep(900); await cross(c, 'Mine'); await sleep(500); const less = await names(c); await undo();
-  ok('a shortcut of its own: ✕ takes it away, Undo puts it back', !/Mine,/.test(less) && /Mine,Mine too/.test(await names(c)), `${less} -> ${await names(c)}`); await b.quit();
+  await S({ src: 'top', mine: [{ title: 'Mine', url: SITE + '/mine?of=http://a.b/' }, { title: 'Mine too', url: SITE + '/mine?of=http://a.b' }, { title: 'Mine and the part', url: SITE + '/mine?of=http://a.b/#c' }] }); await sleep(900); await cross(c, 'Mine'); await sleep(500); const less = await names(c); await undo();
+  ok('a shortcut of its own: ✕ takes it away, Undo puts it back', /^Mine too,Mine and the part/.test(less) && /^Mine,Mine too,Mine and the part/.test(await names(c)), `${less} -> ${await names(c)}`); await b.quit();
 }
 
 /* ---------- the notes ---------- */

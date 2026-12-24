@@ -364,7 +364,7 @@ function applyFonts(){
 
 /* ---- shortcuts ---- */
 const norm=u=>{ try{ const x=new URL(u); return x.origin+x.pathname.replace(/\/$/,'')+x.search; }catch(e){ return u; } };
-const bare=u=>u.replace(/^([^#]*?)\/(#|$)/,'$1$2');   // (the whole address; a.b/ is a.b)
+const bare=u=>String(u).replace(/^([^?#]*?)\/(#|$)/,'$1$2');   // (whole; a.b/ is a.b)
 const isHidden=u=>S.hidden.includes(norm(u));
 /* icons: the browser gives us Chrome's own icons (and icons of sites you visited); otherwise ask Google's icon service */
 let favMap={};
