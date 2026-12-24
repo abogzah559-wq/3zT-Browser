@@ -11,10 +11,16 @@ jobs:
   touch:
     name: A finger on Windows (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix: { os: [windows-2022, windows-2025] }
     steps:
       - uses: actions/checkout@v4
-      - run: python tests/lib/touch-probe.py
+      - uses: ./.github/actions/electron
+      - env:
+          TZT_PROFILE: ${{ runner.temp }}\profile
+        run: node tests/notes.mjs electron-bin/electron.exe .
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'notes-${{ matrix.os }}', path: tests/out/ }

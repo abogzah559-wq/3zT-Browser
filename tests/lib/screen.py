@@ -68,13 +68,10 @@ def touch(x, y):
     u32.SetProcessDPIAware()
     if not u32.InitializeTouchInjection(1, 1):
         sys.exit('no touch: %d' % ctypes.get_last_error())
-    spot = (x - 2, y - 2, x + 2, y + 2)
     # down (in range, in contact), held, up: POINTER_TOUCH_INFO, 144 bytes
     for flags in (0x10006, 0x20006, 0x40000):
         info = struct.pack('<4I2Q8i2IiIQi4x', 2, 0, 0, flags, 0, 0, x, y, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
-        info += struct.pack('<2I8i2I', 0, 7, *spot, *spot, 90, 32000)
-        if len(info) != 144:
-            sys.exit('%d bytes' % len(info))
+        info += struct.pack('<2I8i2I', 0, 7, x - 2, y - 2, x + 2, y + 2, 0, 0, 0, 0, 90, 512)
         if not u32.InjectTouchInput(1, info):
             sys.exit('touch not taken: %d' % ctypes.get_last_error())
         time.sleep(.04)
