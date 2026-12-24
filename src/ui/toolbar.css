@@ -120,7 +120,8 @@ body.loading #load::after{content:"";position:absolute;top:0;bottom:0;left:0;wid
 
 /* ---------- menus, lists, questions and notes: one look for all that lies over the page ---------- */
 #backdrop{position:fixed;inset:0;background:transparent;-webkit-app-region:no-drag}   /* (the bar moves the window: not while a menu is open) */
-#drop,#toast,#perm{position:fixed;background:var(--panel);border:1px solid var(--line);border-radius:var(--r3);box-shadow:var(--s3);color-scheme:dark}
+#drop,#toast,#perm,#note{position:fixed;background:var(--panel);border:1px solid var(--line);border-radius:var(--r3);color-scheme:dark}
+#drop,#toast,#perm{box-shadow:var(--s3)}   /* (not the note: its view is just as large, there is no room for a shadow around it) */
 #drop{--w:340px;contain:content;top:calc(var(--strip) - 4px);width:var(--w);max-height:max(100vh - 70px,(310px - 100vh)*99);overflow:auto;padding:6px;scrollbar-width:thin;scrollbar-color:var(--press) transparent}   /* (*99: no limit, and so no scrollbar, in the moment before the bar has got the whole window) */
 #drop.wide{--w:400px}
 #drop.ctx{width:auto;min-width:230px;max-width:360px}
@@ -146,11 +147,11 @@ body.loading #load::after{content:"";position:absolute;top:0;bottom:0;left:0;wid
 .hd{padding:6px 10px 4px;font-size:var(--f1);color:var(--dim)}
 .row{display:flex;align-items:center;gap:6px;padding:3px 10px;flex-wrap:wrap}
 .row .lbl{flex:1}
-.chip,.seg,#toast button,#perm button{border:1px solid var(--line);border-radius:var(--round);background:transparent;font-size:var(--f1)}
-.chip,#toast button,#perm button{min-height:30px;padding:3px 13px}
-.chip:hover,#toast button:hover,#perm button:hover,.seg button:hover{background:var(--hover)}
-.chip.on,.seg button.on,#toast button.main,#perm .pa{background:var(--accent);border-color:transparent;color:var(--bg)}
-:is(.chip.on,.seg button.on,#toast button.main,#perm .pa):hover{background:color-mix(in srgb,var(--accent),var(--text) 25%)}
+.chip,.seg,#toast button,#note button,#perm button{border:1px solid var(--line);border-radius:var(--round);background:transparent;font-size:var(--f1)}
+.chip,#toast button,#note button,#perm button{min-height:30px;padding:3px 13px}
+.chip:hover,#toast button:hover,#note button:hover,#perm button:hover,.seg button:hover{background:var(--hover)}
+.chip.on,.seg button.on,#toast button.main,#note button.main,#perm .pa{background:var(--accent);border-color:transparent;color:var(--bg)}
+:is(.chip.on,.seg button.on,#toast button.main,#note button.main,#perm .pa):hover{background:color-mix(in srgb,var(--accent),var(--text) 25%)}
 .chip svg{width:14px;height:14px;display:block}
 .note{padding:6px 10px;font-size:var(--f1);line-height:1.6;color:var(--dim)}
 .big{font-size:var(--f4);font-weight:600;padding:4px 10px 0;text-align:center;color:var(--accent)}
@@ -160,6 +161,10 @@ ul.notes li{margin:2px 0}
 #toast{top:calc(var(--strip) + 6px);left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:9px 12px;padding-inline-start:16px;white-space:nowrap}
 #toast .t2{display:flex;flex-direction:column;white-space:normal;max-width:360px}
 #toast small{color:var(--dim)}
+/* a note, in its own view (note.js) */
+#note{top:0;left:0;width:max-content;max-width:100%;display:flex;align-items:center;gap:10px;padding:9px 12px;padding-inline-start:16px}
+#note span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;unicode-bidi:plaintext}
+#note button{flex:none}
 #toast.ok{border-color:var(--good)}
 #toast.ok::before{content:"";width:8px;height:8px;border-radius:var(--round);background:var(--good)}
 

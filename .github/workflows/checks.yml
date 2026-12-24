@@ -120,6 +120,42 @@ jobs:
         if: always()
         with: { name: 'faces-${{ matrix.lang }}', path: tests/out/ }
 
+  drawn:
+    name: What Windows draws over the interfaces (${{ matrix.lang }})
+    needs: static
+    if: needs.static.outputs.groups != '[]'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: { lang: [ar, en] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/electron
+      - env:
+          TZT_PROFILE: ${{ runner.temp }}\profile
+          DRAWN_LANGS: ${{ matrix.lang }}
+        run: node tests/drawn.mjs electron-bin/electron.exe .
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'drawn-${{ matrix.lang }}', path: tests/out/ }
+
+  notes:
+    name: Deleting a shortcut, and small notes
+    needs: static
+    if: needs.static.outputs.groups != '[]'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/electron
+      - env:
+          TZT_PROFILE: ${{ runner.temp }}\profile
+        run: node tests/notes.mjs electron-bin/electron.exe .
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: notes, path: tests/out/ }
+
   menus:
     name: Menus, questions and smooth movement
     needs: static

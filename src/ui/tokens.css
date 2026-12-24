@@ -46,6 +46,8 @@ option:checked{background:color-mix(in srgb,var(--panel),var(--accent) 22%)}
 [dir=rtl] .pb.ind i{animation-name:alongR}
 @keyframes along{from{transform:translateX(-120%)}to{transform:translateX(400%)}}
 @keyframes alongR{from{transform:translateX(120%)}to{transform:translateX(-400%)}}
+/* the note under the mouse (tip.js) */
+.tip{inset:auto;margin:0;max-width:min(360px,calc(100vw - 16px));padding:4px 10px;border:1px solid var(--line);border-radius:var(--r1);background:var(--panel);color:var(--text);box-shadow:var(--s1);font:var(--f1)/1.5 var(--face);white-space:pre-line;overflow-wrap:anywhere;unicode-bidi:plaintext;pointer-events:none}
 /* a question in the middle of the window (ask.js) */
 .ask{width:min(400px,calc(100vw - 32px));padding:20px;border:1px solid var(--line);border-radius:var(--r3);background:var(--panel);color:var(--text);box-shadow:var(--s3);font:var(--f2)/1.55 var(--face);animation:asked var(--t2) var(--ease)}
 .ask::backdrop{background:var(--shade)}

@@ -4,40 +4,29 @@
 //   node tests/drawn.mjs <3zT.exe | electron> [app folder]      DRAWN_ONLY lists,colour,tips   DRAWN_LANGS ar,en
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
 import { sleep, poll, freshProfile, launch, connect, OUT } from './lib/browser.mjs';
-import { pixels } from './lib/png.mjs';
+import { system, picture, light, contrast, far, opened } from './lib/screen.mjs';
 import { ok, report } from './lib/report.mjs';
 
 const [exe, app] = process.argv.slice(2), WIN = process.platform === 'win32', ONLY = (process.env.DRAWN_ONLY || 'lists,colour,tips').split(','), LANGS = (process.env.DRAWN_LANGS || 'ar,en').split(',');
 const dir = path.join(OUT, 'drawn'); fs.mkdirSync(dir, { recursive: true });
-const system = (...a) => execFileSync(WIN ? 'python' : 'python3', ['tests/lib/screen.py', ...a.map(String)], { encoding: 'utf8' }).trim();
-const screen = name => { const f = path.join(dir, name + '.png'); system('shot', f); return pixels(fs.readFileSync(f)); };
+const screen = name => picture(path.join(dir, name + '.png'));
 
 /* ---------- what is on a picture ---------- */
-const light = c => { const [r, g, b] = c.map(v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b; };
-const contrast = (a, b) => { const [x, y] = [light(a), light(b)].sort((m, n) => n - m); return (x + .05) / (y + .05); };
-const far = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i])));
-/* the part of the screen that changed, in a place: what opened (single dots, like the place to type that blinks, are not it) */
-function opened(a, b, { l = 0, t = 0, r = a.width, b: e = a.height } = {}) {
-  const xs = new Int32Array(a.width), ys = new Int32Array(a.height);
-  for (let y = Math.max(0, t); y < Math.min(e, a.height); y++) for (let x = Math.max(0, l); x < Math.min(r, a.width); x++) if (far(a.at(x, y), b.at(x, y)) > 6) { xs[x]++; ys[y]++; }
-  const most = 12, L = xs.findIndex(n => n > most), R = xs.findLastIndex(n => n > most), T = ys.findIndex(n => n > most), B = ys.findLastIndex(n => n > most);
-  return L < 0 || T < 0 ? null : { l: L, t: T, r: R, b: B, w: R - L + 1, h: B - T + 1 };
-}
-/* what is written on it: { text: [{ back: what the line stands on, contrast: of the strongest dot of its letters, t, b: where }], fields: its colours from top to bottom }.
+/* what is written on it: { text: [{ back: what the line stands on, contrast: of the strongest dot of its letters, t, b: where }], cut: rows of dots with something at the very end, fields: its colours from top to bottom }.
    What a line stands on is seen where it begins, before its first letter; at its end may be a scrollbar */
 function read(p, box, rtl, bar = 22) {
-  const text = [], fields = [], from = box.l + (rtl ? bar : 6), to = box.r - (rtl ? 6 : bar), edge = rtl ? box.r - 6 : box.l + 6; let row = null, gap = 0, back;
+  const text = [], fields = [], from = box.l + (rtl ? bar : 6), to = box.r - (rtl ? 6 : bar), edge = rtl ? box.r - 6 : box.l + 6; let row = null, gap = 0, back, cut = 0;
   for (let y = box.t + 2; y <= box.b - 2; y++) {
     const was = back; let best = 1; back = p.at(edge, y);
     for (let x = from; x <= to; x++) best = Math.max(best, contrast(p.at(x, y), back));
     if (!was || far(was, back) > 6) { fields.push({ back, h: 0 }); row = null; }
     fields.at(-1).h++;
+    const end = rtl ? from - 3 : to + 3; if (contrast(p.at(end, y), back) > 1.5 && best >= 1.06) cut++;
     if (best < 1.06) { if (++gap > 4) row = null; continue; }   // (white on white is a line too)
     if (!row) text.push(row = { back, contrast: 1, t: y }); gap = 0; row.b = y; row.contrast = Math.max(row.contrast, best);
   }
-  return { text, fields: fields.filter(f => f.h > 6).map(f => f.back) };
+  return { text, cut, fields: fields.filter(f => f.h > 6).map(f => f.back) };
 }
 const rgb = c => '#' + c.map(v => v.toString(16).padStart(2, '0')).join('');
 
@@ -49,7 +38,8 @@ const click = async (c, { x, y }) => { for (const type of ['mousePressed', 'mous
 
 /* a list, opened: every line of it, down to its last one */
 async function list(c, id, at, panel) {
-  const [n, had] = JSON.parse(await c.ev(`(e => { e.focus(); return JSON.stringify([[...e.options].filter(o => !o.hidden).length, e.value]); })(document.getElementById('${id}'))`)), long = n > 9; await sleep(long ? 3500 : 0);   // (fonts come from the internet with their list, and may change the words around it)
+  system('move', 2, 2); await c.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 2, y: 2 });   // (whatever is under the mouse has another colour)
+  const [n, had] = JSON.parse(await c.ev(`(e => { e.focus(); return JSON.stringify([[...e.options].filter(o => !o.hidden).length, e.value]); })(document.getElementById('${id}'))`)), long = n > 9;
   const s = await place(c, id); await sleep(400);
   const before = screen('.before'); await click(c, s); await sleep(long ? 1500 : 700);
   let p = screen(`${at} ${id}`); const side = { l: s.l - 200, r: s.r + 200 }, under = opened(before, p, { ...side, t: s.b + 2 }), over = opened(before, p, { ...side, b: s.t - 2 }), box = [under, over].sort((a, b) => (b ? b.w * b.h : 0) - (a ? a.w * a.h : 0))[0];
@@ -59,6 +49,7 @@ async function list(c, id, at, panel) {
   if (long) fs.copyFileSync(path.join(dir, '.next.png'), path.join(dir, `${at} ${id} end.png`));
   await key(c, 'Escape'); await c.ev(`(e => { e.value = ${JSON.stringify(had)}; e.dispatchEvent(new Event('change', { bubbles: true })); })(document.getElementById('${id}')), 1`); await sleep(500);
   const text = seen.flatMap(p => p.text).filter(l => !long || (l.t > box.t + 4 && l.b < box.b - 4)), worst = text.reduce((a, l) => l.contrast < a.contrast ? l : a, { contrast: 99, back: [0, 0, 0] });
+  if (long) ok(`${at}: no name in the list "${id}" is cut off`, seen.every(p => p.cut < 3), seen.map(p => p.cut).join());
   ok(`${at}: the list "${id}" can be read`, text.length >= n && worst.contrast >= 4.5, `${n} entries, ${text.length} lines seen, the weakest ${worst.contrast.toFixed(1)} on ${rgb(worst.back)}`);
   // in each picture: one line under the keys, the one in use marked, all others and what is between them like the panel
   const other = seen.map(p => p.fields.filter(f => far(f, panel) > 6).map(f => (light(f) > .1 ? 'L' : 'm') + rgb(f))), marks = new Set(other.flat().filter(v => v[0] === 'm'));
@@ -73,9 +64,10 @@ for (const theme of WIN ? ['light', 'dark'] : ['x11']) for (const darkPages of [
     await b.firstPage(); await sleep(4000);
     const tb = await b.toolbar(), c = await connect(await b.find('newtab.html'));
     await c.ev(`Object.assign(S, { theme: 'black', clockOn: false, dateOn: false }), apply(), $('gear').click(), 1`); await click(c, { x: 700, y: 600 });   // (the keyboard leaves the address bar)
+    await c.ev(`document.querySelector('.fontSel').dispatchEvent(new Event('focus')), 1`); await sleep(5000);   // (fonts come from the internet with their list, and may change the words around it)
     for (const lang of LANGS) {
       const at = `Windows ${theme}, pages ${darkPages ? 'darkened' : 'as they are'}, ${lang}`;
-      await tb.ev(`ui.send('set', 'lang', '${lang}'), 1`); await poll(() => c.ev(`S.lang === '${lang}'`), 5000, 100); await sleep(500);
+      await tb.ev(`ui.send('set', 'lang', '${lang}'), 1`); await poll(() => c.ev(`S.lang === '${lang}'`), 5000, 100); await sleep(2500);
       const panel = JSON.parse(await c.ev(`JSON.stringify(getComputedStyle($('panel')).backgroundColor.match(/\\d+/g).map(Number))`));
       if (ONLY.includes('lists')) for (const s of JSON.parse(await c.ev(`JSON.stringify([...document.querySelectorAll('select')].map(s => s.id))`))) await list(c, s, at, panel);
       if (ONLY.includes('colour')) {

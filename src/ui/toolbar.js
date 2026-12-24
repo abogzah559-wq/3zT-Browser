@@ -385,11 +385,17 @@ async function renderTabSearch(d) {
 /* ---------- menus ---------- */
 let openKind = null;
 function expand(on) { ui.send('ui:expand', on ? true : permOn ? permHeight() : (toastOn ? stripH + 64 : false)); }
+/* the note under the mouse (tip.js): the bar's layer grows by its height, unless it is larger already */
+function tipRoom(h) {
+  if (!openKind && !permOn && !toastOn && !pvShown) ui.send('ui:expand', h ? stripH + h : false);
+  return h ? Infinity : 0;
+}
 function openDrop(kind, anchor) {
   if (ctx && kind !== 'ctx') closeDrop();
   openKind = kind; place(anchor);   // (first: asked for after the menu is in, its button's place would lay everything out once more)
   if (kind === 'shield') permChanged = false;
   if (kind === 'dl' && toastOn) { clearTimeout(toastT); hideToast(); }
+  hideNote();
   $('drop').classList.toggle('wide', kind === 'dl');
   $('drop').classList.toggle('tabs', kind === 'tabs');
   hidePrev();
@@ -715,24 +721,21 @@ $('findPrev').onclick = () => ui.send('find', { text: fq.value, forward: false, 
 $('findClose').onclick = () => { closeFind(); ui.send('tab', 'focusPage'); };
 ui.on('found', r => { $('findCount').textContent = fq.value ? `${r.active || 0}/${r.matches || 0}` : ''; });
 
-/* ---------- notices (downloads etc.) ---------- */
+/* ---------- what waits under the bar: a password to be kept, what an update has changed (small notes: note.js) ---------- */
 let toastOn = false, toastT = 0;
-function toast(text, btn, opts = {}) {
- 
+function offer(text, btns, opts = {}) {
   const t = $('toast');
-  const btns = Array.isArray(btn) ? btn : btn ? [btn] : [];
   t.innerHTML = (opts.sub ? `<span class="t2"><span>${esc(text)}</span><small>${esc(opts.sub)}</small></span>` : `<span>${esc(text)}</span>`)
     + btns.map((b, i) => `<button class="${b.alt ? '' : 'main'}" data-i="${i}">${esc(b.label)}</button>`).join('');
   t.querySelectorAll('button').forEach(b => { b.onclick = () => { const x = btns[+b.dataset.i]; hideToast(); x.fn && x.fn(); }; });
   t.classList.toggle('ok', !!opts.ok);
   t.hidden = false; toastOn = true;
   if (!openKind && !permOn) ui.send('ui:expand', stripH + 80);
-  clearTimeout(toastT); toastT = setTimeout(() => { hideToast(); opts.onTimeout && opts.onTimeout(); }, opts.ms || 5000);
+  clearTimeout(toastT); toastT = setTimeout(hideToast, opts.ms);
 }
-ui.on('note', text => toast(text));   // from the new tab page: stays while the next page opens
 ui.on('pw-offer', o => {
   const answer = choice => ui.send('pw:answer', { id: o.id, choice });
-  toast(o.update ? L('تحديث كلمة السر المحفوظة؟', 'Update saved password?') : L('حفظ كلمة السر؟', 'Save password?'),
+  offer(o.update ? L('تحديث كلمة السر المحفوظة؟', 'Update saved password?') : L('حفظ كلمة السر؟', 'Save password?'),
     [{ label: o.update ? L('تحديث', 'Update') : L('حفظ', 'Save'), fn: () => answer('save') },
      { label: L('لا', 'No'), alt: true, fn: () => answer('no') },
      ...(o.update ? [] : [{ label: L('أبداً لهذا الموقع', 'Never for this site'), alt: true, fn: () => answer('never') }])],
@@ -743,7 +746,7 @@ function hideToast() { $('toast').hidden = true; toastOn = false; if (!openKind)
 let updateInfo = null;
 ui.on('updated', u => {
   updateInfo = { to: String(u.to || ''), notes: Array.isArray(u.notes) ? u.notes.slice(0, 30) : [] };
-  toast(L(`تم تحديث 3zT إلى ${updateInfo.to}`, `3zT was updated to ${updateInfo.to}`),
+  offer(L(`تم تحديث 3zT إلى ${updateInfo.to}`, `3zT was updated to ${updateInfo.to}`),
     [{ label: L('التفاصيل', 'Details'), alt: true, fn: () => openDrop('notes', $('menuBtn')) }], { ok: true, ms: 3000 });
 });
 let dlDoneUntil = 0, dlFresh = false;   // dlFresh: a download finished and the list was not opened since

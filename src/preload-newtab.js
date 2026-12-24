@@ -173,6 +173,8 @@ if (WEB && !(SUB && CAPTCHA_FRAME)) {
 } else if (internal) {
   contextBridge.exposeInMainWorld('tzt', {
     getBookmarks: () => ipcRenderer.invoke('bm:get'),
+    removeBookmark: url => ipcRenderer.invoke('bm:remove', url),   // the new tab page alone; a number, for `undo` of the note
+    onBookmarks: fn => ipcRenderer.on('bookmarks', () => fn()),
     favicons: urls => ipcRenderer.invoke('fav:get', urls),
     searchHistory: (text, max) => ipcRenderer.invoke('history:search', text, max),
     deleteHistory: url => ipcRenderer.invoke('history:delete', url),
@@ -184,7 +186,8 @@ if (WEB && !(SUB && CAPTCHA_FRAME)) {
     takeImport: () => ipcRenderer.invoke('ntp:take'),
     onImportReady: fn => ipcRenderer.on('import-ready', () => fn()),
     onStrip: fn => ipcRenderer.on('strip', (e, h) => fn(h)),
-    note: text => ipcRenderer.send('note', text),
+    note: (text, undo) => ipcRenderer.send('note', text, undo),   // undo: numbers of removeBookmark, for a note with "Undo" in it
+    onUndo: fn => ipcRenderer.on('note:undo', () => fn()),
     idle: () => ipcRenderer.invoke('user:idle'),     // seconds since anyone touched the mouse or the keyboard
     back: () => ipcRenderer.invoke('user:back'),     // answered when someone does
     tasks: () => ipcRenderer.invoke('tasks:get'),

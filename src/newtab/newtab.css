@@ -91,9 +91,11 @@ body.plainClock #clock{font-stretch:normal;font-variation-settings:normal;font-w
 #panel label{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:30px}
 #panel :is(select,input[type=text],button),.file{min-height:32px;padding:4px 10px;background:var(--fill);color:inherit;border:1px solid var(--line);border-radius:var(--r2);font:inherit}
 #panel input[type=text]{width:150px}
-#panel .fontSel{width:190px}   /* (its own width is that of its longest name: it changes when the fonts come) */
+/* (their own width is that of the longest name, which changes when the fonts come; the list is as wide as its field then: long names are smaller) */
+#panel .fontSel{width:190px}
+#panel .wide{font-size:.8em}
 #panel input[type=range]{height:28px;accent-color:var(--accent);cursor:pointer}
 #panel button:not(:disabled):hover,.file:hover{background:var(--hover)}
-#themes{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#themes,#scOld{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 #themes button.on{border-color:var(--accent);background:var(--soft)}
 #panel .file{justify-content:center;border-style:dashed;cursor:pointer}

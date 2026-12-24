@@ -142,12 +142,12 @@ delete it.
 
 - Clock, date, search box, and shortcuts from the bookmarks bar. Sizes, opacity, position and fonts can be changed; the
   fonts can be from Google Fonts, installed on the computer or a file of your own. The clock and the date are centred by
-  their visible shape with every font.
+  their visible shape with every font. Deleting a shortcut deletes its bookmark, and can be taken back for a moment.
 - A moving background (a video, a picture of your own, or one of the drawn themes). It stops while the page is not on
   screen, and while nobody is at the computer.
-- The search box sends to Google, and its AI button (or Ctrl+Enter) to an assistant: ChatGPT, Gemini or Google AI, chosen
-  from the list beside it. Gemini takes no text from an address, so the text is copied and the page says to paste it. A
-  picture pasted into the box is handled the same way.
+- The search box sends to Google, and its AI button (or Ctrl+Enter) to an assistant: ChatGPT, Gemini, Google AI or Grok,
+  chosen from the list beside it. Gemini takes no text from an address, so the text is copied and the page says to paste
+  it. A picture pasted into the box is handled the same way. (Grok shows the question and asks before it is sent.)
 
 ### Ad blocking and privacy protection
 

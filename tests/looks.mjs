@@ -162,7 +162,7 @@ async function ai() {
   const click = async (c, sel) => { const [x, y] = JSON.parse(await c.ev(`(r => JSON.stringify([r.x + r.width / 2, r.y + r.height / 2]))(document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect())`)); for (const type of ['mousePressed', 'mouseReleased']) await c.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }); await sleep(150); };
   let c = await page(); const st = () => c.ev(`JSON.stringify([!$('aiMenu').hidden, S.aiDest, $('ai').textContent, document.activeElement.id || document.activeElement.textContent.trim().slice(0, 20)])`).then(JSON.parse);
   ok('the button says where it goes; the old option is gone from the panel', (await st())[2] === '✦ Gemini' && !(await c.ev(`!!document.getElementById('aiDest')`)));
-  await click(c, '#aiMore'); let s = await st(); ok('the arrow opens the list on the one in use', s[0] && /Gemini/.test(s[3]) && await c.ev(`[...$('aiMenu').children].map(b => b.lastChild.textContent).join()`) === 'ChatGPT,Gemini,Google AI', String(s));
+  await click(c, '#aiMore'); let s = await st(); ok('the arrow opens the list on the one in use', s[0] && /Gemini/.test(s[3]) && await c.ev(`[...$('aiMenu').children].map(b => b.lastChild.textContent).join()`) === 'ChatGPT,Gemini,Google AI,Grok', String(s));
   await shot(c, 'looks-ai-ar');
   await press(c, 'ArrowUp'); await press(c, 'Enter'); s = await st(); ok('the arrow keys and Enter choose', !s[0] && s[1] === 'chatgpt' && s[2] === '✦ ChatGPT', String(s));
   await press(c, 'ArrowDown'); ok('the arrow keys open it', (await st())[0]); await press(c, 'Escape'); s = await st(); ok('Escape closes it', !s[0] && s[3] === 'aiMore', String(s));
@@ -172,13 +172,13 @@ async function ai() {
     const r = JSON.parse(await c.ev(`(f => JSON.stringify([f('aiMenu'), f('search'), f('aiBox'), f('q'), $('q').placeholder]))(id => { const r = $(id).getBoundingClientRect(); return [r.left, r.right, r.top, r.bottom]; })`)), side = lang === 'ar' ? 0 : 1;
     ok(`${lang}: the button and its list are at the end of the box`, Math.abs(r[0][side] - r[1][side]) < 2 && Math.abs(r[2][side] - r[1][side]) < 12 && r[0][2] >= r[1][3], JSON.stringify(r));
     if (lang === 'en') await shot(c, 'looks-ai-en'); await press(c, 'Escape'); }
-  const text = 'كم عمر الشمس? a&b', q = encodeURIComponent(text), WANT = { chatgpt: ['https://chatgpt.com/', 'https://chatgpt.com/?q=' + q], gemini: ['https://gemini.google.com/app', 'https://gemini.google.com/app'], google: ['https://www.google.com/ai', 'https://www.google.com/search?udm=50&q=' + q] };
+  const text = 'كم عمر الشمس? a&b', q = encodeURIComponent(text), WANT = { chatgpt: ['https://chatgpt.com/', 'https://chatgpt.com/?q=' + q], gemini: ['https://gemini.google.com/app', 'https://gemini.google.com/app'], google: ['https://www.google.com/ai', 'https://www.google.com/search?udm=50&q=' + q], grok: ['https://grok.com/', 'https://grok.com/?q=' + q] };
   for (const [dest, [empty, full]] of Object.entries(WANT)) {
     await c.ev(`S.aiDest = '${dest}', save(), apply(), 1`); c.went.length = 0;
     await c.ev(`$('q').value = '', 1`); await click(c, '#ai'); await sleep(400); await c.ev(`$('q').value = ${JSON.stringify(text)}, 1`); await click(c, '#ai'); await sleep(500);
     await c.ev(`setAI(true), 1`); await sleep(200); await press(c, 'Escape'); await press(c, 'Enter'); await sleep(500); await c.ev(`setAI(false), 1`);
     ok(`${dest}: the addresses without and with text, by the button and by Enter`, JSON.stringify(c.went) === JSON.stringify([empty, full, full]), JSON.stringify(c.went));
-    if (dest === 'gemini') { const note = await bar(`$('toast').hidden ? '' : $('toast').textContent`), type = 'keyDown'; await c.ev(`$('q').value = '', $('q').focus(), 1`); await c.send('Input.dispatchKeyEvent', { type, key: 'v', code: 'KeyV', modifiers: 2, windowsVirtualKeyCode: 86, commands: ['paste'] }); await sleep(300);
+    if (dest === 'gemini') { const note = await poll(() => bar(`noteWin && noteWin.document.body.textContent`), 2000, 20), type = 'keyDown'; await c.ev(`$('q').value = '', $('q').focus(), 1`); await c.send('Input.dispatchKeyEvent', { type, key: 'v', code: 'KeyV', modifiers: 2, windowsVirtualKeyCode: 86, commands: ['paste'] }); await sleep(300);
       ok('Gemini takes no text in its address: it is copied, and a note says so', /Ctrl\+V/.test(note) && await c.ev(`$('q').value`) === text, `${note} / ${await c.ev(`$('q').value`)}`); }
   }
   await c.ev(`S.aiDest = 'google', save(), 1`); c.close(); await b.quit(); b = start(); await b.firstPage(); await sleep(4000);   // (closed as a person closes it)

@@ -135,8 +135,7 @@ function render() {
   $('main').innerHTML = sec[cur] || sec.general;
 }
 
-let toastT = 0, upd = null;   // update check state
-function toast(t) { const x = $('toast'); x.textContent = t; x.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => x.classList.remove('on'), 2600); }
+let upd = null;   // update check state
 // (a slider in use is not drawn again under the mouse)
 async function load() { S = await tzt.settings(); if (!document.activeElement || !document.activeElement.dataset.range) render(); }
 
@@ -170,11 +169,11 @@ document.addEventListener('click', async e => {
     render(); return;
   }
   b.disabled = false;
-  if (act === 'makeDefault') toast(L('اختار "3zT" من صفحة ويندوز اللي فتحت', 'Pick "3zT" on the Windows page that opened'));
-  if (act === 'importBookmarks') toast(r ? L(`انضافت ${r} من مفضلة كروم`, `Imported ${r} bookmarks`) : L('تم تحديث الأيقونات، وما فيه مفضلة جديدة', 'Icons updated, no new bookmarks'));
-  if (act === 'importLook') toast(r ? L('تم. افتح تبويب جديد عشان تشوف الشكل', 'Done. Open a new tab to see it') : L('ما لقيت إعدادات بلاك كروم في كروم', 'Black Chrome settings not found'));
-  if (act === 'extImport' && r) toast(L(`انضافت ${r.imported.length} إضافة`, `Imported ${r.imported.length} extensions`));
-  if (act === 'clearData' && r) toast(L('تم المسح', 'Cleared'));
+  if (act === 'makeDefault') tzt.note(L('اختار "3zT" من صفحة ويندوز اللي فتحت', 'Pick "3zT" on the Windows page that opened'));
+  if (act === 'importBookmarks') tzt.note(r ? L(`انضافت ${r} من مفضلة كروم`, `Imported ${r} bookmarks`) : L('تم تحديث الأيقونات، وما فيه مفضلة جديدة', 'Icons updated, no new bookmarks'));
+  if (act === 'importLook') tzt.note(r ? L('تم. افتح تبويب جديد عشان تشوف الشكل', 'Done. Open a new tab to see it') : L('ما لقيت إعدادات بلاك كروم في كروم', 'Black Chrome settings not found'));
+  if (act === 'extImport' && r) tzt.note(L(`انضافت ${r.imported.length} إضافة`, `Imported ${r.imported.length} extensions`));
+  if (act === 'clearData' && r) tzt.note(L('تم المسح', 'Cleared'));
   load();
 });
 document.addEventListener('keydown', e => { if (e.target.dataset && e.target.dataset.grp && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.target.click(); } });

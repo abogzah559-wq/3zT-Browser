@@ -31,6 +31,8 @@ const WINDOWS = require('./default-browser');
 const DARK = require('./darkmode');
 const TINT = require('./striptint');
 const { UiState } = require('./uistate');
+const { Bookmarks } = require('./bookmarks');
+const NOTES = require('./notes');
 const makeDownloaderWindows = require('./downloaderwin');
 
 if (process.platform === 'win32') app.setAppUserModelId(PROFILE.appId);
@@ -127,6 +129,8 @@ const shownUrl = u => (isNewtab(u) ? '' : isHistory(u) ? '3zt://history' : isTas
 /* what is kept between runs: the windows need only the last session, the rest is read while they open */
 const sessionStore = makeStore('session.json', { windows: [] });
 const bookmarks = makeStore('bookmarks.json', { children: [] }, { later: true });
+// the stars of all windows, and the shortcuts of the new tab pages that are open
+const BM = new Bookmarks(bookmarks, () => { pushAll(); for (const t of allTabs()) if (t.view && isNewtab(t.url) && !t.view.webContents.isDestroyed()) t.view.webContents.send('bookmarks'); });
 const history = new (require('./history').History)();
 const favStore = makeStore('favicons.json', {}, { later: true, wait: 15000 });
 const stores = () => [settings, bookmarks, history, sessionStore, favStore, DARK.store, ...(dl ? [dl.store] : []), ...(passwordStore ? [passwordStore.disk] : [])];
@@ -188,9 +192,10 @@ class Win {
     });
     this.ui.setBackgroundColor('#00000000');
     this.win.contentView.addChildView(this.ui);
+    this.note = new NOTES.Note(this, i => handleKey(this, i));
     this.ui.webContents.loadFile(UI_FILE, { query: { lang: settings.data.lang, look: JSON.stringify(winLook(this.win)) } });   // (its first picture is in the right direction)
     this.ui.webContents.on('before-input-event', (e, input) => { if (MENUS.key(this, input) || handleKey(this, input)) e.preventDefault(); });
-    require('./barback')(this, { log: logError, newtab: isNewtab, gone: () => { this.bar.stop(); MENUS.gone(this); DRAG.gone(this); } });
+    require('./barback')(this, { log: logError, newtab: isNewtab, gone: () => { this.bar.stop(); MENUS.gone(this); DRAG.gone(this); this.note.close(); } });
     this.ui.webContents.once('dom-ready', () => REQ.askHints(this.ui.webContents).catch(e => console.error('client hints', e.message)));
     this.ui.webContents.once('did-finish-load', () => {
       START.mark('bar'); UPD.settled();
@@ -272,7 +277,7 @@ class Win {
     // the tab's page is in the picture-in-picture window: the bar covers its place with a note (toolbar.js)
     const uh = (t && t.pip) || this.uiExpanded === true ? height : typeof this.uiExpanded === 'number' ? Math.min(height, this.uiExpanded)
       : this.stripH;
-    this.ui.setBounds({ x: 0, y: 0, width, height: uh });
+    this.ui.setBounds({ x: 0, y: 0, width, height: uh }); this.note.place();
   }
 
   /* the site's colour behind the bar (striptint.js) */
@@ -309,7 +314,7 @@ class Win {
       loading: !!(t && t.loading),
       canGoBack: !!(wc && wc.navigationHistory.canGoBack()),
       canGoForward: !!(wc && wc.navigationHistory.canGoForward()),
-      bookmarked: !!(url && /^https?:/i.test(url) && bookmarks.loaded && findBookmark(url)),
+      bookmarked: !!(url && /^https?:/i.test(url) && BM.has(url)),
       buttons: winLook(this.win),
       fullscreen: this.win.isFullScreen(), alone: this.htmlFs,
       lang: settings.data.lang,
@@ -553,7 +558,7 @@ function makeView(tab, fromOpener) {
   wc.on('did-navigate-in-page', (e, url, isMain) => { if (isMain) nav(e, url, true); });
   wc.on('audio-state-changed', upd);
   wc.on('context-menu', (e, p) => MENUS.page(tab, p));
-  wc.on('input-event', (e, i) => { if (extPopup && (i.type === 'mouseDown' || i.type === 'keyDown')) closeExtPopup(); });
+  wc.on('input-event', (e, i) => { if (i.type === 'mouseDown') tab.win.note.away(); if (extPopup && (i.type === 'mouseDown' || i.type === 'keyDown')) closeExtPopup(); });
   wc.on('before-input-event', (e, input) => { if (MENUS.key(tab.win, input) || handleKey(tab.win, input)) e.preventDefault(); });
   wc.on('found-in-page', (e, r) => { const w = tab.win; if (w.ui && !w.ui.webContents.isDestroyed()) w.ui.webContents.send('found', { active: r.activeMatchOrdinal, matches: r.matches }); });
   wc.on('enter-html-full-screen', () => { if (tab.pip) return; const w = tab.win; w.htmlFs = true; w.win.setFullScreen(true); w.layout(); w.pushState(); });
@@ -664,36 +669,15 @@ function shrinkStoredIcons() {
   step();
 }
 const chromeImport = () => require('./chrome-import');   // (rarely needed)
-function bookmarkUrls(node = bookmarks.data, out = []) {
-  for (const c of node.children || []) { if (c.url) out.push(c.url); if (c.children) bookmarkUrls(c, out); }
-  return out;
-}
 function importChromeFavicons() {
-  const got = chromeImport().readFavicons(app, bookmarkUrls());
+  const got = chromeImport().readFavicons(app, BM.urls());
   for (const k of Object.keys(got)) { const v = smallIcon(got[k]); if (v) got[k] = v; else delete got[k]; }
   Object.assign(favStore.data, got); favStore.save();
   return Object.keys(got).length;
 }
 
-/* ---------- bookmarks (one "bar" folder like Chrome's bookmarks bar) ---------- */
-const bmUrls = new WeakMap();   // bookmark -> its address, compared with the page's every time the bar is drawn
-function findBookmark(url) {
-  const n = normUrl(url), norm = c => { let v = bmUrls.get(c); if (!v || v.of !== c.url) bmUrls.set(c, v = { of: c.url, n: normUrl(c.url) }); return v.n; };
-  const look = node => {
-    for (const c of node.children || []) {
-      if (c.url && norm(c) === n) return { parent: node, item: c };
-      const r = c.children && look(c); if (r) return r;
-    }
-    return null;
-  };
-  return look(bookmarks.data);
-}
 function importChromeBookmarks() {
-  const items = chromeImport().readBookmarksBar(app);
-  const have = new Set(bookmarkUrls().map(normUrl));
-  let added = 0;
-  for (const it of items) { if (it.url && have.has(normUrl(it.url))) continue; bookmarks.data.children.push(it); added++; }
-  bookmarks.save();
+  const added = BM.add(chromeImport().readBookmarksBar(app));
   try { importChromeFavicons(); } catch (e) {}
   return added;
 }
@@ -755,6 +739,7 @@ function openExtPopup(w, id, rect) {
     let n = 0; const iv = setInterval(() => { if (pop.isDestroyed() || ++n > 12) return clearInterval(iv); fit(); }, 250);
   });
   pop.webContents.on('before-input-event', (ev, i) => { if (i.type === 'keyDown' && i.key === 'Escape') closeExtPopup(); });
+  pop.webContents.on('input-event', (ev, i) => { if (i.type === 'mouseDown') w.note.away(); });
   pop.webContents.setWindowOpenHandler(d => { w.createTab(d.url); closeExtPopup(); return { action: 'deny' }; });
   pop.on('closed', () => { if (extPopup === pop) extPopup = null; });
   pop.loadURL(`chrome-extension://${id}/${info.popup}`).catch(() => {});
@@ -847,6 +832,7 @@ async function togglePip(wc, x, y) {
 function handleKey(w, i) {
   if (i.type !== 'keyDown' || !w || MENUS.asking(w)) return false;   // (nothing else happens before the question is answered)
   const c = i.control || i.meta, k = (c || i.alt) ? shortcutKey(i) : (i.key || '').toLowerCase();
+  if (k === 'escape') w.note.away();   // (and it does what it does besides)
   const t = w.active(); const wc = t && t.view && t.view.webContents;
   if (c && !i.shift && k === 't') { w.createTab(); return true; }
   if (c && i.shift && k === 't') { reopenClosed(w); return true; }
@@ -939,10 +925,7 @@ function reopenClosed(w) {
 }
 function toggleBookmark(w) {
   const t = w.active(); if (!t || !/^https?:/.test(t.url)) return;
-  const f = findBookmark(t.url);
-  if (f) f.parent.children.splice(f.parent.children.indexOf(f.item), 1);
-  else bookmarks.data.children.push({ title: t.title || t.url, url: t.url });
-  bookmarks.save(); w.pushState();
+  BM.toggle(t.title, t.url);
 }
 
 /* ---------- address bar ---------- */
@@ -1792,7 +1775,6 @@ function setupSongIpc() {
       return { status: 'error' };
     } finally { songBusy = false; }
   });
-  ipcMain.on('note', (e, text) => { const t = tabOfWc(e.sender); if (t && isNewtab(t.url)) t.win.ui.webContents.send('note', String(text).slice(0, 200)); });
   ipcMain.on('song:copy', (e, text) => { if (uiWin(e) && typeof text === 'string' && text.length < 700) clipboard.writeText(text); });
 }
 
@@ -1803,6 +1785,7 @@ require('./presence')({ internalPage });
 require('./giveback')({ bars: () => wins.map(w => w.ui.webContents).filter(wc => !wc.isDestroyed()) });
 // the passwords page itself, in the main frame of its tab: the only page that may list, show or delete passwords
 const passwordsPage = e => { try { return e.senderFrame === e.sender.mainFrame && !!e.senderFrame.url && isPasswords(e.senderFrame.url); } catch (x) { return false; } };
+const newtabPage = e => { try { return e.senderFrame === e.sender.mainFrame && !!e.senderFrame.url && isNewtab(e.senderFrame.url); } catch (x) { return false; } };
 const settingsPage = e => { try { return isSettings(e.senderFrame.url); } catch (x) { return false; } };
 
 function setupIpc() {
@@ -1960,7 +1943,9 @@ function setupIpc() {
   ipcMain.handle('ext:importChrome', e => (uiWin(e) ? EXT.importAgain() : null));
   ipcMain.on('ext:options', (e, url) => { const w = uiWin(e); if (w && /^chrome-extension:\/\//.test(url)) w.createTab(url); });
 
+  NOTES.setup({ windowOf: e => uiWin(e), tabOf: e => (internalPage(e) ? tabOfWc(e.sender) : null), restore: ids => BM.restore(ids) });
   ipcMain.handle('bm:import', e => (uiWin(e) ? importChromeBookmarks() : 0));
+  ipcMain.handle('bm:remove', async (e, url) => { if (!newtabPage(e) || typeof url !== 'string') return 0; await bookmarks.ready; return BM.remove(url); });
   ipcMain.handle('bm:get', async e => { await bookmarks.ready; return internalPage(e) || uiWin(e) ? bookmarks.data : { children: [] }; });
   ipcMain.handle('fav:get', async (e, urls) => {
     if (!internalPage(e) || !Array.isArray(urls)) return {};

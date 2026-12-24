@@ -52,10 +52,11 @@
   <label>عدد الاختصارات <input type="range" id="maxTiles" min="1" max="200"></label>
   <label>حجم الأيقونات <input type="range" id="tileSize" min="28" max="72"></label>
   <label><input type="checkbox" id="names"> إظهار الأسماء</label>
-  <button id="scRestore" type="button">إرجاع المحذوفة</button>
+  <div id="scOld" hidden><button id="scRestore" type="button"></button><button id="scGone" type="button"></button></div>
 
   <button id="reset">إعادة الضبط</button>
 </aside>
+<script src="../ui/tip.js"></script>
 <script src="newtab.js"></script>
 </body>
 </html>

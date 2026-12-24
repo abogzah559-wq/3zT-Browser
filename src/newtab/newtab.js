@@ -10,13 +10,13 @@ const FONTS = {
   kufi:  {ar:'ريم كوفي', en:'Reem Kufi', css:'"Reem Kufi",Tajawal,sans-serif',g:'Reem+Kufi:wght@400;600'},
   orbit: {ar:'أوربترون (رقمي)', en:'Orbitron (digital)', css:'Orbitron,Tajawal,sans-serif',g:'Orbitron:wght@500;700'},
   mine:  {ar:'خطي المرفوع', en:'My uploaded font', css:'TztUserFont,system-ui,sans-serif'},
-  sys:   {ar:'خط من جهازي (بالاسم)', en:'Font from my PC (by name)', css:null}
+  sys:   {ar:'خط من جهازي (بالاسم)', en:'PC font (by name)', css:null}
 };
 /* ---- extra Google fonts (loaded on demand). a = has Arabic glyphs. Latin-only fonts fall back to Tajawal for Arabic text ---- */
 (()=>{
   const tail={mine:FONTS.mine,sys:FONTS.sys}; delete FONTS.mine; delete FONTS.sys;
   const add=(name,a)=>{ const k='g_'+name.toLowerCase().replace(/[^a-z0-9]/g,'');
-    FONTS[k]={ar:name+(a?' (عربي)':''),en:name+(a?' (Arabic)':''),css:`"${name}",Tajawal,sans-serif`,g:name.replace(/ /g,'+'),w:400}; };
+    FONTS[k]={ar:name+(a?' (عربي)':''),en:name+(a?' (Arabic)':''),css:`"${name}",Tajawal,sans-serif`,g:name.replace(/ /g,'+'),w:400,wide:/^(Press|Major|IBM|Noto)/.test(name)}; };
   ['Cairo','Almarai','Changa','El Messiri','Lalezar','Aref Ruqaa','Amiri','Rakkas','Lemonada','Mada','Readex Pro',
    'IBM Plex Sans Arabic','Noto Kufi Arabic','Katibeh','Jomhuria','Harmattan','Marhey','Noto Naskh Arabic'].forEach(n=>add(n,true));
   ['Bebas Neue','Oswald','Rajdhani','Audiowide','Michroma','Share Tech Mono','Poppins','Montserrat','Righteous','Bungee','Syncopate',
@@ -146,7 +146,8 @@ const looksUrl = t => /^(https?:\/\/|www\.)\S+$/i.test(t) || /^[\w-]+(\.[\w-]+)+
 const AI={
   chatgpt:{name:'ChatGPT',home:'https://chatgpt.com/',ask:t=>'https://chatgpt.com/?q='+encodeURIComponent(t)},
   gemini:{name:'Gemini',home:'https://gemini.google.com/app'},
-  google:{name:'Google AI',home:'https://www.google.com/ai',ask:t=>'https://www.google.com/search?udm=50&q='+encodeURIComponent(t)}
+  google:{name:'Google AI',home:'https://www.google.com/ai',ask:t=>'https://www.google.com/search?udm=50&q='+encodeURIComponent(t)},
+  grok:{name:'Grok',home:'https://grok.com/',ask:t=>'https://grok.com/?q='+encodeURIComponent(t)}
 };
 if(!AI[S.aiDest]) S.aiDest=DEF.aiDest;
 /* ---- AI Mode state: toggle button, paste an image, Enter ---- */
@@ -346,7 +347,7 @@ function loadG(k){ const f=FONTS[k]; if(!f||gLoaded.has(k)||!f.css||!f.css.inclu
 document.querySelectorAll('.fontSel').forEach(sel=>{ const all=()=>Object.keys(FONTS).forEach(loadG); sel.addEventListener('mousedown',all); sel.addEventListener('focus',all); });
 function buildFontSelects(){
   document.querySelectorAll('.fontSel').forEach(sel=>{ const v=S[sel.id]; sel.innerHTML='';
-    for(const k in FONTS){ const o=document.createElement('option'); o.value=k; o.textContent=FONTS[k][en()?'en':'ar']; if(k!=='sys'&&k!=='mine') o.style.fontFamily=FONTS[k].css; sel.appendChild(o); }
+    for(const k in FONTS){ const o=document.createElement('option'); o.value=k; o.textContent=FONTS[k][en()?'en':'ar']; if(k!=='sys'&&k!=='mine') o.style.fontFamily=FONTS[k].css; if(FONTS[k].wide) o.className='wide'; sel.appendChild(o); }
     sel.value=v; });
 }
 function applyFonts(){
@@ -367,9 +368,15 @@ const fav=u=>favMap[u]||'https://www.google.com/s2/favicons?sz=64&domain_url='+e
 async function loadFavs(node){ const urls=[]; (function walk(n){ for(const c of (n&&n.children)||[]){ if(c.url) urls.push(c.url); if(c.children) walk(c); } })(node);
   for(const m of S.mine) urls.push(m.url);
   try{ favMap=(await tzt.favicons(urls))||{}; }catch(e){ favMap={}; } }
-function hideUrl(u){ const n=norm(u); const i=S.mine.findIndex(m=>norm(m.url)===n);
-  if(i>=0) S.mine.splice(i,1); else if(!S.hidden.includes(n)) S.hidden.push(n);
-  save(); loadTiles(); }
+/* ✕: the shortcut is gone for good, and its bookmark with it, wherever it is in the folders (the star goes out).
+   The note offers it back: the browser puts the bookmarks in their place, and this page what it keeps itself */
+let undo=null;
+function gone(ids,back){ undo=back; tzt.note(en()?'Deleted':'انحذف',ids); }
+async function removeUrl(u){
+  const id=await tzt.removeBookmark(u), n=norm(u), mine=S.mine;
+  S.mine=mine.filter(m=>norm(m.url)!==n); save(); loadTiles(true);
+  gone(id?[id]:[],()=>{ S.mine=mine; });
+}
 function tile(title,url,fn,glyph,removable){
   const a=document.createElement('a'); a.className='tile'; a.href=url||'#';
   const i=document.createElement('i');
@@ -381,9 +388,8 @@ function tile(title,url,fn,glyph,removable){
   const key=url?norm(url):(glyph==='📁'?'f:'+title:''); if(key){ a.dataset.key=key; a.draggable=true; }
   const sp=document.createElement('span'); sp.textContent=title||url; a.title=(title||'')+(url?'\n'+url:''); a.append(i,sp);
   if(fn) a.onclick=e=>{e.preventDefault();fn();};
-  /* small hover X to remove a shortcut from the bar (the bookmark itself is untouched) */
-  if(url&&removable!==false){ const x=document.createElement('b'); x.className='x'; x.textContent='✕'; x.title=en()?'Remove':'حذف'; x.draggable=false;
-    x.onclick=e=>{e.preventDefault();e.stopPropagation();hideUrl(url);}; a.appendChild(x); }
+  if(url&&removable!==false){ const x=document.createElement('b'); x.className='x'; x.textContent='✕'; x.title=en()?'Delete':'حذف'; x.draggable=false;
+    x.onclick=e=>{e.preventDefault();e.stopPropagation();removeUrl(url);}; a.appendChild(x); }
   return a;
 }
 /* apply the saved order (S.order = list of keys). Keys not in the list keep their natural order after the known ones */
@@ -445,19 +451,27 @@ function renderTiles(r){
   list.filter(x=>!isHidden(x.url)).slice(0,S.maxTiles).forEach(x=>box.append(tile(x.title,x.url)));
   orderTiles();
 }
-async function loadTiles(){
-  const my=++tseq; box.innerHTML=''; buildList([]); srcCache=null;
-  if(S.src==='off') return;
+/* stay: in the folder that is open */
+async function loadTiles(stay){
+  const my=++tseq; buildList();
+  if(S.src==='off'){ box.innerHTML=''; srcCache=null; return; }
   const r=await sourceList(); if(my!==tseq) return;
+  const open=stay&&bmStack.length?[...bmStack.slice(1),bmNode].map(n=>n.title):[];
   srcCache=r; syncCount(r); renderTiles(r);
-  buildList(S.src==='bm'&&r.node?r.list:(Array.isArray(r)?r:[]));
+  for(const name of open){ const c=(bmNode.children||[]).find(c=>c.children&&c.title===name); if(!c) break; showBM(c,[...bmStack,bmNode]); }
 }
-/* the old shortcut manager list is gone; only the 'restore removed' button remains */
+/* what ✕ had only hidden, before it deleted: it stays hidden until one of these two is pressed */
 function buildList(){
-  const b=$('scRestore'); if(!b) return;
-  b.textContent=(en()?'Restore removed':'إرجاع المحذوفة')+' ('+S.hidden.length+')'; b.disabled=!S.hidden.length;
+  const n=S.hidden.length; $('scOld').hidden=!n; if(!n) return;
+  $('scRestore').textContent=(en()?'Restore deleted':'إرجاع المحذوفة')+' ('+n+')'; $('scGone').textContent=en()?'Delete for good':'حذفها نهائياً';
 }
 $('scRestore').onclick=()=>{ S.hidden=[]; save(); loadTiles(); };
+$('scGone').onclick=async()=>{
+  const old=S.hidden, ids=[]; for(const u of old){ const id=await tzt.removeBookmark(u); if(id) ids.push(id); }
+  S.hidden=[]; save(); loadTiles(true); gone(ids,()=>{ S.hidden=old; });
+};
+tzt.onUndo(()=>{ if(undo){ undo(); undo=null; save(); loadTiles(true); } });
+tzt.onBookmarks(()=>{ if(!document.hidden) loadTiles(true); });
 
 function extraApply(){
   $('shiftX').value=S.shiftX; $('shiftY').value=S.shiftY; $('clockOp').value=S.clockOp; $('dateOp').value=S.dateOp;
@@ -511,7 +525,7 @@ function fillPanel(){
   if($('panel').hidden) return;
   buildThemes(); buildFontSelects();
   const w=document.createTreeWalker($('panel'),NodeFilter.SHOW_TEXT);
-  for(let n;n=w.nextNode();){ if(n.parentNode.closest('#themes,.fontSel,#scRestore'))continue; if(!n.nodeValue.trim())continue; if(n._ar===undefined)n._ar=n.nodeValue; const a=n._ar.trim(); n.nodeValue=en()?n._ar.replace(a,EN[a]||a):n._ar; }
+  for(let n;n=w.nextNode();){ if(n.parentNode.closest('#themes,.fontSel,#scOld'))continue; if(!n.nodeValue.trim())continue; if(n._ar===undefined)n._ar=n.nodeValue; const a=n._ar.trim(); n.nodeValue=en()?n._ar.replace(a,EN[a]||a):n._ar; }
 }
 function setLang(){
   $('panel').dir=en()?'ltr':'rtl'; updPh();
@@ -522,6 +536,10 @@ function setLang(){
   document.documentElement.lang=S.lang; document.documentElement.dir=en()?'ltr':'rtl'; tick();
 }
 $('lang').onchange=e=>{S.lang=e.target.value;try{tzt.setLang(S.lang);}catch(err){}apply();if(S.src!=='off')loadTiles();};
+/* every new tab page keeps its settings in the same place: this one takes what another has written, and so does not write the old over it */
+let stale=false;
+function take(){ stale=false; syncPanel(); apply(); if(S.src!=='off') loadTiles(true); }
+addEventListener('storage',e=>{ if(e.key!=='ntp'||!e.newValue) return; S=JSON.parse(e.newValue); if(document.hidden) stale=true; else take(); });
 /* the browser keeps one language for the toolbar and this page */
 try{ tzt.onLang(l=>{ if(l!==S.lang){ S.lang=l; apply(); } }); }catch(e){}
 $('dateOn').onchange=e=>{S.dateOn=e.target.checked;apply();};
@@ -592,4 +610,4 @@ try{ tzt.onStrip(h=>document.documentElement.style.setProperty('--strip',h+'px')
 try{ tzt.onImportReady(takeImport); }catch(e){}
 try{ tzt.getLang().then(l=>{ if(l&&l!==S.lang){ S.lang=l; apply(); } }); }catch(e){}
 /* the new tab gets a fresh page each time; refresh shortcuts when you come back to it */
-document.addEventListener('visibilitychange',()=>{ if(!document.hidden&&S.src!=='off') loadTiles(); });
+document.addEventListener('visibilitychange',()=>{ if(document.hidden) return; if(stale) take(); else if(S.src!=='off') loadTiles(); });
