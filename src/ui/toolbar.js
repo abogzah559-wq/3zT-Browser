@@ -409,12 +409,12 @@ function place(anchor) {
   if (openKind === 'ctx') return;
   dropAt = anchor;
   const s = $('drop').style, sug = openKind === 'sug', box = sug && $('omni').getBoundingClientRect(),
-    r = !sug ? (anchor.hidden ? $('menuBtn') : anchor).getBoundingClientRect() : box.width < 240 ? $('bar').getBoundingClientRect() : box;   // (suggestions under a very short address bar: as wide as the whole bar)
+    r = !sug ? (anchor.hidden ? $('menuBtn') : anchor).getBoundingClientRect() : box.width < 240 ? $('bar').getBoundingClientRect() : box;   // (suggestions under a very short address: as wide as the bar)
   s.width = sug ? r.width + 'px' : '';
   // under its button, inside the window; its width is what toolbar.css says (--w), so nothing has to be laid out to know it
   s.left = sug ? r.left + 'px' : `clamp(8px,${en() ? `${r.right}px - var(--w)` : r.left + 'px'},100vw - var(--w) - 8px)`;
 }
-// what the empty address bar says; a narrow window gets it shorter: a field that is being typed in cuts it off without a "…"
+// (shorter in a narrow window: the field cuts it off without a "…" while it has the keyboard)
 function asks() { $('addr').placeholder = innerWidth < 700 ? L('ابحث', 'Search') : innerWidth < 900 ? L('ابحث أو اكتب رابط', 'Search or type a URL') : L('ابحث في Google أو اكتب رابط', 'Search Google or type a URL'); }
 // (a window made narrower or wider, with a menu open too)
 window.addEventListener('resize', () => { if (wide === innerWidth) return; wide = innerWidth; asks(); if (openKind === 'ctx') closeDrop(); else if (dropAt && !$('drop').hidden) place(dropAt); });

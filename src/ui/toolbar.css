@@ -14,7 +14,7 @@ button,input,#tabList .tab,#omni,#incog{-webkit-app-region:no-drag}
    New tab with one tab: only the bar. Once you open a site (or have more tabs) the bar
    slides down and the tabs row fades in above it. */
 #row{--row:max(min(860px,100vw - 300px),min(500px,100vw - 132px));position:absolute;top:0;left:calc(50% - var(--row)/2);width:var(--row);height:100%;isolation:isolate}
-/* (in a narrow window, half a laptop's screen say, it leaves the middle and takes what the window's buttons leave of the strip) */
+/* (in a narrow window: all that the window's buttons leave of the strip) */
 #winctl[data-side=left]~#row{left:max(124px,50% - var(--row)/2)}
 #winctl[data-side=right]~#row{left:min(100% - 124px - var(--row),50% - var(--row)/2)}
 
@@ -230,7 +230,7 @@ body.web.tinted.light :is(#bar,#tabs,#winctl){background:color-mix(in srgb,var(-
 html[dir=rtl] #perm .pbar{transform-origin:right}
 #perm.hold .pbar{animation:none;opacity:.4}
 @keyframes pdrain{to{transform:scaleX(0)}}
-#perm.device,#perm.screen{width:min(560px,calc(100vw - 32px));padding:12px;display:flex;flex-direction:column;max-height:calc(100vh - var(--strip) - 14px)}   /* (what there is to choose from gives way, not the way out) */
+#perm.device,#perm.screen{width:min(560px,calc(100vw - 32px));padding:12px;display:flex;flex-direction:column;max-height:calc(100vh - var(--strip) - 14px)}   /* (the list gives way, not the way out) */
 #perm .ph{display:flex;align-items:center;gap:10px;padding:2px 4px 10px}
 #perm .ph svg{color:var(--accent);flex:none}
 #perm .pl{display:flex;flex-direction:column;gap:4px;max-height:260px;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--press) transparent}

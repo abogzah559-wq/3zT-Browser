@@ -12,9 +12,11 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
 - The ✕ of a shortcut in the new tab page deletes the bookmark, not only the shortcut: the star of that website goes out
   too, in every window. For three seconds a note offers to undo it, and the bookmark comes back to the place and the
   folder it had. Shortcuts that an older version had hidden stay hidden and are not deleted; two buttons in the page's
-  panel bring them back or delete them.
-- Two parts of one page (`…#inbox` and `…#sent`) are two bookmarks: the star of one is not lit by the other, and deleting
-  one leaves the other.
+  panel bring them back or delete them. (Where one ✕ had hidden several parts of a page, "Delete for good" brings those
+  back: which one was meant is not known.)
+- The star of a page that is in several folders takes every copy away, not the first one only, and offers to undo it.
+- Two parts of one page (`…#inbox` and `…#sent`) are two bookmarks: the star is lit by the bookmark of that part or of the
+  page as a whole, not by the one of another part, and deleting one leaves the other.
 - Small notes ("Added", "Downloaded", "Deleted") leave after three seconds, or at once with Esc or a press anywhere else,
   and that press still does what it was meant for. The question about saving a password is a question, and stays as before.
 - The note under the mouse is 3zT's own: Windows' was white over a dark interface.

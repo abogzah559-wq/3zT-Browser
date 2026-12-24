@@ -97,7 +97,7 @@ body.plainClock #clock{font-stretch:normal;font-variation-settings:normal;font-w
 #panel ::-webkit-color-swatch-wrapper{padding:0}
 #panel ::-webkit-color-swatch{border:0;border-radius:var(--r1)}
 #panel input[type=text]{width:150px}
-/* (their own width is that of the longest name, which changes when the fonts come; the list is as wide as its field then: long names are smaller) */
+/* (not as wide as the longest name, which changes when the fonts come; long names are smaller) */
 #panel .fontSel{width:190px}
 #panel .wide{font-size:.8em}
 #panel input[type=range]{height:28px;accent-color:var(--accent);cursor:pointer}

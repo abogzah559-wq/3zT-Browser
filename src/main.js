@@ -927,7 +927,7 @@ function reopenClosed(w) {
 }
 function toggleBookmark(w) {
   const t = w.active(); if (!t || !/^https?:/.test(t.url)) return;
-  BM.toggle(t.title, t.url);
+  const id = BM.toggle(t.title, t.url); if (id) w.note.say(T('انحذف', 'Deleted'), { id });
 }
 
 /* ---------- address bar ---------- */
