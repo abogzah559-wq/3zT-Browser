@@ -20,6 +20,7 @@ jobs:
       - uses: ./.github/actions/electron
       - env:
           TZT_PROFILE: ${{ runner.temp }}\profile
+          NOTES_ONLY: notes
         run: node tests/notes.mjs electron-bin/electron.exe .
       - uses: actions/upload-artifact@v4
         if: always()
