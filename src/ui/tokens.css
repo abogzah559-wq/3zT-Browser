@@ -30,6 +30,9 @@ button{font:inherit;color:inherit;cursor:pointer}
 button:disabled{opacity:.4;cursor:default}
 :focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 input:is([type=text],[type=search],:not([type])):focus-visible{outline:0;border-color:var(--accent)}
+/* an open list is a window of its own, white under whatever can be seen through: its lines need a full colour */
+option{background:var(--panel);color:var(--text)}
+option:checked{background:color-mix(in srgb,var(--panel),var(--accent) 22%)}
 /* a title or a name in a language of its own: what does not fit is cut off at its end, not at its beginning */
 .tt,.cut-off,.nm,.src,.by,.it a,.mi .t,.sg span,.tile span,.end a{unicode-bidi:plaintext}
 .tt,.cut-off,.nm,.src,.by,.it a,.mi .t,.sg span{text-align:left}

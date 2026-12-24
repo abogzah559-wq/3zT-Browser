@@ -90,8 +90,8 @@ body.plainClock #clock{font-stretch:normal;font-variation-settings:normal;font-w
 #panel h3:first-child{border-top:0;padding-top:0}
 #panel label{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:30px}
 #panel :is(select,input[type=text],button),.file{min-height:32px;padding:4px 10px;background:var(--fill);color:inherit;border:1px solid var(--line);border-radius:var(--r2);font:inherit}
-#panel select{background:var(--panel)}
 #panel input[type=text]{width:150px}
+#panel .fontSel{width:190px}   /* (its own width is that of its longest name: it changes when the fonts come) */
 #panel input[type=range]{height:28px;accent-color:var(--accent);cursor:pointer}
 #panel button:not(:disabled):hover,.file:hover{background:var(--hover)}
 #themes{display:grid;grid-template-columns:1fr 1fr;gap:8px}
