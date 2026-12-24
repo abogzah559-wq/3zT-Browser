@@ -10,12 +10,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { OUT, sleep, launch, connect, freshProfile, profileDir, cpuBetween } from './lib/browser.mjs';
 import { table } from './lib/report.mjs';
+import { playVideo, startSite } from './lib/site.mjs';
 
 const [exe, app] = process.argv.slice(2), other = /(chrome|brave)\.exe$/i.test(exe || '');
 const SITES = ['https://en.wikipedia.org/wiki/Web_browser', 'https://github.com/electron/electron', 'https://stackoverflow.com/questions',
   'https://www.bbc.com/news', 'https://developer.mozilla.org/en-US/', 'https://www.reddit.com/r/programming/', 'https://news.ycombinator.com/',
   'https://www.cnn.com/', 'https://www.amazon.com/', 'https://www.nytimes.com/'];
-const VIDEO = 'https://download.blender.org/peach/bigbuckbunny_movies/BigBuckBunny_640x360.m4v';
 
 let br;
 async function measure(label, settle = 15000) {
@@ -66,11 +66,11 @@ async function main() {
   for (const s of SITES.slice(5)) { await DO.go(s, true); await sleep(1500); }
   rows.push(await measure('10 websites'));
   // a video playing (in one more tab)
-  await DO.go(VIDEO, true);
+  const site = await startSite(); await DO.go(site.url + '/video.mp4', true);
   await sleep(4000);
-  const vt = (await br.targets()).find(x => x.url.includes('bigbuckbunny'));
-  if (vt) await ev(vt, `(() => { const v = document.querySelector('video'); if (v) { v.muted = true; v.play(); } return !!v; })()`);
-  rows.push(Object.assign(await measure('10 websites + a playing video', 5000), { note: 'video 640x360 H.264' }));
+  const video = await playVideo(br, site.url + '/video.mp4'), was = await video.drawn(), row = await measure('10 websites + a playing video', 5000), drawn = await video.drawn() - was; video.close();
+  if (drawn < 24 * 25 * 0.8) throw new Error(`the video stood still: ${drawn} pictures in 25 s`);
+  rows.push(Object.assign(row, { note: `video 640x360 H.264, ${drawn} pictures` }));
   // a second window
   await DO.secondWindow(); await sleep(2000);
   rows.push(await measure('+ a second window'));
@@ -79,7 +79,7 @@ async function main() {
   const srv = http.createServer((q, r) => { r.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment; filename="big.bin"', 'Content-Length': 100 * big.length }); let i = 0; const w = () => { while (i < 100) { i++; if (!r.write(big)) return r.once('drain', w); } r.end(); }; w(); }).listen(8794, '127.0.0.1');
   await DO.go('http://127.0.0.1:8794/big.bin', true);
   rows.push(Object.assign(await measure('+ a 100 MB download', 1000), { note: 'local server, finishes during the measurement' }));
-  srv.close();
+  srv.close(); site.stop();
   // leak check: close everything but one tab, open and close 40 tabs, compare
   // back to one tab in one window
   await DO.closeOthers();

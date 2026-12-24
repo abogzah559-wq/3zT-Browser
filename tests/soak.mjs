@@ -9,16 +9,15 @@
 // Three hours and longer: memory may not grow after the first hour, and has to come back when the tabs are closed.
 import fs from 'node:fs';
 import path from 'node:path';
-import { OUT, sleep, profileDir, launch, connect } from './lib/browser.mjs';
+import { OUT, sleep, profileDir, launch } from './lib/browser.mjs';
 import { makeProfile } from './lib/profiles.mjs';
-import { startSite } from './lib/site.mjs';
+import { playVideo, startSite } from './lib/site.mjs';
 import { sidesOf, probe } from './lib/sides.mjs';
 import { table, ok, report } from './lib/report.mjs';
 import { GLOBAL, ARABIC } from './site-list.mjs';
 
 const MINUTES = +process.env.MINUTES || 120, KIND = process.env.PROFILE || 'clean', LOG = path.join(OUT, 'soak.log');
 const [side] = sidesOf(process.argv.slice(2)), site = await startSite();
-const VIDEO = 'https://download.blender.org/peach/bigbuckbunny_movies/BigBuckBunny_640x360.m4v';
 const real = GLOBAL.slice(0, 60).flatMap((u, i) => (ARABIC[i] ? [u, ARABIC[i]] : [u]));
 
 fs.rmSync(LOG, { force: true });
@@ -29,7 +28,7 @@ const go = (u, newTab = true) => bar.ev(`ui.send('tab','go',${JSON.stringify({ t
 const ids = async () => JSON.parse((await bar.ev('JSON.stringify(S.tabs.map(t => t.id))')) || '[]');
 
 const minutes = [], begun = Date.now(), toolbar = (await probe('windows')).contents.find(c => /\/ui\/toolbar\.html/.test(c.url)).pid, over = () => Date.now() - begun > MINUTES * 60000;
-let at = 0, woken = 0, round = 0, left = [];
+let at = 0, woken = 0, round = 0, left = [], still = [];
 async function note() {
   const r = await probe('read', 120000).catch(() => null); if (!r) return void minutes.push({ min: Math.round((Date.now() - begun) / 60000), silent: true });
   await probe('reset');
@@ -45,8 +44,8 @@ const timer = setInterval(() => note().catch(e => console.log(e.message)), 60000
 
 while (!over()) {
   const start = await ids();
-  await go(VIDEO); await sleep(5000);
-  const v = (await br.targets()).find(t => t.url === VIDEO); if (v) { const c = await connect(v); await c.ev(`(() => { const v = document.querySelector('video'); v.muted = true; v.loop = true; v.play(); })()`); c.close(); }
+  await go(`${site.url}/video.mp4?${round}`); await sleep(5000);
+  await playVideo(br, `${site.url}/video.mp4?${round}`).then(v => v.close(), e => still.push(`round ${round}: ${e.message}`));
   for (let i = 0; i < 30 && !over(); i++) {
     await go(i % 2 ? real[at++ % real.length] : `${site.url}/${i % 10 === 4 ? 'news' : 'p' + (i % 10)}?${at++}`); await sleep(i % 5 === 4 ? 25000 : 6000);
     const open = (await ids()).filter(x => !start.includes(x)); if (i % 5 === 4) for (const x of open.slice(1, 4)) await tab('close', x);
@@ -75,6 +74,7 @@ const first = good[0].memory, last = good.at(-1).memory, long = MINUTES >= 180, 
 // megabytes per hour: the straight line closest to every minute after the first hour
 const slope = k => { const x = later.map(m => m.min / 60), y = later.map(k), mx = x.reduce((a, b) => a + b, 0) / x.length, my = y.reduce((a, b) => a + b, 0) / y.length; return Math.round(10 * x.reduce((a, v, i) => a + (v - mx) * (y[i] - my), 0) / x.reduce((a, v) => a + (v - mx) ** 2, 0)) / 10; };
 console.log(`Tabs woken: ${woken}. Memory before anything was opened ${first} MB, two minutes after everything was closed ${last} MB`, JSON.stringify([good[0].byKind, good.at(-1).byKind]));
+ok('a video played in every round', !still.length && round > 0, still.join('; ') || `${round} rounds`);
 if (MINUTES >= 45) ok('tabs slept and were woken', woken > 0, String(woken));
 if (long) {
   for (const [n, k] of [['the main process', main], ['the toolbar', m => m.byKind.Toolbar || 0]]) { const v = slope(k); ok(`memory of ${n} does not grow after the first hour (3 MB an hour)`, v <= 3, `${v} MB an hour`); }

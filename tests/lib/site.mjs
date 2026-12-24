@@ -3,9 +3,12 @@
 //   /news        a news-like page: 60 pictures, 6 scripts, 10 frames on other hosts, requests an ad blocker stops
 //   /tab/N /link small pages; every page reports when it is ready (?away=100: the answer takes 100 ms, as from a real website)
 //   /big.bin?mb=N a file to download
+//   /video.mp4   twenty seconds of 640x360 H.264 with sound (tests/lib/video.mp4): see playVideo()
 // hits: what was asked for and when; ready: when a page's DOMContentLoaded reached the server
+import fs from 'node:fs';
 import http from 'node:http';
 import zlib from 'node:zlib';
+import { connect, sleep } from './browser.mjs';
 
 const LOREM = 'Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. نص عربي قصير للتجربة في وسط الكلام. ';
 const para = (n, k = 4) => Array.from({ length: n }, () => `<p>${LOREM.repeat(k)}</p>`).join('');
@@ -53,6 +56,10 @@ export async function startSite() {
     if (u.pathname === '/favicon.ico') { r.setHeader('Content-Type', 'image/png'); return r.end(pictures[0]); }
     if (m && m[1] === 'p') return html(page('Page ' + m[2], BODY[m[2] % 10]()));
     if (u.pathname === '/big.bin') { const n = 1048576 * u.searchParams.get('mb'); r.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment', 'Content-Length': n }); return r.end(Buffer.alloc(n)); }
+    if (u.pathname === '/video.mp4') {
+      const f = fs.readFileSync(new URL('./video.mp4', import.meta.url)), g = /^bytes=(\d+)-(\d*)$/.exec(q.headers.range || ''), from = g ? +g[1] : 0, to = g && g[2] ? Math.min(+g[2], f.length - 1) : f.length - 1;
+      r.writeHead(g ? 206 : 200, { 'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes', 'Content-Length': to - from + 1, ...(g ? { 'Content-Range': `bytes ${from}-${to}/${f.length}` } : {}) }); return r.end(f.subarray(from, to + 1));
+    }
     if (u.pathname === '/news') return html(news(srv.address().port));
     if (u.pathname === '/frame') return html(`<!doctype html><title>frame</title><body>${LOREM}<img src="/pic1.png">`);
     setTimeout(html, +u.searchParams.get('away'), page(u.pathname.slice(1) || 'home', `<h1>${u.pathname}</h1>` + para(3)));
@@ -62,4 +69,14 @@ export async function startSite() {
   site.reset = () => { site.hits.length = 0; site.ready.length = 0; };
   site.stop = () => { srv.close(); srv.closeAllConnections(); };
   return site;
+}
+
+/* plays /video.mp4 in the tab that has it open, again and again without sound. Gives { drawn(): the pictures so far, close() };
+   an error when there is no such tab or the video stands still (nothing else would tell: the numbers only get smaller) */
+export async function playVideo(br, url) {
+  const t = await br.find(u => u === url, 20); if (!t) throw new Error('the tab with the video is not there');
+  const c = await connect(t), drawn = async () => (await c.ev(`(v => v ? v.getVideoPlaybackQuality().totalVideoFrames : 0)(document.querySelector('video'))`)) || 0;
+  await c.ev(`(v => { v.muted = v.loop = true; v.play(); })(document.querySelector('video'))`);
+  for (let i = 0; i < 40; i++) { const a = await drawn(); await sleep(500); if (a && await drawn() > a + 5) return { drawn, close: () => c.close() }; }
+  c.close(); throw new Error('the video does not play');
 }
