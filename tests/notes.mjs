@@ -35,8 +35,8 @@ const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
 const pages = async match => { const l = []; for (const t of (await b.targets()).filter(t => t.type === 'page' && t.url.includes(match))) l.push(await connect(t)); return l; };
 const names = c => c.ev(`[...document.querySelectorAll('#tiles .tile span')].map(e => e.textContent).join()`);
 const cross = (c, name) => c.ev(`[...document.querySelectorAll('#tiles .tile')].find(t => t.querySelector('span').textContent === ${JSON.stringify(name)}).querySelector('.x').click(), 1`);
-/* the note that is there: its page, connected */
-const note = async () => { const t = (await b.targets()).find(t => t.type === 'page' && t.url === 'about:blank'); if (!t) return null; const c = await connect(t); return await c.ev(`document.visibilityState === 'visible' && !!document.getElementById('note')`) ? c : (c.close(), null); };
+/* the note that is there: its page, connected (what is asked while it is being made gets no answer: it is asked again) */
+const note = async () => { const t = (await b.targets()).find(t => t.type === 'page' && t.url === 'about:blank'); if (!t) return null; const c = await connect(t); return await c.val(`document.visibilityState === 'visible' && !!document.getElementById('note')`, 300) === true ? c : (c.close(), null); };
 const none = async () => !(await b.targets()).some(t => t.type === 'page' && t.url === 'about:blank');
 const press = async (c, sel) => { const [x, y] = JSON.parse(await c.ev(`(r => JSON.stringify([r.x + r.width / 2, r.y + r.height / 2]))(document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect())`)); for (const type of ['mousePressed', 'mouseReleased']) await c.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }); };
 const undo = async () => { const n = await poll(note, 3000, 30); await press(n, '#note button'); n.close(); await sleep(700); };

@@ -30,6 +30,7 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
 - The question about sharing the screen keeps its Cancel button in reach in a low window.
 - The selected address in the bar can be read while a menu is open: it was grey on grey.
 - What is changed in one new tab page is not written over by another one that is open.
+- With the clock or the date switched off, the rest of the new tab page no longer moves by part of a pixel a minute later.
 - Buttons in menus, questions and the new tab page's panel show that they are being pressed.
 - The task manager in Arabic: numbers stand under their names, and sizes and services have Arabic names.
 - One spelling and one name for one thing, in Arabic and in English.

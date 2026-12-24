@@ -1,7 +1,7 @@
 'use strict';
 /* ---------- notes: a few words at the bottom of the window ("Downloaded: …"), for three seconds ----------
-   The only place they are made; src/notes.js has the view. The next one takes the place of the one before. What waits for
-   an answer is not a note: see offer() in toolbar.js. */
+   The only place they are made; src/notes.js has the view. The next one takes the place of the one before. A question is
+   not a note: see offer() in toolbar.js. */
 const NOTE_MS = 3000;
 let noteWin = null, noteT = 0, noteN = 0;
 /* btn: { label, fn, alt: not the main one }, or a list of them */

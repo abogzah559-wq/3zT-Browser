@@ -150,11 +150,13 @@ async function clock() {
   const one = { clockFont: 'def', dateFont: 'thmanyah', clock: 180, dateSize: 24, lang: 'ar', shiftX: 0, shiftY: 0 }, z = await look(one, SIZES[1], 1, 'offsets'), m = await look({ ...one, shiftX: 37, shiftY: -41 }, SIZES[1], 1, 'offsets');
   ok('the two offsets move all three by exactly that much', [[0, 37], [1, -41], [2, 37], [3, -41]].every(([i, by]) => Math.abs(m.a[i] - z.a[i] - by) < 1.1 && Math.abs(m.d[i] - z.d[i] - by) < 1.1) && m.q[0] - z.q[0] === -41, JSON.stringify([z, m]));
   await look(one, SIZES[1], 1, 'default'); await shot(c, 'looks-clock'); tell();
-  // with a part switched off, what is left is in the middle
-  const mid = {}; for (const [name, off] of Object.entries({ 'no search box': { searchOn: false }, 'the clock alone': { searchOn: false, dateOn: false }, 'no date': { dateOn: false }, 'the date alone': { clockOn: false, searchOn: false } })) {
+  // with a part switched off, what is left is in the middle, and does not move when the next minute comes
+  const mid = {}, moves = []; for (const [name, off] of Object.entries({ 'no clock': { clockOn: false }, 'no search box': { searchOn: false }, 'the clock alone': { searchOn: false, dateOn: false }, 'no date': { dateOn: false }, 'the date alone': { clockOn: false, searchOn: false } })) {
     await size(c, SIZES[1], 1); await c.ev(`Object.assign(S, ${JSON.stringify({ ...one, clockOn: true, dateOn: true, searchOn: true, ...off })}), apply(), 1`); await sleep(150); const on = { clockOn: true, dateOn: true, searchOn: true, ...off };
     const box = async id => (id === 'search' ? JSON.parse(await c.ev(`(r => JSON.stringify([r.left, r.top, r.right, r.bottom]))($('q').getBoundingClientRect())`)) : ink(id, 1)), ids = [on.clockOn && 'clock', on.dateOn && 'date', on.searchOn && 'search'].filter(Boolean);
-    mid[name] = (((await box(ids[0]))[1] + (await box(ids.at(-1)))[3]) / 2 - SIZES[1][1] / 2).toFixed(1); }
+    mid[name] = (((await box(ids[0]))[1] + (await box(ids.at(-1)))[3]) / 2 - SIZES[1][1] / 2).toFixed(1);
+    const by = await c.ev(`(() => { const at = () => ['clock', 'date', 'q'].map(id => $(id).getBoundingClientRect().top), a = at(); place(); return Math.max(...at().map((y, i) => Math.abs(y - a[i]))); })()`); if (by > .01) moves.push(`${name}: ${by}`); }
+  ok('and stays where it is', !moves.length, moves.join());
   ok('with a part switched off, the rest is in the middle', Object.values(mid).every(v => Math.abs(v) <= 1.5), JSON.stringify(mid)); await c.ev(`Object.assign(S, { clockOn: true, dateOn: true, searchOn: true }), apply(), 1`);
   await c.ev(`S.shiftY = 25, save(), $('gear').click(), 1`); ok('the vertical offset has its slider', await c.ev(`$('shiftY').type === 'range' && !$('panel').hidden`)); await shot(c, 'looks-panel');
   // a button of the panel: at rest, under the mouse, pressed

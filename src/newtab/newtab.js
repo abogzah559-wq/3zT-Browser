@@ -107,12 +107,14 @@ function apply(){ show(); save(); }
 function show(){
   cancelAnimationFrame(raf);
   document.body.className = ['aurora','sunset','ocean'].includes(S.theme) ? S.theme : '';
-  document.documentElement.style.setProperty('--accent', S.accent); extraApply();
+  document.documentElement.style.setProperty('--accent', S.accent);
   cv.style.display = CANVAS.includes(S.theme) ? 'block' : 'none';
   document.body.style.background = S.theme==='black' ? '#000' : S.theme==='custom' ? S.color : '';
   $('clock').style.display = S.clockOn ? '' : 'none';
+  $('date').style.display = S.dateOn ? '' : 'none';
   $('search').style.display = S.searchOn ? '' : 'none';
   const shown = ['clock','date','search'].filter(id => $(id).style.display!=='none'); for (const id of shown) $(id).classList.toggle('last', id===shown.at(-1));
+  extraApply();   // (it measures what is shown)
   if (CANVAS.includes(S.theme)){ init(); frame(); if (away || document.hidden) cancelAnimationFrame(raf); }
   fillPanel();
 }
@@ -481,7 +483,7 @@ tzt.onBookmarks(()=>{ if(!document.hidden) loadTiles(true); });
 function extraApply(){
   $('shiftX').value=S.shiftX; $('shiftY').value=S.shiftY; $('clockOp').value=S.clockOp; $('dateOp').value=S.dateOp;
   $('clockSize').value=S.clock; $('dateSize').value=S.dateSize; $('lang').value=S.lang; $('dateOn').checked=S.dateOn;
-  $('date').style.display=S.dateOn?'':'none'; $('h24').checked=S.h24; $('dimR').value=S.dim; $('src').value=S.src;
+  $('h24').checked=S.h24; $('dimR').value=S.dim; $('src').value=S.src;
   $('maxTiles').value=S.maxTiles; $('tileSize').value=S.tileSize; $('names').checked=S.names; $('fontName').value=S.fontName;
   box.classList.toggle('names',S.names);
   setLang(); applyFonts(); cssVars();
@@ -541,7 +543,7 @@ function setLang(){
   document.documentElement.lang=S.lang; document.documentElement.dir=en()?'ltr':'rtl'; tick();
 }
 $('lang').onchange=e=>{S.lang=e.target.value;try{tzt.setLang(S.lang);}catch(err){}apply();if(S.src!=='off')loadTiles();};
-/* all new tab pages keep their settings in one place: what another one has written is taken over
+/* the new tab pages share their settings: what another one has written is taken over
    (shown, not saved: two pages in sight would answer each other without end) */
 let stale=false;
 function take(){ stale=false; syncPanel(); show(); if(S.src!=='off') loadTiles(true); }
