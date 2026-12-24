@@ -13,8 +13,8 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
   too, in every window. For three seconds a note offers to undo it, and the bookmark comes back to the place and the
   folder it had. Shortcuts that an older version had hidden stay hidden and are not deleted; two buttons in the page's
   panel bring them back or delete them.
-- Small notes ("Copied", "Downloaded", "Deleted") leave after three seconds, or at once with a press anywhere, and while
-  the mouse is on one it stays. The question about saving a password is a question, and stays as before.
+- Small notes ("Added", "Downloaded", "Deleted") leave after three seconds, or at once with Esc or a press anywhere else,
+  and that press still does what it was meant for. The question about saving a password is a question, and stays as before.
 - The note under the mouse is 3zT's own: Windows' was white over a dark interface.
 - In a narrow window (half of a laptop's screen) the bar takes the room beside the window's buttons: its address was 8
   pixels wide in the smallest window, with the buttons over each other.
