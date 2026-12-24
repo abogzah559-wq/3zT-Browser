@@ -13,6 +13,8 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
   too, in every window. For three seconds a note offers to undo it, and the bookmark comes back to the place and the
   folder it had. Shortcuts that an older version had hidden stay hidden and are not deleted; two buttons in the page's
   panel bring them back or delete them.
+- Two parts of one page (`…#inbox` and `…#sent`) are two bookmarks: the star of one is not lit by the other, and deleting
+  one leaves the other.
 - Small notes ("Added", "Downloaded", "Deleted") leave after three seconds, or at once with Esc or a press anywhere else,
   and that press still does what it was meant for. The question about saving a password is a question, and stays as before.
 - The note under the mouse is 3zT's own: Windows' was white over a dark interface.
@@ -25,6 +27,7 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
 - Words in a field that is too small for them end in "…", and "Find in page" no longer begins on the round edge.
 - The question about sharing the screen keeps its Cancel button in reach in a low window.
 - The selected address in the bar can be read while a menu is open: it was grey on grey.
+- What is changed in one new tab page is not written over by another one that is open.
 - Buttons in menus, questions and the new tab page's panel show that they are being pressed.
 - The task manager in Arabic: numbers stand under their names, and sizes and services have Arabic names.
 - One spelling and one name for one thing, in Arabic and in English.

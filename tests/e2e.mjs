@@ -780,7 +780,7 @@ async function popups() {
     };
     const open = async () => (await targets()).filter(t => /:8797\/(ad|link|same|later|signin)/.test(t.url)).map(t => t.url.replace(/^.*:8797\//, ''));
     await click('ad');
-    const st = await (async () => { const tb = await toolbar(); const v = await tb.ev(`JSON.stringify({ toast: !document.getElementById('toast').hidden, n: S.blocked })`); tb.close(); return JSON.parse(v); })();
+    const st = await (async () => { const tb = await toolbar(); const v = await tb.ev(`JSON.stringify({ toast: !document.getElementById('toast').hidden || !!noteWin, n: S.blocked })`); tb.close(); return JSON.parse(v); })();
     const a1 = await open();
     ok('pop-up blocking: a script opening another site on a click is stopped, quietly, and counted on the shield', !a1.includes('ad') && !st.toast && +st.n >= 1, `${JSON.stringify(a1)} · ${JSON.stringify(st)}`);
     await click('ln'); await click('same'); await click('win');

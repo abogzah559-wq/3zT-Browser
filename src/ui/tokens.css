@@ -30,8 +30,8 @@
 button{font:inherit;color:inherit;cursor:pointer}
 button:disabled{opacity:.4;cursor:default}
 /* under the finger: what is empty is filled, what has a colour of its own gets darker */
-button:not(:disabled,.on,.pri,.main,.risky,.pa):active{background-color:var(--press)!important}
-button:is(.on,.pri,.main,.risky,.pa):not(:disabled):active{filter:brightness(.85)}
+button:where(:not(:disabled,.on,.pri,.main,.risky,.pa,#wClose)):active{background-color:var(--press)!important}
+button:is(.on,.pri,.main,.risky,.pa,#wClose):not(:disabled):active{filter:brightness(.85)}
 :focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 input:is([type=text],[type=search],:not([type])):focus-visible{outline:0;border-color:var(--accent)}
 /* what is selected: the system greys it out, words and all, while something else has the keyboard */

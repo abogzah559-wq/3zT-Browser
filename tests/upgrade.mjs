@@ -110,6 +110,8 @@ async function run() {
   ok(`${name}: the download list is complete`, before.downloads.length > 200 && !gone.length, `${after.downloads.length} entries, ${gone.length} lost`);
   // (counters and the window's place change with use; what this version removed or did again is named here)
   const own = new Set(['adBlockedTotal', 'bounds', 'maximized', 'ambient', 'registeredExe', 'extPatchLevel']);
+  // (what Chromium says of itself is learned again by each version of Chromium)
+  const chromium = s => (s.settings.clientHints || {}).chrome; if (chromium(before) && chromium(after) && chromium(before) !== chromium(after)) own.add('clientHints');
   const changed = Object.keys(before.settings).filter(k => !own.has(k) && JSON.stringify(before.settings[k]) !== JSON.stringify(after.settings[k]));
   ok(`${name}: settings are the same`, !changed.length, changed.map(k => `${k}: ${JSON.stringify(before.settings[k])} -> ${JSON.stringify(after.settings[k])}`).join('\n'));
   ok(`${name}: nothing is left of the removed ambient light`, !('ambient' in after.settings) && !fs.existsSync(path.join(PROFILE, 'ambient-light.json')));

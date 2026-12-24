@@ -25,7 +25,7 @@ function draw(p) {
   document.head.replaceChildren(); document.body.replaceChildren(); document.body.removeAttribute('style'); add(document.head, 'style', p.css);
   const box = add(document.body, 'main'), again = () => location.replace(p.url);
   add(box, 'h1', p.why[0]); add(box, 'p', p.why[1]); add(box, 'p', p.url, 'url').dir = 'ltr';
-  const b = add(box, 'button', p.again); add(box, 'small', p.desc).dir = 'ltr';
+  const b = add(box, 'button', p.again, 'main'); add(box, 'small', p.desc).dir = 'ltr';
   if (p.offline) addEventListener('online', again);
   if (!/^file:/i.test(p.url)) b.onclick = again; else return new Promise(done => { b.onclick = () => done(true); });   // (this page may not open a file: the browser does)
 }

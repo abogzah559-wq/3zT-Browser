@@ -43,10 +43,6 @@ class DownloadManager {
   list() { return this.store.data; }
   sessionList() { return this.session.map(id => this.get(id)).filter(Boolean); }
   get(id) { return this.store.data.find(r => r.id === id) || null; }
-  activeCount() {
-    return [...this.live.values()].filter(i => i.getState() === 'progressing').length
-      + [...this.ariaLive.values()].filter(x => !x.rec.paused).length;
-  }
 
   /* does another download that is running write to this file? */
   running(p, id) {

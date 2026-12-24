@@ -76,6 +76,9 @@ async function buttons() {
   const over = async wide => { await size(sp, [wide, 600], 1); await sleep(300); const [x, y] = JSON.parse(await sp.ev(`(r => JSON.stringify([r.x + r.width / 2, r.y + r.height / 2]))(document.querySelector('[data-nav=perf]').getBoundingClientRect())`));
     await sp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 400, y: 580 }); await sp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }); await sleep(900); return sp.ev(`(document.querySelector('.tip') || {}).textContent || ''`); };
   const said = [await over(1100), await over(700)]; ok('a name that can be read has no note under the mouse, an icon has one', said[0] === '' && said[1].length > 3, JSON.stringify(said));
+  // where it is the only name of a button, that has the name all the same (a screen reader)
+  const tb = await b.toolbar(), named = () => tb.ev(`JSON.stringify([$('menuBtn').title, $('menuBtn').getAttribute('aria-label')])`), [mx, my] = JSON.parse(await tb.ev(`(r => JSON.stringify([r.x + r.width / 2, r.y + r.height / 2]))($('menuBtn').getBoundingClientRect())`)), to = async (x, y) => { await tb.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }); await sleep(150); return named(); };
+  const names = [await to(mx, my), await to(mx - 300, my)]; ok('a button keeps its name while the mouse is on it', /^\["","[^"]+"\]$/.test(names[0]) && /^\["[^"]+",null\]$/.test(names[1]), names.join(' ')); tb.close();
   await sp.send('Emulation.clearDeviceMetricsOverride'); sp.close();
   ok('and back to where they were', await top() === before && await bar(`document.getElementById('winctl').dataset.side`) === 'left');
   // what they do, in the browser's window and the downloader's (this needs a real desktop: Windows)

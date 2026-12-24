@@ -130,7 +130,8 @@ const shownUrl = u => (isNewtab(u) ? '' : isHistory(u) ? '3zt://history' : isTas
 const sessionStore = makeStore('session.json', { windows: [] });
 const bookmarks = makeStore('bookmarks.json', { children: [] }, { later: true });
 // the stars of all windows, and the shortcuts of the new tab pages that are open
-const BM = new Bookmarks(bookmarks, () => { pushAll(); for (const t of allTabs()) if (t.view && isNewtab(t.url) && !t.view.webContents.isDestroyed()) t.view.webContents.send('bookmarks'); });
+const newtabs = () => allTabs().filter(t => t.view && isNewtab(t.url) && !t.view.webContents.isDestroyed()).map(t => t.view.webContents);
+const BM = new Bookmarks(bookmarks, () => { pushAll(); for (const wc of newtabs()) wc.send('bookmarks'); });
 const history = new (require('./history').History)();
 const favStore = makeStore('favicons.json', {}, { later: true, wait: 15000 });
 const stores = () => [settings, bookmarks, history, sessionStore, favStore, DARK.store, ...(dl ? [dl.store] : []), ...(passwordStore ? [passwordStore.disk] : [])];
@@ -178,6 +179,7 @@ class Win {
     this.tint = null;          // colour last sent to the bar
 
     const b = opts.bounds && onScreen(opts.bounds) ? opts.bounds : null;
+    if (screen.getPrimaryDisplay().scaleFactor > 4) delete ICON_OPT.icon;   // (larger than any in that file: the one in the exe)
     this.win = new BaseWindow(Object.assign({
       width: 1280, height: 800, minWidth: 560, minHeight: 320,
       frame: false, backgroundColor: '#000000', show: false, title: '3zT'
@@ -558,7 +560,7 @@ function makeView(tab, fromOpener) {
   wc.on('did-navigate-in-page', (e, url, isMain) => { if (isMain) nav(e, url, true); });
   wc.on('audio-state-changed', upd);
   wc.on('context-menu', (e, p) => MENUS.page(tab, p));
-  wc.on('input-event', (e, i) => { if (i.type === 'mouseDown') tab.win.note.away(); if (extPopup && (i.type === 'mouseDown' || i.type === 'keyDown')) closeExtPopup(); });
+  wc.on('input-event', (e, i) => { if (NOTES.press(i)) tab.win.note.away(); if (extPopup && (i.type === 'mouseDown' || i.type === 'keyDown')) closeExtPopup(); });
   wc.on('before-input-event', (e, input) => { if (MENUS.key(tab.win, input) || handleKey(tab.win, input)) e.preventDefault(); });
   wc.on('found-in-page', (e, r) => { const w = tab.win; if (w.ui && !w.ui.webContents.isDestroyed()) w.ui.webContents.send('found', { active: r.activeMatchOrdinal, matches: r.matches }); });
   wc.on('enter-html-full-screen', () => { if (tab.pip) return; const w = tab.win; w.htmlFs = true; w.win.setFullScreen(true); w.layout(); w.pushState(); });
@@ -739,7 +741,7 @@ function openExtPopup(w, id, rect) {
     let n = 0; const iv = setInterval(() => { if (pop.isDestroyed() || ++n > 12) return clearInterval(iv); fit(); }, 250);
   });
   pop.webContents.on('before-input-event', (ev, i) => { if (i.type === 'keyDown' && i.key === 'Escape') closeExtPopup(); });
-  pop.webContents.on('input-event', (ev, i) => { if (i.type === 'mouseDown') w.note.away(); });
+  pop.webContents.on('input-event', (ev, i) => { if (NOTES.press(i)) w.note.away(); });
   pop.webContents.setWindowOpenHandler(d => { w.createTab(d.url); closeExtPopup(); return { action: 'deny' }; });
   pop.on('closed', () => { if (extPopup === pop) extPopup = null; });
   pop.loadURL(`chrome-extension://${id}/${info.popup}`).catch(() => {});
@@ -1943,9 +1945,9 @@ function setupIpc() {
   ipcMain.handle('ext:importChrome', e => (uiWin(e) ? EXT.importAgain() : null));
   ipcMain.on('ext:options', (e, url) => { const w = uiWin(e); if (w && /^chrome-extension:\/\//.test(url)) w.createTab(url); });
 
-  NOTES.setup({ windowOf: e => uiWin(e), tabOf: e => (internalPage(e) ? tabOfWc(e.sender) : null), restore: ids => BM.restore(ids) });
+  NOTES.setup({ windowOf: e => uiWin(e), tabOf: e => (internalPage(e) ? tabOfWc(e.sender) : null), restore: id => BM.restore(id), newtabs });
   ipcMain.handle('bm:import', e => (uiWin(e) ? importChromeBookmarks() : 0));
-  ipcMain.handle('bm:remove', async (e, url) => { if (!newtabPage(e) || typeof url !== 'string') return 0; await bookmarks.ready; return BM.remove(url); });
+  ipcMain.handle('bm:remove', async (e, urls) => { if (!newtabPage(e) || !Array.isArray(urls)) return 0; await bookmarks.ready; return BM.remove(urls.map(String)); });
   ipcMain.handle('bm:get', async e => { await bookmarks.ready; return internalPage(e) || uiWin(e) ? bookmarks.data : { children: [] }; });
   ipcMain.handle('fav:get', async (e, urls) => {
     if (!internalPage(e) || !Array.isArray(urls)) return {};
@@ -1953,7 +1955,7 @@ function setupIpc() {
     const out = {}; for (const u of urls.slice(0, 500)) { const f = cachedFavicon(u); if (f) out[u] = f; }
     return out;
   });
-  ipcMain.handle('ntp:take', e => { if (!internalPage(e) || !pendingImport) return null; const p = pendingImport; pendingImport = null; return p; });
+  ipcMain.handle('ntp:take', e => { if (!newtabPage(e)) return null; const p = pendingImport || NOTES.undone(e.sender.session); pendingImport = null; return p; });
   ipcMain.handle('ntp:import', e => (uiWin(e) ? prepareNewtabImport() : false));
 
   ipcMain.handle('history:search', async (e, text, max) => {

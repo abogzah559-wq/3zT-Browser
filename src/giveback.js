@@ -24,5 +24,5 @@ module.exports = ({ bars }) => {
       try { const d = wc.debugger; d.attach('1.3'); try { await d.sendCommand('HeapProfiler.collectGarbage'); } finally { d.detach(); } } catch (e) {}   // (its window is closing, or somebody looks into it)
     }
   }
-  app.on('web-contents-created', (e, wc) => wc.once('destroyed', () => { if (++gone >= MANY) soon(); }));
+  app.on('web-contents-created', (e, wc) => wc.once('destroyed', () => { if (!wc.isNote && ++gone >= MANY) soon(); }));   // (a small note leaves nothing behind)
 };

@@ -43,6 +43,8 @@ body.full #tabs{opacity:1;transform:none;pointer-events:auto}
 .tab .x{opacity:0;margin-inline-start:-6px}
 .tab .x svg{stroke-width:3}
 .tab .snd:hover svg,.tab .x:hover svg{background:var(--press);color:var(--text)}
+.tab :is(.snd,.x):active{background-color:transparent!important}
+.tab :is(.snd,.x):active svg{background:var(--hover)}
 .tab.pin{flex:none;width:40px;min-width:40px;justify-content:center;padding:0}
 .tab.pin .tt,.tab.pin .x{display:none}
 .tab:hover .x,.tab.on .x,.tab .x:focus-visible{opacity:1}

@@ -2,6 +2,7 @@
 # protocol sees the page alone. Windows, and Linux with X11 (ImageMagick's import) while the tests are written.
 #
 #   python tests/lib/screen.py shot <file.png>     python tests/lib/screen.py move|press <x> <y>
+#   python tests/lib/screen.py touch <x> <y>       a finger, short (Windows only)
 #   python tests/lib/screen.py theme [light|dark]  prints the theme for programs that was there before (Windows only)
 import ctypes
 import struct
@@ -62,6 +63,23 @@ def mouse(x, y, press):
         time.sleep(.05)
 
 
+def touch(x, y):
+    u32 = ctypes.WinDLL('user32', use_last_error=True)
+    u32.SetProcessDPIAware()
+    if not u32.InitializeTouchInjection(1, 1):
+        sys.exit('no touch: %d' % ctypes.get_last_error())
+    spot = (x - 2, y - 2, x + 2, y + 2)
+    # down (in range, in contact), held, up: POINTER_TOUCH_INFO, 144 bytes
+    for flags in (0x10006, 0x20006, 0x40000):
+        info = struct.pack('<4I2Q8i2IiIQi4x', 2, 0, 0, flags, 0, 0, x, y, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+        info += struct.pack('<2I8i2I', 0, 7, *spot, *spot, 90, 32000)
+        if len(info) != 144:
+            sys.exit('%d bytes' % len(info))
+        if not u32.InjectTouchInput(1, info):
+            sys.exit('touch not taken: %d' % ctypes.get_last_error())
+        time.sleep(.04)
+
+
 def theme(to=None):
     import winreg
     names = ('AppsUseLightTheme', 'SystemUsesLightTheme')
@@ -81,5 +99,7 @@ if cmd == 'shot':
     shot(args[0])
 elif cmd == 'theme':
     theme(*args)
+elif cmd == 'touch':
+    touch(int(args[0]), int(args[1]))
 else:
     mouse(int(args[0]), int(args[1]), cmd == 'press')

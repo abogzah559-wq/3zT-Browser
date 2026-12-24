@@ -173,7 +173,7 @@ if (WEB && !(SUB && CAPTCHA_FRAME)) {
 } else if (internal) {
   contextBridge.exposeInMainWorld('tzt', {
     getBookmarks: () => ipcRenderer.invoke('bm:get'),
-    removeBookmark: url => ipcRenderer.invoke('bm:remove', url),   // the new tab page alone; a number, for `undo` of the note
+    removeBookmarks: urls => ipcRenderer.invoke('bm:remove', urls),   // the new tab page alone; a number, for the note
     onBookmarks: fn => ipcRenderer.on('bookmarks', () => fn()),
     favicons: urls => ipcRenderer.invoke('fav:get', urls),
     searchHistory: (text, max) => ipcRenderer.invoke('history:search', text, max),
@@ -186,8 +186,8 @@ if (WEB && !(SUB && CAPTCHA_FRAME)) {
     takeImport: () => ipcRenderer.invoke('ntp:take'),
     onImportReady: fn => ipcRenderer.on('import-ready', () => fn()),
     onStrip: fn => ipcRenderer.on('strip', (e, h) => fn(h)),
-    note: (text, undo) => ipcRenderer.send('note', text, undo),   // undo: numbers of removeBookmark, for a note with "Undo" in it
-    onUndo: fn => ipcRenderer.on('note:undo', () => fn()),
+    note: (text, id, was) => ipcRenderer.send('note', text, id, was),   // with "Undo" in it: the number of removeBookmarks, and what onUndo is told
+    onUndo: fn => ipcRenderer.on('note:undo', (e, was) => fn(was)),
     idle: () => ipcRenderer.invoke('user:idle'),     // seconds since anyone touched the mouse or the keyboard
     back: () => ipcRenderer.invoke('user:back'),     // answered when someone does
     tasks: () => ipcRenderer.invoke('tasks:get'),

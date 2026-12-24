@@ -6,7 +6,7 @@ Works on Windows and Linux (no npm needed).
 usage: python scripts/build_win.py <electron-vX-win32-x64.zip, or the folder it was unpacked to>
 result: dist/3zT/3zT.exe (+ Chromium files, resources/app = this project)
 """
-import json, os, shutil, subprocess, sys, zipfile
+import json, os, shutil, struct, subprocess, sys, zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 pkg = json.load(open(os.path.join(ROOT, 'package.json'), encoding='utf-8'))
@@ -56,5 +56,16 @@ os.makedirs(app)
 shutil.copy(os.path.join(ROOT, 'package.json'), app)
 shutil.copytree(os.path.join(ROOT, 'src'), os.path.join(app, 'src'), ignore=shutil.ignore_patterns('__pycache__'))
 shutil.copytree(os.path.join(ROOT, 'assets'), os.path.join(app, 'assets'), ignore=shutil.ignore_patterns('screen-*', '*.png'))   # (the README's pictures, and what the exe and Linux take)
+# its windows take icons of 16 to 128 dots from that file; the one of 256 is the exe's already (src/main.js)
+ico = os.path.join(app, 'assets', 'icon.ico')
+with open(ico, 'rb') as f:
+    d = f.read()
+kept = [e for e in struct.iter_unpack('<4BHHII', d[6:6 + 16 * struct.unpack_from('<H', d, 4)[0]]) if e[0]]   # (0 stands for 256)
+head, body = struct.pack('<HHH', 0, 1, len(kept)), b''
+for *what, size, at in kept:
+    head += struct.pack('<4BHHII', *what, size, 6 + 16 * len(kept) + len(body))
+    body += d[at:at + size]
+with open(ico, 'wb') as f:
+    f.write(head + body)
 shutil.copy(os.path.join(ROOT, 'LICENSE'), os.path.join(OUT, 'LICENSE.3zT.txt'))
 print('built', OUT, VER)

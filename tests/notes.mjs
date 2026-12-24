@@ -1,10 +1,11 @@
 // Deleting a shortcut, and the small notes at the bottom of the window.
 //   A shortcut's ✕ deletes its bookmark for good, wherever it is kept; the star goes out everywhere; "Undo" puts it back
-//   in its place. What an older version had only hidden is deleted by nobody but the person.
+//   in its place. Another part of the page (#…) is another bookmark. What an older version had only hidden is deleted by
+//   nobody but the person.
 //   A note stays for three seconds, covers nothing but its own place, and a press anywhere else takes it away and still
 //   does what it was meant for. (The mouse is the real one, the pictures are of the whole screen;
 //   two kinds of press are known from Windows' own messages, and judged there alone.)
-//   node tests/notes.mjs <3zT.exe | electron> [app folder]      NOTES_ONLY gone,kept,notes
+//   node tests/notes.mjs <3zT.exe | electron> [app folder]      NOTES_ONLY gone,alone,kept,notes
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -12,7 +13,7 @@ import { sleep, poll, freshProfile, launch, connect, OUT } from './lib/browser.m
 import { system, picture, opened, light, contrast } from './lib/screen.mjs';
 import { ok, report } from './lib/report.mjs';
 
-const [exe, app] = process.argv.slice(2), WIN = process.platform === 'win32', ONLY = (process.env.NOTES_ONLY || 'gone,kept,notes').split(',');
+const [exe, app] = process.argv.slice(2), WIN = process.platform === 'win32', ONLY = (process.env.NOTES_ONLY || 'gone,alone,kept,notes').split(',');
 const out = path.join(OUT, 'notes'); fs.mkdirSync(out, { recursive: true });
 const srv = http.createServer((q, r) => {
   r.setHeader('Content-Type', 'text/html; charset=utf-8');
@@ -61,7 +62,7 @@ async function gone() {
   await c.ev(`[...document.querySelectorAll('#tiles .tile')].find(t => t.textContent.includes('Folder')).click(), 1`); await sleep(400); const inside = await names(c); await cross(c, 'Three'); await sleep(900);
   ok('✕ in a folder: the folder stays open', /Three/.test(inside) && /Two again/.test(await names(c)) && !/Three|One/.test(await names(c)), `${inside} -> ${await names(c)}`);
   await poll(none, 5000, 50); await c.ev(`loadTiles(), 1`); await sleep(500); await cross(c, 'Two'); await poll(none, 6000, 50); await sleep(1500);
-  const left = { children: [page('One', '/one'), { title: 'Folder', children: [{ title: 'Deeper', children: [page('Four', '/four')] }] }, page('Five', '/five')] };
+  const left = { children: [page('One', '/one'), { title: 'Folder', children: [{ title: 'Deeper', children: [page('Two once more', '/two#part'), page('Four', '/four')] }] }, page('Five', '/five')] };
   ok('nothing else has changed', same(file(), left), JSON.stringify(file()));
   // the star in the bar and ✕ are one thing
   await other.ev(`ui.send('tab', 'go', { text: '${SITE}/two', newTab: false }), 1`); await sleep(1500); await other.ev(`$('star').click(), 1`); await sleep(700); await c.ev(`loadTiles(), 1`); await sleep(500);
@@ -71,7 +72,39 @@ async function gone() {
   await b.go(SITE + '/two', false); await sleep(1500); ok('and its page has no star', await t2.ev(`S.url.endsWith('/two') && !S.bookmarked`));
   // who else may delete: nobody
   await b.go('3zt://settings', true); const s = await connect(await b.find('settings.html')); await sleep(800);
-  ok('another page of ours cannot delete a bookmark', await s.ev(`tzt.removeBookmark('${SITE}/one')`) === 0 && same(file(), left)); await b.quit();
+  ok('another page of ours cannot delete a bookmark', await s.ev(`tzt.removeBookmarks(['${SITE}/one'])`) === 0 && same(file(), left)); await b.quit();
+}
+
+/* ---------- that shortcut alone ---------- */
+async function alone() {
+  const folder = (...l) => ({ title: 'Same', children: l }), many = Array.from({ length: 60 }, (_, i) => page('Old ' + i, '/old' + i));
+  const all = { children: [page('Inbox', '/mail#inbox'), page('Work', '/mail#work'), { title: 'Ext', url: 'chrome://extensions/' }, { title: 'Flags', url: 'chrome://flags/' }, folder(page('X', '/x')), folder(page('Y', '/y'), page('Z', '/z')), ...many] };
+  await start({ 'bookmarks.json': all }); const [c] = await pages('newtab.html'), [tb] = await pages('ui/toolbar.html'), without = (...l) => ({ children: all.children.filter(x => !l.includes(x.title)) });
+  await cross(c, 'Work'); await poll(none, 6000, 50); await sleep(1300); ok('✕ on one part of a page: the other part stays', same(file(), without('Work')), JSON.stringify(file()).slice(0, 300));
+  await cross(c, 'Flags'); await poll(none, 6000, 50); await sleep(1300); ok('✕ on one page of the browser: the others stay', same(file(), without('Work', 'Flags')), JSON.stringify(file()).slice(0, 300));
+  const lit = async at => { await tb.ev(`ui.send('tab', 'go', { text: '${SITE}${at}', newTab: true }), 1`); await poll(() => tb.ev(`S.url.endsWith('${at}')`), 8000, 50); await sleep(400); return tb.ev(`!!S.bookmarked`); };
+  const stars = [await lit('/mail#inbox'), await lit('/mail#work'), await lit('/x'), await lit('/x#part')]; ok('the star is of that part, or of the whole page', same(stars, [true, false, true, true]), stars.join());
+  await tb.ev(`ui.send('tab', 'activate', S.tabs[0].id), 1`); await sleep(600);
+  await c.ev(`[...document.querySelectorAll('#tiles .tile')].filter(t => t.textContent.includes('Same'))[1].click(), 1`); await sleep(400); const second = await names(c); await cross(c, 'Y'); await sleep(900);
+  ok('✕ in the second of two folders of one name: it stays open', /Y,Z/.test(second) && /Z$/.test(await names(c)) && !/X|Y/.test(await names(c)), `${second} -> ${await names(c)}`); await undo(); await sleep(1300);
+  // many at once
+  await c.ev(`Object.assign(S, { hidden: ${JSON.stringify(many.map(m => m.url))}.map(norm) }), save(), loadTiles(), $('panel').hidden && $('gear').click(), 1`); await sleep(600); await c.ev(`$('scGone').click(), 1`); await sleep(900); const during = c.ev(`S.hidden.length`); await undo(); await sleep(1300);
+  ok('sixty deleted for good at once: Undo brings back all sixty', await during === 0 && same(file(), without('Work', 'Flags')) && await c.ev(`S.hidden.length`) === 60, `${file().children.length} ${await c.ev(`S.hidden.length`)}`);
+  // Undo when that tab has gone to a website: the next new tab page has it
+  await c.ev(`Object.assign(S, { hidden: [], mine: [{ title: 'Mine', url: '${SITE}/mine' }] }), save(), loadTiles(), 1`); await sleep(700); await cross(c, 'Mine'); await poll(note, 3000, 30); await tb.ev(`ui.send('tab', 'go', { text: '${SITE}/away', newTab: false }), 1`); await poll(() => tb.ev(`S.url.endsWith('/away')`), 5000, 30); await undo();
+  await tb.ev(`ui.send('tab', 'new'), 1`); await sleep(2000); const l = []; for (const d of await pages('newtab.html')) l.push(await names(d)); ok('Undo after the tab has gone to a website: the shortcut is in the next new tab', l.some(n => /^Mine,/.test(n)), l.map(n => n.slice(0, 40)).join(' | '));
+  // a private window's new tab page has lists of its own: what is taken back there stays there
+  await tb.ev(`ui.send('tab', 'incognito'), 1`); const pb = await poll(async () => { for (const t of await pages('ui/toolbar.html')) if (await t.ev(`S.private`)) return t; }, 15000); await sleep(2500);
+  let pc; for (const d of await pages('newtab.html')) if (!/^Mine,/.test(await names(d))) pc = d; await cross(pc, 'Inbox'); await poll(note, 3000, 30); await pb.ev(`ui.send('tab', 'go', { text: '${SITE}/away', newTab: false }), 1`); await poll(() => pb.ev(`S.url.endsWith('/away')`), 5000, 30); await undo();
+  await tb.ev(`ui.send('tab', 'new'), 1`); await sleep(2000); const own = []; for (const d of await pages('newtab.html')) own.push(await names(d)); await sleep(800); ok('Undo in a private window leaves the lists of the others alone', own.length > 1 && own.every(n => /^Mine,Inbox/.test(n)) && same(file(), without('Work', 'Flags')), own.map(n => n.slice(0, 40)).join(' | '));
+  await b.quit();
+  // two new tab pages in sight, and a colour that is being chosen in one of them
+  await start({ 'bookmarks.json': all }); const [bar] = await pages('ui/toolbar.html'); await bar.ev(`ui.send('tab', 'newWindow'), 1`); const two = await poll(async () => { const p = await pages('newtab.html'); return p.length > 1 && p; }, 15000); await sleep(2500);
+  for (const p of two) await p.ev(`globalThis.heard = 0, addEventListener('storage', () => heard++), $('panel').hidden && $('gear').click(), 1`);
+  await two[0].ev(`new Promise(done => { let n = 0; const t = setInterval(() => { $('accent').value = '#' + (0x101010 + n * 517).toString(16).padStart(6, '0'); $('accent').dispatchEvent(new Event('input', { bubbles: true })); if (++n === 250) { clearInterval(t); done(); } }, 8); })`, true);
+  await sleep(1500); const last = '#' + (0x101010 + 249 * 517).toString(16).padStart(6, '0'), got = () => Promise.all(two.map(p => p.ev(`S.accent + ' ' + heard`))), a = await got(); await sleep(1500); const z = await got();
+  ok('a colour chosen in one window is the one both have, and then they are quiet', same(a, z) && a.every(s => s.startsWith(last)) && a[0].endsWith(' 0'), `${last}: ${a} -> ${z}`);
+  await b.quit();
 }
 
 /* ---------- what an older version had hidden ---------- */
@@ -119,7 +152,9 @@ async function notes(lang, [width, height]) {
   }
   // a press somewhere else
   const show = async () => { await sleep(300); await tb.ev(`toast('note'), 1`); await poll(note, 2000, 20); await sleep(200); }, soon = async () => { const t = Date.now(); await poll(none, 2500, 15); return Date.now() - t; };
-  const away = async (what, x, y) => { await show(); system('press', x, y); const ms = await soon(); ok(`${at}: a press ${what} takes the note away at once`, ms < 700, `${ms} ms`); };
+  const away = async (what, x, y) => {
+    for (const how of WIN ? ['press', 'touch'] : ['press']) { await show(); system(how, x, y); const ms = await soon(); ok(`${at}: a ${how === 'touch' ? 'finger' : 'press'} ${what} takes the note away at once`, ms < 700, `${ms} ms`); }
+  };
   await away('on an empty place', Math.round(width / 2), Math.round(height * .55));
   const y = (await mid(tb, '#bar'))[1], x = await tb.ev(`(() => { for (let x = 24; x < innerWidth - 24; x += 4) if ([0, 8, 16].every(d => { const e = document.elementFromPoint(x + d, ${y}); return !e || e === document.body || e === document.documentElement || e.id === 'strip'; })) return x + 8; return 0; })()`);
   console.log(`${at}: the window is moved at ${x},${y}`); if (WIN && x) await away('beside the bar, where it moves the window', x, y);
@@ -130,15 +165,19 @@ async function notes(lang, [width, height]) {
   await show(); system('press', ...(await mid(c, '#tiles .tile')).slice(0, 2)); { const ms = await soon(), went = await poll(async () => (await tb.ev(`S.url`)).endsWith('/one'), 5000, 50); ok(`${at}: a press on a shortcut opens it, and takes the note away`, went && ms < 1500, `${await tb.ev(`S.url`)}, ${ms} ms`); }
   // on a website: also in a frame of another website, and Escape
   await b.go(SITE + '/framed', false); await sleep(1500); const w = await connect(await b.find('/framed')), f = JSON.parse(await w.ev(`(r => JSON.stringify([screenX + r.x + 150, screenY + r.y + 100]))(document.querySelector('iframe').getBoundingClientRect())`));
-  if (WIN) await away('in a frame of another website', ...f); await away('on a website', Math.round(width * .7), Math.round(height * .4)); ok(`${at}: and the website got it`, await w.ev(`pressed`) === 1, String(await w.ev(`pressed`)));
+  if (WIN) await away('in a frame of another website', ...f); await away('on a website', Math.round(width * .7), Math.round(height * .4)); ok(`${at}: and the website got it`, await w.ev(`pressed`) === (WIN ? 2 : 1), String(await w.ev(`pressed`)));
   await show(); for (const type of ['rawKeyDown', 'keyUp']) await w.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27 }); { const ms = await soon(); ok(`${at}: Escape takes the note away, and the page hears it`, ms < 700 && await w.ev(`keys`) === 'Escape', `${ms} ms ${await w.ev(`keys`)}`); }
+  await show(); for (const type of ['touchStart', 'touchEnd']) await w.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchStart' ? [{ x: 300, y: 120 }] : [] }); { const ms = await soon(); ok(`${at}: so does a finger on the website`, ms < 700, `${ms} ms`); }
   // its button does what it says; the keyboard stays with the page
-  await sleep(300); await tb.ev(`globalThis.did = 0, toast('note', { label: 'Go', fn() { did++; } }), 1`); await poll(note, 2000, 20); await sleep(300); system('press', ...JSON.parse(await (await note()).ev(`(r => JSON.stringify([r.x + r.width / 2, r.y + r.height / 2, innerWidth, innerHeight]))(document.querySelector('button').getBoundingClientRect())`)).reduce((a, v, i, l) => i ? a : [Math.round(width / 2 - l[2] / 2 + l[0]), Math.round(height - 22 - l[3] + l[1])], 0));
-  { const ms = await soon(); await sleep(200); ok(`${at}: its button does what it says`, await tb.ev(`did`) === 1 && ms < 700, `${await tb.ev(`did`)}, ${ms} ms`); ok(`${at}: the keyboard is with the page again`, await w.ev(`document.hasFocus()`)); }
+  for (const how of WIN ? ['press', 'touch'] : ['press']) {
+    await sleep(300); await tb.ev(`globalThis.did = 0, toast('note', { label: 'Go', fn() { did++; } }), 1`); await poll(note, 2000, 20); await sleep(300); system(how, ...JSON.parse(await (await note()).ev(`(r => JSON.stringify([r.x + r.width / 2, r.y + r.height / 2, innerWidth, innerHeight]))(document.querySelector('button').getBoundingClientRect())`)).reduce((a, v, i, l) => i ? a : [Math.round(width / 2 - l[2] / 2 + l[0]), Math.round(height - 22 - l[3] + l[1])], 0));
+    { const ms = await soon(); await sleep(200); ok(`${at}: its button does what it says (${how})`, await tb.ev(`did`) === 1 && ms < 700, `${await tb.ev(`did`)}, ${ms} ms`); ok(`${at}: the keyboard is with the page again (${how})`, await w.ev(`document.hasFocus()`)); }
+  }
   await b.quit();
 }
 
 if (ONLY.includes('gone')) await gone();
+if (ONLY.includes('alone')) await alone();
 if (ONLY.includes('kept')) await kept();
 if (ONLY.includes('notes')) for (const [lang, size] of [['ar', [1000, 720]], ['en', [1000, 720]], ['ar', [700, 520]], ['en', [700, 520]]]) await notes(lang, size);
 for (const f of ['before.png', 'after.png']) fs.rmSync(path.join(out, f), { force: true });

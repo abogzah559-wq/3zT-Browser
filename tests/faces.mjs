@@ -7,12 +7,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { sleep, OUT } from './lib/browser.mjs';
 import { FACES, SITE, open, at, done } from './lib/faces.mjs';
-import { JUDGE } from './lib/judge.mjs';
+import { JUDGE, PRESSED } from './lib/judge.mjs';
 import { ok, report } from './lib/report.mjs';
 
 const [exe, app] = process.argv.slice(2), ONLY = (process.env.FACES_ONLY || '').split(',').filter(Boolean), LANGS = (process.env.FACES_LANGS || 'ar,en').split(',');
 const SIZES = [[560, 400], [800, 600], [1366, 768], [1920, 1080]], SCALES = [1, 1.25, 1.5], SHOTS = process.env.FACES_SHOTS === '1';
 const AXE = process.env.FACES_TOOLS ? fs.readFileSync(path.join(process.env.FACES_TOOLS, 'node_modules', 'axe-core', 'axe.min.js'), 'utf8') : '';
+/* every button of a page held down with the mouse on it, all at once */
+async function pressed(c, behind) {
+  for (const d of ['DOM', 'CSS']) await c.send(d + '.enable');
+  const { root } = (await c.send('DOM.getDocument', { depth: 0 })).result, ids = (await c.send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: 'button' })).result.nodeIds, hold = forcedPseudoClasses => Promise.all(ids.map(nodeId => c.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses })));
+  await hold(['hover', 'active']); await sleep(350); const l = await c.val(`(${PRESSED})(${JSON.stringify(behind)})`); await hold([]);
+  for (const d of ['CSS', 'DOM']) await c.send(d + '.disable'); return l;
+}
 const dir = path.join(OUT, 'faces'); fs.mkdirSync(dir, { recursive: true });
 for (const lang of LANGS) {
   const b = await open(exe, app, { lang, dir: process.env.TZT_PROFILE }); let n = 0;
@@ -33,6 +40,7 @@ for (const lang of LANGS) {
         const l = await c.val(`(${JUDGE})(${JSON.stringify({ axe: deviceScaleFactor === 1 && width === 1366, behind: where.startsWith('toolbar') ? '#0b0b0f' : '', skip: how.skip })})`);
         for (const f of Array.isArray(l) ? l : [`the judge failed: ${JSON.stringify(l)}`]) { const k = f.replace(/\d+/g, ''); if (!faults.has(k)) faults.set(k, `${f} (${width}x${height} @${deviceScaleFactor})`); }
       }
+      if (!SHOTS) for (const f of [].concat(await pressed(c, where.startsWith('toolbar') ? '#0b0b0f' : '#fff') || 'no answer about pressed buttons')) faults.set(f, f);
       ok(`${lang}: ${name}`, !!r.result && !faults.size, r.error ? r.error.message : [...faults.values()].slice(0, 12).join(' | ')); await c.send('Emulation.clearDeviceMetricsOverride'); c.close();
     } catch (e) { ok(`${lang}: ${name}`, false, String(e.message).slice(0, 200)); }
     if (hide) await hide(b).catch(() => {}); await sleep(200);
@@ -40,7 +48,8 @@ for (const lang of LANGS) {
   // the judge itself: a page with one of each fault, and beside each the same thing done right
   if (!SHOTS && AXE && lang === LANGS.at(-1)) {
     await b.go(SITE + '/faults', false); await sleep(1500); const c = await at(b, SITE + '/faults'); await c.ev(AXE + ';1'); await c.send('Emulation.setDeviceMetricsOverride', { width: 800, height: 600, deviceScaleFactor: 1, mobile: false }); await sleep(300);
-    const l = await c.val(`(${JUDGE})({ axe: true })`); ok('the judge finds one fault of each kind, and no more', Array.isArray(l) && [...new Set(l.map(f => f.split(' ')[0]))].sort().join() === 'aside,covered,cut,edge,out,over,pale,small,theirs' && l.every(f => /wrong|the page is/.test(f)), JSON.stringify(l)); c.close();
+    const l = await c.val(`(${JUDGE})({ axe: true })`); ok('the judge finds one fault of each kind, and no more', Array.isArray(l) && [...new Set(l.map(f => f.split(' ')[0]))].sort().join() === 'aside,covered,cut,edge,out,over,pale,small,theirs' && l.every(f => /wrong|the page is/.test(f)), JSON.stringify(l));
+    const h = await pressed(c, '#111'); ok('and the one button that cannot be read while it is held down', h.length === 1 && h[0].includes('wrong-held'), JSON.stringify(h)); c.close();
   }
   await b.quit();
 }

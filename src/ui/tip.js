@@ -1,15 +1,17 @@
 'use strict';
 /* The small note under the mouse, for whatever has a `title`: the same words after the same wait as Windows' own, which
-   has Windows' colours (white over a dark interface). An element that is under the mouse has no title meanwhile.
+   has Windows' colours (white over a dark interface). An element that is under the mouse has no title meanwhile; where
+   that is its only name, a screen reader finds it in aria-label.
    A page that is too low for it says how it makes room: tipRoom(height), 0 when it is over (toolbar.js) */
 (() => {
   const WAIT = 500, tip = Object.assign(document.createElement('div'), { className: 'tip', popover: 'manual' });
-  let on = null, words = '', timer = 0, mouse = [0, 0];
+  let on = null, words = '', named = false, timer = 0, mouse = [0, 0];
   // (words that can be read there already are not said twice)
   const read = e => e.innerText.trim() === words && ![e, ...e.querySelectorAll('*')].some(x => x.scrollWidth > x.clientWidth + 1 && getComputedStyle(x).overflowX !== 'visible');
-  const take = () => { words = on.title; on.removeAttribute('title'); };
+  const nameless = e => !e.hasAttribute('aria-label') && !e.alt && !(e.labels && e.labels.length) && !e.textContent.trim();
+  const take = () => { words = on.title; on.removeAttribute('title'); named ||= nameless(on); if (named) on.setAttribute('aria-label', words); };
   const hide = () => { clearTimeout(timer); if (!tip.isConnected) return; tip.remove(); if (globalThis.tipRoom) tipRoom(0); };
-  const leave = () => { hide(); if (on && words && !on.hasAttribute('title')) on.title = words; on = null; words = ''; };
+  const leave = () => { hide(); if (named) on.removeAttribute('aria-label'); named = false; if (on && words && !on.hasAttribute('title')) on.title = words; on = null; words = ''; };
   function show() {
     if (!on || !on.isConnected || !words || read(on)) return;
     tip.textContent = words; document.body.append(tip); tip.showPopover();

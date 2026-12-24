@@ -78,3 +78,18 @@ async function judge(o) {
   return [...new Set(faults)];
 }
 export const JUDGE = String(judge);
+
+/* the same for buttons that are held down (faces.mjs holds them all): letters 4.5 to 1, a drawing 3 to 1 */
+function pressed(behind) {
+  const pen = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true }), faults = [];
+  const dot = colours => { pen.clearRect(0, 0, 1, 1); for (const c of colours) { pen.fillStyle = c; pen.fillRect(0, 0, 1, 1); } return [...pen.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+  const light = c => { const [r, g, b] = c.map(v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b; };
+  for (const e of document.querySelectorAll('button:not(:disabled)')) {
+    const words = e.textContent.trim(), ink = words ? e : e.querySelector('svg'); if (!ink || !e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+    const under = []; for (let p = ink; p; p = p.parentElement) under.unshift(getComputedStyle(p).backgroundColor);
+    const s = getComputedStyle(ink), dim = +(/brightness\(([\d.]+)\)/.exec(getComputedStyle(e).filter) || [0, 1])[1], [a, b] = [dot([behind, ...under]), dot([behind, ...under, s.color])].map(c => light(c.map(v => v * dim))).sort((x, y) => y - x);
+    const by = (a + .05) / (b + .05), at = e.id || `${e.parentElement.id || e.parentElement.className} ${e.className}`; if (by < (words ? 4.5 : 3)) faults.push(`pale when pressed ${at} "${words.slice(0, 20)}" ${by.toFixed(2)}`);
+  }
+  return faults;
+}
+export const PRESSED = String(pressed);

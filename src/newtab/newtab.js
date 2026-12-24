@@ -103,7 +103,8 @@ function frame(){
 }
 
 const CANVAS = ['space','galaxy','matrix','fireflies'];
-function apply(){
+function apply(){ show(); save(); }
+function show(){
   cancelAnimationFrame(raf);
   document.body.className = ['aurora','sunset','ocean'].includes(S.theme) ? S.theme : '';
   document.documentElement.style.setProperty('--accent', S.accent); extraApply();
@@ -113,7 +114,7 @@ function apply(){
   $('search').style.display = S.searchOn ? '' : 'none';
   const shown = ['clock','date','search'].filter(id => $(id).style.display!=='none'); for (const id of shown) $(id).classList.toggle('last', id===shown.at(-1));
   if (CANVAS.includes(S.theme)){ init(); frame(); if (away || document.hidden) cancelAnimationFrame(raf); }
-  fillPanel(); save();
+  fillPanel();
 }
 
 function buildThemes(){
@@ -361,6 +362,7 @@ function applyFonts(){
 
 /* ---- shortcuts ---- */
 const norm=u=>{ try{ const x=new URL(u); return x.origin+x.pathname.replace(/\/$/,'')+x.search; }catch(e){ return u; } };
+const part=u=>{ try{ return new URL(u).hash; }catch(e){ return ''; } }, same=(a,b)=>norm(a)===norm(b)&&part(a)===part(b);
 const isHidden=u=>S.hidden.includes(norm(u));
 /* icons: the browser gives us Chrome's own icons (and icons of sites you visited); otherwise ask Google's icon service */
 let favMap={};
@@ -370,13 +372,12 @@ async function loadFavs(node){ const urls=[]; (function walk(n){ for(const c of 
   try{ favMap=(await tzt.favicons(urls))||{}; }catch(e){ favMap={}; } }
 /* ✕: the shortcut is gone for good, and its bookmark with it, wherever it is in the folders (the star goes out).
    The note offers it back: the browser puts the bookmarks in their place, and this page what it keeps itself */
-let undo=null;
-function gone(ids,back){ undo=back; tzt.note(en()?'Deleted':'انحذف',ids); }
-async function removeUrl(u){
-  const id=await tzt.removeBookmark(u), n=norm(u), mine=S.mine;
-  S.mine=mine.filter(m=>norm(m.url)!==n); save(); loadTiles(true);
-  gone(id?[id]:[],()=>{ S.mine=mine; });
+async function gone(urls,change){
+  const id=await tzt.removeBookmarks(urls), was={mine:S.mine,hidden:S.hidden};
+  change(); save(); loadTiles(true); tzt.note(en()?'Deleted':'انحذف',id,was);
 }
+const back=was=>{ Object.assign(S,was); save(); loadTiles(true); };
+const removeUrl=u=>gone([u],()=>{ S.mine=S.mine.filter(m=>!same(m.url,u)); });
 function tile(title,url,fn,glyph,removable){
   const a=document.createElement('a'); a.className='tile'; a.href=url||'#';
   const i=document.createElement('i');
@@ -456,9 +457,11 @@ async function loadTiles(stay){
   const my=++tseq; buildList();
   if(S.src==='off'){ box.innerHTML=''; srcCache=null; return; }
   const r=await sourceList(); if(my!==tseq) return;
-  const open=stay&&bmStack.length?[...bmStack.slice(1),bmNode].map(n=>n.title):[];
+  // (two folders may have one name: the first or the second of them)
+  const named=(n,t)=>(n.children||[]).filter(c=>c.children&&c.title===t), way=[...bmStack,bmNode];
+  const open=stay&&bmStack.length?way.slice(1).map((n,i)=>[n.title,named(way[i],n.title).indexOf(n)]):[];
   srcCache=r; syncCount(r); renderTiles(r);
-  for(const name of open){ const c=(bmNode.children||[]).find(c=>c.children&&c.title===name); if(!c) break; showBM(c,[...bmStack,bmNode]); }
+  for(const [name,i] of open){ const c=named(bmNode,name)[i]; if(!c) break; showBM(c,[...bmStack,bmNode]); }
 }
 /* what ✕ had only hidden, before it deleted: it stays hidden until one of these two is pressed */
 function buildList(){
@@ -467,10 +470,10 @@ function buildList(){
 }
 $('scRestore').onclick=()=>{ S.hidden=[]; save(); loadTiles(); };
 $('scGone').onclick=async()=>{
-  const old=S.hidden, ids=[]; for(const u of old){ const id=await tzt.removeBookmark(u); if(id) ids.push(id); }
-  S.hidden=[]; save(); loadTiles(true); gone(ids,()=>{ S.hidden=old; });
+  const urls=[]; (function walk(n){ for(const c of (n&&n.children)||[]){ if(c.url&&isHidden(c.url)) urls.push(c.url); walk(c); } })(await tzt.getBookmarks());
+  gone(urls,()=>{ S.hidden=[]; });
 };
-tzt.onUndo(()=>{ if(undo){ undo(); undo=null; save(); loadTiles(true); } });
+tzt.onUndo(back);
 tzt.onBookmarks(()=>{ if(!document.hidden) loadTiles(true); });
 
 function extraApply(){
@@ -538,8 +541,9 @@ function setLang(){
 $('lang').onchange=e=>{S.lang=e.target.value;try{tzt.setLang(S.lang);}catch(err){}apply();if(S.src!=='off')loadTiles();};
 /* every new tab page keeps its settings in the same place: this one takes what another has written, and so does not write the old over it */
 let stale=false;
-function take(){ stale=false; syncPanel(); apply(); if(S.src!=='off') loadTiles(true); }
-addEventListener('storage',e=>{ if(e.key!=='ntp'||!e.newValue) return; S=JSON.parse(e.newValue); if(document.hidden) stale=true; else take(); });
+function take(){ stale=false; syncPanel(); show(); if(S.src!=='off') loadTiles(true); }
+const takeF=perFrame(take);
+addEventListener('storage',e=>{ if(e.key!=='ntp'||!e.newValue) return; S=JSON.parse(e.newValue); if(document.hidden) stale=true; else takeF(); });
 /* the browser keeps one language for the toolbar and this page */
 try{ tzt.onLang(l=>{ if(l!==S.lang){ S.lang=l; apply(); } }); }catch(e){}
 $('dateOn').onchange=e=>{S.dateOn=e.target.checked;apply();};
@@ -553,6 +557,7 @@ function syncPanel(){
 }
 async function takeImport(){
   let imp=null; try{ imp=await tzt.takeImport(); }catch(e){}
+  if(imp&&imp.undo) back(imp.undo);
   if(!imp||!imp.settings) return;
   const b=imp.blobs||{};
   if(b.font&&b.font.data){ await put('font',new Blob([b.font.data],{type:b.font.type})); forgetFont(); }
