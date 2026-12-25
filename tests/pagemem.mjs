@@ -12,7 +12,7 @@ const mb = pids => execFileSync('powershell', ['-NoProfile', '-Command', `Get-Pr
 for (const s of turns(sides, +process.env.ROUNDS || 10)) {
   freshProfile({ 'settings.json': { restoreTabs: false, dlAsk: false, memorySaverMin: 0 } });
   const br = launch({ exe, app: s.dir, port: 9444 }); await br.find('ui/toolbar.html'); await sleep(18000);
-  const v = mb(tree(br.pid, null, br.started).filter(p => p.cmd.includes('--type=renderer')).map(p => p.pid)).map(x => +x.toFixed(2)); rows.push({ s: s.name, v }); console.log(JSON.stringify(rows.at(-1))); await br.stop();
+  const now = () => mb(tree(br.pid, null, br.started).filter(p => p.cmd.includes('--type=renderer')).map(p => p.pid)).map(x => +x.toFixed(2)); const v = now(); await sleep(17000); rows.push({ s: s.name, v, w: now() }); console.log(JSON.stringify(rows.at(-1))); await br.stop();
 }
-for (const { name } of sides) { const r = rows.filter(x => x.s === name && x.v.length === 2); console.log(`RESULT ${name.padEnd(8)} ${r.length}: toolbar ${mean(r.map(x => x.v[0])).toFixed(2)}, new tab page ${mean(r.map(x => x.v[1])).toFixed(2)}, both ${mean(r.map(x => x.v[0] + x.v[1])).toFixed(2)}`); }
+for (const k of ['v', 'w']) for (const { name } of sides) { const r = rows.filter(x => x.s === name && x[k].length === 2); console.log(`RESULT after ${k === 'v' ? 18 : 35} s ${name.padEnd(8)} ${r.length}: toolbar ${mean(r.map(x => x[k][0])).toFixed(2)}, new tab page ${mean(r.map(x => x[k][1])).toFixed(2)}, both ${mean(r.map(x => x[k][0] + x[k][1])).toFixed(2)}`); }
 fs.mkdirSync(OUT, { recursive: true }); fs.writeFileSync(path.join(OUT, 'pagemem.json'), JSON.stringify(rows)); process.exit(0);

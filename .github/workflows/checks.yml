@@ -5,8 +5,8 @@ jobs:
   pages:
     name: Memory of the toolbar and the new tab page (${{ matrix.n }})
     runs-on: windows-latest
-    timeout-minutes: 120
-    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4] } }
+    timeout-minutes: 150
+    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4, 5, 6, 7, 8] } }
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
@@ -15,13 +15,14 @@ jobs:
         shell: bash
         run: |
           new() { mkdir -p v/$1; git archive $2 src package.json | tar -x -C v/$1; cp src/consent-rules.json v/$1/src/; }
-          new base v0.25.0; new now HEAD; new notip HEAD; new oldcss HEAD; new neither HEAD
-          for d in notip neither; do sed -i '/ui\/tip\.js/d; /src="tip\.js"/d' v/$d/src/ui/toolbar.html v/$d/src/newtab/newtab.html; done
-          for d in oldcss neither; do for f in ui/tokens.css ui/toolbar.css newtab/newtab.css; do cp v/base/src/$f v/$d/src/$f; done; done
-          grep -c "tip.js" v/*/src/ui/toolbar.html v/*/src/newtab/newtab.html || true; diff -rq v/now v/neither || true
+          new base v0.25.0; for d in now notip empty lean lazy; do new $d HEAD; done
+          sed -i '/ui\/tip\.js/d; /src="tip\.js"/d' v/notip/src/ui/toolbar.html v/notip/src/newtab/newtab.html
+          echo "'use strict';" > v/empty/src/ui/tip.js; cp tests/tipv/lean.js v/lean/src/ui/tip.js
+          mv v/lazy/src/ui/tip.js v/lazy/src/ui/tip2.js
+          echo "addEventListener('mouseover', () => document.head.append(Object.assign(document.createElement('script'), { src: new URL('tip2.js', at) })), { capture: true, once: true });" | sed 's/^/const at = document.currentScript.src; /' > v/lazy/src/ui/tip.js; cat v/lazy/src/ui/tip.js
       - shell: bash
-        env: { ROUNDS: 28, TZT_PROFILE: '${{ runner.temp }}\profile' }
-        run: node tests/pagemem.mjs base=v/base now=v/now notip=v/notip oldcss=v/oldcss neither=v/neither
+        env: { ROUNDS: 18, TZT_PROFILE: '${{ runner.temp }}\profile' }
+        run: node tests/pagemem.mjs base=v/base now=v/now notip=v/notip empty=v/empty lean=v/lean lazy=v/lazy
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'pages-${{ matrix.n }}', path: tests/out/ }
