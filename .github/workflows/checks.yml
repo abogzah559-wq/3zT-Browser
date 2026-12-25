@@ -18,7 +18,7 @@ jobs:
         env: { SMALL_DISK: 'S:\', GITHUB_ACTIONS: '' }
         run: |
           mkdir -p tests/out; end=$((SECONDS + 4800)); n=0
-          while [ $SECONDS -lt $end ]; do n=$((n+1)); node tests/engine.mjs tools-cache/aria2c.exe > one.txt 2>&1; { echo "=== run $n"; grep -a "^FAIL\|^STAYS\|^engine:" one.txt; } | tee -a tests/out/engine.txt; done
+          while [ $SECONDS -lt $end ]; do n=$((n+1)); node tests/engine.mjs tools-cache/aria2c.exe > one.txt 2>&1 || true; { echo "=== run $n"; grep -a "^FAIL\|^STAYS\|^engine:" one.txt || true; } | tee -a tests/out/engine.txt; done
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'engine-${{ matrix.n }}', path: tests/out/engine.txt }
