@@ -102,5 +102,9 @@ if (process.env.SMALL_DISK) {
   rate = 6 * MB; d = await give('plain', path.join(small, 'full.bin')); r = await ends(d); const how = r && `${r.state}, ${r.error}`, told = !!r && (r.state === 'interrupted' && !!r.error || d()); fs.rmSync(fill);
   if (r && r.state === 'interrupted') dl.action(d.id, 'resume', ses); await until(() => dl.get(d.id).state === 'progressing', 5000); ok('the disk is full: it says so; with room again it goes on', told && await whole(d), `${how}; then ${say(d)}`);
 }
-await dl.stopAll(); await sleep(300); ok('no engine stays behind', pids.length > 1 && !pids.some(alive), `${pids.length} were started`);
+const { execFileSync } = await import('node:child_process'), ask = pid => { try { return execFileSync('powershell', ['-NoProfile', '-Command', `Get-Process -Id ${pid} -ErrorAction SilentlyContinue | ForEach-Object { '{0} since {1:HH:mm:ss.fff}, exited {2}' -f $_.ProcessName, $_.StartTime, $_.HasExited }`], { encoding: 'utf8' }).trim() || 'nothing'; } catch (e) { return 'no answer: ' + e.message.slice(0, 80); } };
+const last = pids.at(-1), stop = Date.now(); await dl.stopAll(); const took2 = Date.now() - stop; await sleep(300); const there = pids.filter(alive), clock = () => new Date().toTimeString().slice(0, 8);
+ok('no engine stays behind', pids.length > 1 && !there.length, `${pids.length} were started`);
+console.log(`STAYS ${JSON.stringify({ pids, last, took: took2, there })}`);
+if (there.length) for (const ms of [0, 1000, 3000, 10000]) { await sleep(ms); for (const p of there) console.log(`STAYS after ${ms} ms more, ${clock()}: ${p} alive ${alive(p)}, it is ${ask(p)}`); }
 site.close(); proxy.close(); fs.rmSync(top, { recursive: true, force: true }); process.exit(report('engine'));
