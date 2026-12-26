@@ -166,6 +166,7 @@ class Win {
     this.private = !!opts.private;
     this.partition = this.private ? `incog-${this.id}` : undefined;
     this.darkSites = this.private ? new Map() : null;   // (darkmode.js: nothing of a private window is kept)
+    this.adSites = this.private ? new Map() : null;     // (site -> the ad blocker is off there)
     this.tabs = [];
     this.activeId = null;
     this.uiExpanded = false;
@@ -327,7 +328,7 @@ class Win {
       zoom: wc ? Math.round(wc.getZoomFactor() * 100) : 100,
       closedCount: closedStack.length,
       adblock: settings.data.adblock !== false,
-      adSiteOff: !!(url && /^https?:/i.test(url) && settings.data.adAllow.includes(AdBlocker.site(hostOf(url) || ''))),
+      adSiteOff: !!(url && /^https?:/i.test(url) && SITES.allowed(AdBlocker.hostOf(url), this)),
       adRules: adblock.ruleCount,
       perm: (() => {
         const o = PERM.originOf(url); if (!o || !perms) return null;
@@ -335,7 +336,7 @@ class Win {
         const asked = t && t.permAskedOrigin === o && t.permAsked ? [...t.permAsked] : [];
         return { origin: o, site, asked, denied: t && t.permOrigin === o && t.permDenied ? [...t.permDenied] : [] };
       })(),
-      asMade: DARK_PAGES && /^https?:/i.test(url) ? DARK.chosen(hostOf(url), this.darkSites) : null,
+      asMade: DARK_PAGES && /^https?:/i.test(url) ? DARK.chosen(AdBlocker.hostOf(url), this.darkSites) : null,
       ytAds: settings.data.ytAds !== false,
       media: !!(t && (t.media || t.mediaSeen) && /^https?:/i.test(url)),
       reader: !!(t && t.readerable && /^https?:/i.test(url) && settings.data.reader !== false), readerOn: isReader(url),
@@ -426,7 +427,7 @@ function onScreen(b) {
 /* like: a window whose private session it shares, if it has one */
 function newWindow({ like, ...opts } = {}) {
   const w = new Win(like ? { ...opts, private: like.private } : opts);
-  if (like && like.private) { w.partition = like.partition; w.darkSites = like.darkSites; }
+  if (like && like.private) { w.partition = like.partition; w.darkSites = like.darkSites; w.adSites = like.adSites; }
   if (opts.url !== null) w.createTab(opts.url || NEWTAB_URL);
   return w;
 }
@@ -514,7 +515,7 @@ function makeView(tab, fromOpener) {
         // (Shift and a click: in a window of its own)
         const t = d.disposition === 'new-window' ? newWindow({ like: tab.win, url: null }).createTab(d.url, { fromOpener: options }) : tab.win.createTab(d.url, { activate: d.disposition !== 'background-tab', after: tab.id, fromOpener: options });
         // its first addresses are checked too: an empty tab a script fills in, or a link that hops through an ad server
-        t.popWatch = { until: Date.now() + 10000, opener: pop.opener, openerTab: tab, strict: pop.verdict === 'watch', link: pop.link };
+        if (pop.opener) t.popWatch = { until: Date.now() + 10000, opener: pop.opener, openerTab: tab, strict: pop.verdict === 'watch', link: pop.link, clicked: pop.clicked };
         return t.view.webContents;
       }
     };
@@ -757,31 +758,28 @@ function openExtPopup(w, id, rect) {
 
 /* Pop-up and pop-under ads. Sites like free anime and series sites open an ad in a new tab on every click. With
    the ad blocker on (and not turned off for the site), a new tab the page opens to ANOTHER site is let through only
-   when you clicked a link (or sent a form) going there, as in uBlock Origin's and Brave's pop-up blocking; ad-server
-   pages from the lists are never let through. A real small window (sign-in boxes: window.open with a size) keeps
-   working. Blocked ones only add to the shield's count. */
-const siteOfUrl = u => siteOf(hostOf(u) || '') || '';
+   when you clicked a link (or sent a form) going there, as in uBlock Origin's and Brave's pop-up blocking. Of the
+   lists, a script's pop-up is held to all their ad servers, and a link you clicked (with where it sends you on to) only to
+   the pop-up hosts ("$popup"): the rest is about what pages load, not about where somebody goes. A real small window
+   (sign-in boxes: window.open with a size) keeps working. Blocked ones only add to the shield's count. */
+const siteOfUrl = u => siteOf(AdBlocker.hostOf(u));   // (www. counts: www.gov.uk is a site of its own)
+const goesTo = (link, url) => !!link && (hostOf(link) === hostOf(url) || siteOfUrl(link) === siteOfUrl(url));
 function popupCheck(tab, d) {
   let opener = '';
   try { opener = tab.view.webContents.getURL(); } catch (e) {}
-  const s = settings.data, url = d.url || '';
-  const res = { verdict: 'ok', opener, link: '' };
-  if (s.adblock === false || !/^https?:/i.test(opener) || s.adAllow.includes(siteOfUrl(opener))) return res;
-  if (/^https?:/i.test(url) && adblock.isAdPage(url, opener)) { res.verdict = 'block'; return res; }
-  if (d.disposition === 'new-window' && d.features) return res;                       // a real small window: the lists only
+  const url = d.url || '', res = { verdict: 'ok' };
+  if (settings.data.adblock === false || !/^https?:/i.test(opener) || SITES.allowed(siteOfUrl(opener), tab.win)) return res;   // (and nothing is watched)
   const g = tab.gesture && Date.now() - tab.gesture.t < 4000 ? tab.gesture : null;
-  res.link = g && /^https?:/i.test(g.href) ? g.href : '';
+  res.opener = opener; res.link = g && /^https?:/i.test(g.href) ? g.href : ''; res.clicked = goesTo(res.link, url);
+  if (/^https?:/i.test(url) && adblock.isAdPage(url, opener, res.clicked)) { res.verdict = 'block'; return res; }
+  if (d.disposition === 'new-window' && d.features) return res;                       // a real small window: the lists only
   if (!/^https?:/i.test(url)) { if (!url || url === 'about:blank') res.verdict = 'watch'; return res; }   // filled in by its script: checked when it goes somewhere
-  if (siteOfUrl(url) === siteOfUrl(opener)) return res;
-  if (res.link && (hostOf(res.link) === hostOf(url) || siteOfUrl(res.link) === siteOfUrl(url))) return res;
-  res.verdict = 'block';
+  if (!res.clicked && siteOfUrl(url) !== siteOfUrl(opener)) res.verdict = 'block';
   return res;
 }
 function popupHopIsAd(w, url) {
-  if (settings.data.adblock === false) return false;
-  if (adblock.isAdPage(url, w.opener)) return true;
-  if (!w.strict || siteOfUrl(url) === siteOfUrl(w.opener)) return false;
-  return !(w.link && (hostOf(w.link) === hostOf(url) || siteOfUrl(w.link) === siteOfUrl(url)));
+  const clicked = w.clicked || goesTo(w.link, url);
+  return adblock.isAdPage(url, w.opener, clicked) || w.strict && !clicked && siteOfUrl(url) !== siteOfUrl(w.opener);
 }
 function closePopupTab(t, w, url) {
   const opener = w.openerTab;
@@ -946,8 +944,9 @@ async function trBatch(texts, tl) {
 /* the blocker off or on for this site */
 function adSite(w) {
   const t = w.active(); if (!t || !/^https?:/i.test(t.url)) return;
-  const site = AdBlocker.site(hostOf(t.url)), list = settings.data.adAllow, i = list.indexOf(site); if (i >= 0) list.splice(i, 1); else list.push(site);
-  settings.save(); if (t.view) t.view.webContents.reload(); w.pushState();
+  const site = siteOfUrl(t.url), off = !SITES.allowed(site, w), list = settings.data.adAllow;
+  if (w.adSites) w.adSites.set(site, off); else { if (off) list.push(site); else list.splice(list.indexOf(site), 1); settings.save(); }
+  if (t.view) t.view.webContents.reload(); w.pushState();
 }
 /* this site as it was made, or darkened automatically again */
 function darkSite(w) {
@@ -1034,7 +1033,7 @@ function taskRows() {
 /* ---------- permissions + downloads for a session ---------- */
 const pkMode = () => (process.env.TZT_NO_PASSKEY_FIX ? 'nofix' : settings.data.passkeys ? 'on' : 'off');
 /* what every request passes through: the ad blocker, clean links, headers (src/requests.js) */
-const REQ = require('./requests')({ tabOfWc, adblock, cleaner: () => linkCleaner, isYTAny: h => SITES.isYTAny(h), blocked: tab => { tab.blocked = (tab.blocked || 0) + 1; if (tab.id === tab.win.activeId) tab.win.bar.countSoon(); } });
+const REQ = require('./requests')({ tabOfWc, adblock, cleaner: () => linkCleaner, isYTAny: h => SITES.isYTAny(h), allowed: (h, wc) => SITES.allowed(h, wc && SITES.winOf(wc)), blocked: tab => { tab.blocked = (tab.blocked || 0) + 1; if (tab.id === tab.win.activeId) tab.win.bar.countSoon(); } });
 let acceptLangs = '';
 function acceptLanguages() {
   if (acceptLangs) return acceptLangs;
@@ -1605,7 +1604,7 @@ const SITES = require('./pageboot')({
 });
 ipcMain.handle('ac:get', e => {
   const d = settings.data, url = (() => { try { return e.senderFrame.url; } catch (x) { return ''; } })(), host = SITES.senderHost(e);
-  if (!tabOfWc(e.sender) || e.senderFrame !== e.sender.mainFrame || !/^https?:/i.test(url) || d.cookiePopups === false || d.adAllow.includes(AdBlocker.site(host))) return null;
+  if (!tabOfWc(e.sender) || e.senderFrame !== e.sender.mainFrame || !/^https?:/i.test(url) || d.cookiePopups === false || SITES.allowed(host, SITES.winOf(e.sender))) return null;
   return AC.forPage(url);
 });
 ipcMain.on('ac:done', (e, cmp) => { if (process.env.TZT_TEST) console.log('[3zT] cookie popup answered:', String(cmp).slice(0, 60)); });

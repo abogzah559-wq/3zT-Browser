@@ -201,14 +201,15 @@ class AdBlocker {
   static hostOf(u) { try { return new URL(u).hostname.toLowerCase(); } catch (e) { return ''; } }
   // registrable domain from the Public Suffix List (decides "third-party" and the per-site switch)
   static site(host) { return site(host); }
-  /* a page that opens as a new tab: is it an ad? (a pop-up host, or an ad server of the lists, from another site) */
-  isAdPage(url, openerUrl) {
+  /* a page that opens as a new tab: is it an ad? (a pop-up host, or an ad server of the lists, from another site. `clicked`:
+     by a link somebody clicked. The lists stop what pages load from such a host, not somebody who goes there) */
+  isAdPage(url, openerUrl, clicked) {
     const host = AdBlocker.hostOf(url); if (!host || !/^https?:/i.test(url)) return false;
     const keys = keysOf(host);
     if (inTable(this.allow, keys)) return false;
     const op = AdBlocker.hostOf(openerUrl);
     if (op && AdBlocker.site(op) === AdBlocker.site(host)) return false;
-    return ['popup', 'block', 'block3p'].some(k => inTable(this[k], keys));
+    return (clicked ? ['popup'] : ['popup', 'block', 'block3p']).some(k => inTable(this[k], keys));
   }
   /* Ad networks that move to a new domain every few days, so no host list keeps up with them; their
      addresses keep the same shape. Checked only for requests from another site. */

@@ -62,8 +62,7 @@ function before(d, cb) {
   const page = pageOf(d);
   if (!/^https?:/i.test(page)) return cb({});            // only websites (not our own pages)
   const { adblock } = host, at = adblock.page(page);
-  if (at.host && settings.data.adAllow.includes(at.site)) return cb({});
-  if (!adblock.shouldBlock(url, page, type)) return cb({});
+  if (!adblock.shouldBlock(url, page, type) || host.allowed(at.site, d.webContents)) return cb({});
   // when the ad status script is blocked, YouTube's player waits (slow start, "Experiencing interruptions?"). Chromium
   // refuses a stand-in from here (data: redirects are "unsafe"), so on YouTube this one file is let through
   if (AD_STATUS.test(url) && host.isYTAny(at.host)) return cb({});

@@ -57,7 +57,7 @@ function blocked(url, page, type) {
   if (third && (AdBlocker.isRotatingAd(url, type) || h === 'connect.facebook.net' && /^\/(.*\/)?(signals\/|fbevents\.js)/.test(new URL(url).pathname))) return true;
   return third && up(h).some(x => (ref.typed.get(x) || []).some(r => r.types.has(type)));
 }
-const expectedPage = (url, opener) => { const h = new URL(url).hostname; return !has(ref.allow, h) && site(new URL(opener).hostname) !== site(h) && (has(ref.popup, h) || has(ref.block, h) || has(ref.block3p, h)); };
+const expectedPage = (url, opener, clicked) => { const h = new URL(url).hostname; return !has(ref.allow, h) && site(new URL(opener).hostname) !== site(h) && (has(ref.popup, h) || (!clicked && (has(ref.block, h) || has(ref.block3p, h)))); };
 
 /* ---------- both on the same addresses ---------- */
 let r = 7; const rnd = n => (r = (r * 48271) % 2147483647) % n, word = () => Array.from({ length: 3 + rnd(9) }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[rnd(36)]).join('');
@@ -70,7 +70,7 @@ for (const h of hosts) {
 const more = ref.except.flatMap(x => { const path = x.path.replaceAll('*', 'x1').replace(/\|$/, '').replaceAll('^', '/'), at = path[0] === '/' ? path : '/' + path;
   return [...x.only.slice(0, 3), ...x.only.slice(-1), ...x.not.slice(0, 1), 'site.example'].flatMap(on => [[`https://${x.host}${at}`, `https://www.${on}/`, x.types[0]], [`https://${x.host}/z${at}`, `https://${on}/`, x.types[0]], [`https://cdn.${x.host}${at}`, `https://${on}/`, types[rnd(types.length)]]]); });
 const saved = more.filter(([u, p, t]) => blocked(u, p, t) && !expected(u, p, t)); tests.push(...more);
-const wrong = b => tests.filter(([u, p, t]) => b.shouldBlock(u, p, t) !== expected(u, p, t) || b.isAdPage(u, p) !== expectedPage(u, p)).map(x => x.join(' '));
+const wrong = b => tests.filter(([u, p, t], i) => b.shouldBlock(u, p, t) !== expected(u, p, t) || b.isAdPage(u, p, !!(i % 2)) !== expectedPage(u, p, !!(i % 2))).map(x => x.join(' '));
 
 ok('the built-in names work before the lists are read', first.shouldBlock('https://ads.doubleclick.net/x', 'https://a.com/', 'script') && !first.shouldBlock('https://example.org/x', 'https://a.com/', 'script') && !first.full, `${first.ruleCount} names`);
 let longest = 0, t = performance.now(), on = true; const watch = () => { const n = performance.now(); longest = Math.max(longest, n - t); t = n; if (on) setImmediate(watch); }; watch();
