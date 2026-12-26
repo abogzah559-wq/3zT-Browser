@@ -19,7 +19,7 @@ import { summary, grown } from './lib/heap.mjs';
 const [what, folder] = process.argv.slice(2), TIMES = +process.env.TIMES || 3, KIND = process.env.PROFILE || 'clean', QUICK = +process.env.QUICK || 1, NAME = process.env.NAME || `${what}-${KIND}`;
 const [side] = sidesOf([folder]), site = await startSite(), dir = path.join(profileDir(), 'left'), args = (process.env.SWITCHES || '').split(' ').filter(Boolean);
 const chrome = process.env.CHROME || [`${process.env.ProgramFiles}/Google/Chrome/Application/chrome.exe`, '/usr/bin/google-chrome'].find(f => fs.existsSync(f));
-await makeProfile(what === '3zt' ? KIND : 'clean', { dir, active: KIND === 'heavy' ? site.url + '/p0' : '', settings: { dlAsk: false } });
+await makeProfile(what === 'chrome' ? 'clean' : KIND, { dir, active: KIND === 'heavy' ? site.url + '/p0' : '', settings: { dlAsk: false } });
 const o = { args, first: [site.url + '/p0'], launch: { profile: dir, log: `left-${NAME}.log` }, env: /clear/.test(process.env.FLUSH || '') ? { TZT_PROBE_CLEAR: '1' } : {} }, app = what === '3zt' ? await open3zt(side, o) : what === 'blank' ? await openBlank(side, o) : await openChrome(chrome, o);
 const MB = v => Math.round(v / 104857.6) / 10;
 

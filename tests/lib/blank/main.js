@@ -1,8 +1,9 @@
 'use strict';
 // Electron with nothing of ours: one window, a WebContentsView per page. What 3zT adds is measured against it.
-// The addresses to open come on the command line; the profile is TZT_PROFILE, as for 3zT. With TZT_PROBE it can be driven
+// The addresses to open come on the command line; the profile is TZT_PROFILE, as for 3zT, and the extensions in it are
+// loaded: they are the user's, not ours. With TZT_PROBE it can be driven
 // like 3zT: http://127.0.0.1:TZT_PROBE/?do=ids | open&url=… | activate&id=… | close&id=… | size&w=…&h=… | windows
-const { app, BaseWindow, WebContentsView, webContents } = require('electron');
+const fs = require('fs'), path = require('path'), { app, BaseWindow, WebContentsView, webContents, session } = require('electron');
 app.setPath('userData', process.env.TZT_PROFILE);
 const tabs = new Map(); let win, last = 0, front = 0;
 const show = id => { front = id; for (const [k, v] of tabs) v.setVisible(k === id); };   // one page on screen, like the active tab
@@ -13,7 +14,9 @@ const open = url => {
   v.webContents.setWindowOpenHandler(d => { open(d.url); return { action: 'deny' }; });
   v.webContents.loadURL(url).catch(() => {}); return id;
 };
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  const kept = path.join(process.env.TZT_PROFILE, 'webstore');
+  for (const id of fs.existsSync(kept) ? fs.readdirSync(kept) : []) for (const v of fs.readdirSync(path.join(kept, id))) await session.defaultSession.extensions.loadExtension(path.join(kept, id, v)).catch(e => console.log(e.message));
   win = new BaseWindow({ width: 1366, height: 768 });
   const urls = process.argv.filter(a => /^(https?|about):/.test(a));
   for (const u of urls.length ? urls : ['about:blank']) open(u);

@@ -6,9 +6,11 @@
 // alone until they sleep and then opened again, a download, the window resized, quick switching between tabs.
 // Every minute it notes memory by kind of process, delays of the main process, what the toolbar uses, how much was
 // sent to it, and errors in the log. MINUTES (default 120), PROFILE (clean or heavy). Writes tests/out/soak.json.
-// Three hours and longer: memory may not grow after the first hour, and has to come back when the tabs are closed.
+// Three hours and longer: memory may not grow after the first hour, and when the tabs are closed there may be no more left
+// than 15% above what Electron with nothing of ours keeps after such a session (tests/left.mjs, run first, on the same computer).
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { OUT, sleep, profileDir, launch } from './lib/browser.mjs';
 import { makeProfile } from './lib/profiles.mjs';
 import { playVideo, startSite, stillPlays } from './lib/site.mjs';
@@ -20,6 +22,11 @@ const MINUTES = +process.env.MINUTES || 120, KIND = process.env.PROFILE || 'clea
 const [side] = sidesOf(process.argv.slice(2)), site = await startSite();
 const real = GLOBAL.slice(0, 60).flatMap((u, i) => (ARABIC[i] ? [u, ARABIC[i]] : [u]));
 
+let empty = 0;
+if (MINUTES >= 180) {
+  execFileSync(process.execPath, ['tests/left.mjs', 'blank', side.dir], { stdio: 'inherit', env: { ...process.env, NAME: 'empty', TIMES: 2 } });
+  empty = JSON.parse(fs.readFileSync(path.join(OUT, 'left-empty.json'), 'utf8')).all.find(x => x.name === 'closed').total;
+}
 fs.rmSync(LOG, { force: true });
 await makeProfile(KIND, { dir: path.join(profileDir(), 'soak'), active: site.url + '/p0', settings: { dlAsk: false } });
 const br = launch({ ...side.probe, env: { TZT_PROBE: 9601 }, port: 9444, profile: path.join(profileDir(), 'soak'), log: 'soak.log' }), bar = await br.toolbar();
@@ -78,7 +85,7 @@ ok('a video played in every round, from its beginning to its end', !still.length
 if (MINUTES >= 45) ok('tabs slept and were woken', woken > 0, String(woken));
 if (long) {
   for (const [n, k] of [['the main process', main], ['the toolbar', m => m.byKind.Toolbar || 0]]) { const v = slope(k); ok(`memory of ${n} does not grow after the first hour (3 MB an hour)`, v <= 3, `${v} MB an hour`); }
-  ok('with everything closed the memory comes back (15%)', last <= first * 1.15, `${first} -> ${last} MB`);
+  ok('with everything closed no more is left than in Electron alone (15%)', empty > 0 && last <= empty * 1.15, `${last} MB, Electron alone ${empty} MB (before anything was opened: ${first} MB)`);
 }
 bar.close(); await br.quit(); site.stop();
 process.exit(process.env.ONLY_MEASURE ? (report('soak'), 0) : report('soak'));
