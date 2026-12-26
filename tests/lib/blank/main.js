@@ -23,6 +23,7 @@ const DO = {
   ids: () => [...tabs.keys()], open: q => open(q.get('url')), activate: q => { show(+q.get('id')); return {}; },
   close: q => { const v = tabs.get(+q.get('id')); if (v) { win.contentView.removeChildView(v); v.webContents.close(); } if (front === +q.get('id')) show([...tabs.keys()].filter(x => x !== front).at(-1)); return {}; },
   size: q => { win.setSize(+q.get('w'), +q.get('h')); return win.getBounds(); },
+  flush: q => (q.get('how') === 'kill' ? { killed: app.getAppMetrics().filter(p => /Audio|VideoCapture/.test(p.serviceName)).map(p => { process.kill(p.pid); return p.serviceName; }) } : {}),
   windows: () => ({ contents: webContents.getAllWebContents().map(w => ({ type: w.getType(), pid: w.getOSProcessId(), url: w.getURL().slice(0, 160) })) })
 };
 if (process.env.TZT_PROBE) require('http').createServer((q, r) => {

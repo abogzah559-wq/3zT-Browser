@@ -6,7 +6,7 @@
 // Read at the start and two minutes after everything was closed: each process, what is open, what Chromium itself says it
 // keeps (its memory-infra report) and, of 3zT, all that JavaScript holds in the main process and in the bar.
 // FLUSH: names of the ways to give memory back that are then tried, one after the other (tests/lib/probe/main.js).
-// SWITCHES: for Chromium's start. PROFILE: clean or heavy. Writes tests/out/left-….json
+// SWITCHES: for Chromium's start. FEATURES_ON, FEATURES_OFF: names of its features. PROFILE: clean or heavy. Writes tests/out/left-….json
 import fs from 'node:fs';
 import path from 'node:path';
 import { OUT, sleep, profileDir, connect } from './lib/browser.mjs';
@@ -20,7 +20,7 @@ const [what, folder] = process.argv.slice(2), TIMES = +process.env.TIMES || 3, K
 const [side] = sidesOf([folder]), site = await startSite(), dir = path.join(profileDir(), 'left'), args = (process.env.SWITCHES || '').split(' ').filter(Boolean);
 const chrome = process.env.CHROME || [`${process.env.ProgramFiles}/Google/Chrome/Application/chrome.exe`, '/usr/bin/google-chrome'].find(f => fs.existsSync(f));
 await makeProfile(what === '3zt' ? KIND : 'clean', { dir, active: KIND === 'heavy' ? site.url + '/p0' : '', settings: { dlAsk: false } });
-const o = { args, first: [site.url + '/p0'], launch: { profile: dir, log: `left-${NAME}.log` } }, app = what === '3zt' ? await open3zt(side, o) : what === 'blank' ? await openBlank(side, o) : await openChrome(chrome, o);
+const o = { args, first: [site.url + '/p0'], launch: { profile: dir, log: `left-${NAME}.log` }, env: /clear/.test(process.env.FLUSH || '') ? { TZT_PROBE_CLEAR: '1' } : {} }, app = what === '3zt' ? await open3zt(side, o) : what === 'blank' ? await openBlank(side, o) : await openChrome(chrome, o);
 const MB = v => Math.round(v / 104857.6) / 10;
 
 /* Chromium's own report: { pid: { name, size: { malloc: MB, … } } } */

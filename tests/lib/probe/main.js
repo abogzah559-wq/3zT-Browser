@@ -96,6 +96,13 @@ if (process.env.TZT_PROBE_PAGES) {
   const ours = new Proxy(electron, { get: (t, k) => (k === 'WebContentsView' ? View : t[k]) });
   Module._load = (name, ...a) => (name === 'electron' ? ours : load(name, ...a));
 }
+// FEATURES_ON, FEATURES_OFF: names of Chromium's features, besides those 3zT turns on and off itself
+const add2 = app.commandLine.appendSwitch.bind(app.commandLine), MORE = { 'enable-features': process.env.FEATURES_ON, 'disable-features': process.env.FEATURES_OFF };
+app.commandLine.appendSwitch = (k, v) => add2(k, ...(MORE[k] ? [`${v},${MORE[k]}`] : v === undefined ? [] : [v]));
+if (process.env.TZT_PROBE_CLEAR) {   // (the flush "clear")
+  const f = path.join(process.env.TZT_PROFILE, 'probe-clear.js'); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, "const { ipcRenderer, webFrame } = require('electron'); ipcRenderer.on('probe:clear', () => webFrame.clearCache());");
+  app.on('session-created', s => s.registerPreloadScript({ type: 'frame', filePath: f }));
+}
 let answers = null;
 on('probe:answer', (e, id, a) => { if (answers) answers.push(a); });
 async function pages(clear) {
@@ -140,6 +147,8 @@ const DO = {
     if (how === 'auth') for (const s of ses) await s.clearAuthCache();
     if (how === 'pages') for (const wc of all) for (const f of wc.mainFrame.framesInSubtree) f.executeJavaScript('0');
     if (how === 'js') for (const wc of all) await cdp(wc, 'HeapProfiler.collectGarbage');
+    if (how === 'clear') for (const wc of all) wc.send('probe:clear');
+    if (how === 'kill') return { how, killed: app.getAppMetrics().filter(p => /Audio|VideoCapture/.test(p.serviceName)).map(p => { process.kill(p.pid); return p.serviceName; }) };
     return { how };
   },
   heap: q => { global.gc && global.gc(); return { file: v8.writeHeapSnapshot(q.get('file')) }; },
