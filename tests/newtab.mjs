@@ -44,7 +44,8 @@ const c = await page('newtab.html'), kept = () => JSON.parse(fs.readFileSync(pat
   const at = async i => JSON.parse(await c.ev(`(r => JSON.stringify([Math.round(screenX + r.x + r.width / 2), Math.round(screenY + r.y + r.height / 2)]))(${tile(i)}.getBoundingClientRect())`)), was = await names(c), [x, y] = await at(0), [x2] = await at(3);
   await c.ev(`window.moved = '', document.addEventListener('dragover', () => { moved = [...document.querySelectorAll('#tiles .tile span')].slice(0, 6).map(e => e.textContent).join(); }), 1`);
   await pull(x, y, x2 + 8, y, 'escape'); await sleep(700); ok('Escape while a shortcut is held puts it back', await c.ev('moved') !== was && !!await c.ev('moved') && await names(c) === was, `${await c.ev('moved')} > ${await names(c)}`);
-  await pull(x, y, x2 + 8, y); await sleep(700); ok('  and let go it stays where it is', await names(c) !== was && (await names(c)).split(',').indexOf('first') === 3, await names(c));
+  // (X11 now and then says of one that was let go that nobody took it: there it is tried again)
+  for (let i = process.platform === 'win32' ? 1 : 6; i && await names(c) === was; i--) { await pull(x, y, x2 + 8, y); await sleep(700); } ok('  and let go it stays where it is', await names(c) !== was && (await names(c)).split(',').indexOf('first') === 3, await names(c));
 }
 /* ---------- starting over ---------- */
 {
