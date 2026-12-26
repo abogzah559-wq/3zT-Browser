@@ -2,6 +2,36 @@
 
 All notable changes to 3zT, newest first. Release notes are generated from this file.
 
+## 0.25.2
+
+### Added
+- Ctrl and the mouse wheel make a page larger or smaller, in the same steps and between the same ends as Ctrl with + and −,
+  on websites, on 3zT's own pages and on PDF files; the number in the bar goes with it. A website that uses the wheel
+  itself keeps it. The size is remembered for each website, as before.
+- Chrome's shortcuts for Windows that were missing and have something to do here.
+
+### Changed
+- The first picture of a new tab page has the bookmarks in it, with their names and icons: they came a moment later.
+- After the last website is closed, 3zT gives back memory it no longer needs.
+- What the blocking lists let through because a website breaks without it is let through.
+- A link you click opens even when its address is on the list of pop-ups; "Off for this site" is for what the site opens, too.
+
+### Fixed
+- Settings, tabs and bookmarks that another program holds or that are damaged at the start are never written over: what can
+  not be read is kept beside the new file, and a note says so.
+- A setup that is cut off (no power, Windows switched off) is finished at the next sign-in.
+- What was opened or changed just before Windows shuts down is saved, and an update that was waiting goes in at the next start.
+- Downloads: one that is stopped goes on from its place after a restart, small ones too; "Retry" does what it says; one the
+  website refuses stays in the list with the reason; a file that was put together wrongly is never called finished; the next
+  download never lands in the file of the one before it.
+- Downloads of a private window stay in that window.
+- What a private window asks 3zT's own services for (suggestions, translation, ratings) goes out without your sign-ins.
+- Downloader: a video that does not say its length is kept; of a link with several videos the first is taken; a connection
+  that is gone for a while is waited for; saving to another disk does not hold the browser up; "Cancel" takes at the first
+  press; "Paste" works; a failure is explained by its own reason.
+- A question of yours on YouTube is no longer answered by 3zT, and chats and forms are not taken for empty ad slots.
+- Bookmarks brought over from Chrome a second time do not come twice.
+
 ## 0.25.1
 
 ### Added
