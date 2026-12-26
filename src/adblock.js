@@ -8,6 +8,7 @@
 const fs = require('fs');
 const path = require('path');
 const { site } = require('./domains');
+const { hostname } = require('./urls');
 
 const LISTS = [
   { name: 'easylist', url: 'https://easylist.to/easylist/easylist.txt' },
@@ -17,19 +18,19 @@ const REFRESH_MS = 4 * 24 * 3600 * 1000;
 const READ = 6;   // raised when add() reads the lists in another way: the files hold only what it reads, so they are downloaded again too
 
 /* well-known ad / tracking hosts, used until the full lists are downloaded */
-const SEED = `doubleclick.net googlesyndication.com googleadservices.com adservice.google.com pagead2.googlesyndication.com
+const SEED = `doubleclick.net googlesyndication.com googleadservices.com adservice.google.com
 google-analytics.com googletagmanager.com googletagservices.com analytics.google.com
 adnxs.com adsrvr.org rubiconproject.com pubmatic.com openx.net criteo.com criteo.net casalemedia.com
 taboola.com outbrain.com revcontent.com mgid.com zemanta.com teads.tv smartadserver.com
 amazon-adsystem.com media.net adform.net yieldmo.com sharethrough.com triplelift.com indexww.com 3lift.com
 scorecardresearch.com quantserve.com quantcount.com hotjar.com mouseflow.com fullstory.com
-ads-twitter.com static.ads-twitter.com ads.linkedin.com px.ads.linkedin.com
+ads-twitter.com ads.linkedin.com
 analytics.tiktok.com ads.tiktok.com analytics.yahoo.com ads.yahoo.com advertising.com
 moatads.com doubleverify.com adsafeprotected.com serving-sys.com flashtalking.com
 popads.net popcash.net propellerads.com exoclick.com juicyads.com trafficjunky.net adcash.com
 onclickads.net hilltopads.net clickadu.com adsterra.com a-ads.com
 bat.bing.com clarity.ms adroll.com bidswitch.net contextweb.com sovrn.com lijit.com
-yandex.ru/ads mc.yandex.ru an.yandex.ru adfox.ru`.split(/\s+/).filter(x => x && !x.includes('/'));
+mc.yandex.ru an.yandex.ru adfox.ru`.split(/\s+/);
 
 /* Facebook's tracking, by its address: the rest of that host is "Continue with Facebook" and its comments */
 const FACEBOOK = 'connect.facebook.net', FB_TRACKING = /^[^?]*\/(signals\/|fbevents\.js)/;
@@ -198,17 +199,15 @@ class AdBlocker {
     return true;
   }
 
-  static hostOf(u) { try { return new URL(u).hostname.toLowerCase(); } catch (e) { return ''; } }
-  // registrable domain from the Public Suffix List (decides "third-party" and the per-site switch)
-  static site(host) { return site(host); }
+  static site = site;   // registrable domain from the Public Suffix List (decides "third-party" and the per-site switch)
   /* a page that opens as a new tab: is it an ad? (a pop-up host, or an ad server of the lists, from another site. `clicked`:
      by a link somebody clicked. The lists stop what pages load from such a host, not somebody who goes there) */
   isAdPage(url, openerUrl, clicked) {
-    const host = AdBlocker.hostOf(url); if (!host || !/^https?:/i.test(url)) return false;
+    const host = hostname(url); if (!host || !/^https?:/i.test(url)) return false;
     const keys = keysOf(host);
     if (inTable(this.allow, keys)) return false;
-    const op = AdBlocker.hostOf(openerUrl);
-    if (op && AdBlocker.site(op) === AdBlocker.site(host)) return false;
+    const op = hostname(openerUrl);
+    if (op && site(op) === site(host)) return false;
     return (clicked ? ['popup'] : ['popup', 'block', 'block3p']).some(k => inTable(this[k], keys));
   }
   /* Ad networks that move to a new domain every few days, so no host list keeps up with them; their
@@ -224,18 +223,18 @@ class AdBlocker {
 
   /* the page's host and site, kept from one request to the next */
   page(url) {
-    if (url !== this.at.url) { const host = AdBlocker.hostOf(url); this.at = { url, host, site: host && AdBlocker.site(host) }; }
+    if (url !== this.at.url) { const host = hostname(url); this.at = { url, host, site: host && site(host) }; }
     return this.at;
   }
 
   /* should this request be blocked? pageUrl = the page that is loading it, type = Electron resourceType */
   shouldBlock(url, pageUrl, type) {
-    const host = AdBlocker.hostOf(url); if (!host) return false;
+    const host = hostname(url); if (!host) return false;
     const keys = keysOf(host);
     if (inTable(this.allow, keys)) return false;
     if (some(this.allowTyped, host, r => r.types.includes(type))) return false;
     const { host: page, site: pageSite } = this.page(pageUrl);
-    if (page && pageSite === AdBlocker.site(host)) return false;   // never block a site's own resources (e.g. visiting doubleclick.net itself)
+    if (page && pageSite === site(host)) return false;   // never block a site's own resources (e.g. visiting doubleclick.net itself)
     const ad = inTable(this.block, keys) || page && (inTable(this.block3p, keys) || AdBlocker.isRotatingAd(url, type) || host === FACEBOOK && FB_TRACKING.test(url))
       || some(this.typed, host, r => r.types.includes(type) && (!r.tp || page));
     return !!ad && !this.excepted(url, host, page, type);

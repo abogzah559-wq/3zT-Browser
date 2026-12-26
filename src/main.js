@@ -17,7 +17,7 @@ const { settings, early, T } = require('./settings');
 const { makeStore, put } = require('./store');
 const Kept = require('./kept');
 const START = require('./startlog');
-const { hostOf, normUrl } = require('./urls');
+const { hostname, hostOf, normUrl } = require('./urls');
 const { AdBlocker } = require('./adblock');
 const AC = require('./autoconsent');
 const EXT = require('./extensions');
@@ -313,7 +313,7 @@ class Win {
       url: shownUrl(url),
       isNewtab: isNewtab(url),
       isWeb: /^https?:/i.test(url),
-      translated: /\.translate\.goog$/i.test(hostOf(url)) || !!(t && t.translateSite && t.translateSite === AdBlocker.site(hostOf(url) || '')),
+      translated: /\.translate\.goog$/i.test(hostOf(url)) || !!(t && t.translateSite && t.translateSite === siteOfUrl(url)),
       loading: !!(t && t.loading),
       canGoBack: !!(wc && wc.navigationHistory.canGoBack()),
       canGoForward: !!(wc && wc.navigationHistory.canGoForward()),
@@ -328,7 +328,7 @@ class Win {
       zoom: wc ? Math.round(wc.getZoomFactor() * 100) : 100,
       closedCount: closedStack.length,
       adblock: settings.data.adblock !== false,
-      adSiteOff: !!(url && /^https?:/i.test(url) && SITES.allowed(AdBlocker.hostOf(url), this)),
+      adSiteOff: !!(url && /^https?:/i.test(url) && SITES.allowed(hostname(url), this)),
       adRules: adblock.ruleCount,
       perm: (() => {
         const o = PERM.originOf(url); if (!o || !perms) return null;
@@ -336,7 +336,7 @@ class Win {
         const asked = t && t.permAskedOrigin === o && t.permAsked ? [...t.permAsked] : [];
         return { origin: o, site, asked, denied: t && t.permOrigin === o && t.permDenied ? [...t.permDenied] : [] };
       })(),
-      asMade: DARK_PAGES && /^https?:/i.test(url) ? DARK.chosen(AdBlocker.hostOf(url), this.darkSites) : null,
+      asMade: DARK_PAGES && /^https?:/i.test(url) ? DARK.chosen(hostname(url), this.darkSites) : null,
       ytAds: settings.data.ytAds !== false,
       media: !!(t && (t.media || t.mediaSeen) && /^https?:/i.test(url)),
       reader: !!(t && t.readerable && /^https?:/i.test(url) && settings.data.reader !== false), readerOn: isReader(url),
@@ -762,7 +762,7 @@ function openExtPopup(w, id, rect) {
    lists, a script's pop-up is held to all their ad servers, and a link you clicked (with where it sends you on to) only to
    the pop-up hosts ("$popup"): the rest is about what pages load, not about where somebody goes. A real small window
    (sign-in boxes: window.open with a size) keeps working. Blocked ones only add to the shield's count. */
-const siteOfUrl = u => siteOf(AdBlocker.hostOf(u));   // (www. counts: www.gov.uk is a site of its own)
+const siteOfUrl = u => siteOf(hostname(u));
 const goesTo = (link, url) => !!link && (hostOf(link) === hostOf(url) || siteOfUrl(link) === siteOfUrl(url));
 function popupCheck(tab, d) {
   let opener = '';
@@ -907,14 +907,14 @@ const trLang = () => (settings.data.lang === 'en' ? 'en' : 'ar');
 function translate(w) {
   const t = w.active(); if (!t || !/^https?:/i.test(t.url)) return;
   if (/\.translate\.goog$/i.test(hostOf(t.url))) { navigate(w, untranslateUrl(t.url)); return; }   // an old proxied page
-  const site = AdBlocker.site(hostOf(t.url) || '');
+  const site = siteOfUrl(t.url);
   t.translateSite = t.translateSite === site ? null : site;
   if (t.view && !t.view.webContents.isDestroyed()) t.view.webContents.send(t.translateSite ? 'tr:start' : 'tr:stop', trLang());
   w.pushState();
 }
 function translateOnLoad(tab) {
   if (!tab.translateSite || !tab.view || tab.view.webContents.isDestroyed()) return;
-  if (AdBlocker.site(hostOf(tab.url) || '') !== tab.translateSite) { tab.translateSite = null; return; }   // left the site
+  if (siteOfUrl(tab.url) !== tab.translateSite) { tab.translateSite = null; return; }   // left the site
   tab.view.webContents.send('tr:start', trLang());
 }
 const trCache = new Kept(20000);
@@ -951,11 +951,11 @@ function adSite(w) {
 /* this site as it was made, or darkened automatically again */
 function darkSite(w) {
   const t = w.active(); if (!t || !/^https?:/i.test(t.url)) return;
-  const at = x => (URL.canParse(x.url) ? new URL(x.url).hostname : ''), site = h => siteOf(h) || h, host = at(t); if (!host) return;
+  const host = hostname(t.url); if (!host) return;
   DARK.toggle(host, w.darkSites);
   for (const x of allTabs()) {   // (what is chosen in a private window stays in it)
-    if (!x.view || !/^https?:/i.test(x.url) || site(at(x)) !== site(host) || w.darkSites && x.win.darkSites !== w.darkSites) continue;
-    const state = SITES.darkOf(x.win, at(x)), wc = x.view.webContents;
+    if (!x.view || !/^https?:/i.test(x.url) || siteOfUrl(x.url) !== siteOf(host) || w.darkSites && x.win.darkSites !== w.darkSites) continue;
+    const state = SITES.darkOf(x.win, hostname(x.url)), wc = x.view.webContents;
     for (const f of wc.mainFrame.framesInSubtree) f.send('dark:set', f === wc.mainFrame || state === 'light' ? state : 'new');
   }
   w.pushState();

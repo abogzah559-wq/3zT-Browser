@@ -19,6 +19,7 @@ const fs = require('fs');
 const path = require('path');
 const { settings } = require('./settings');
 const { site: siteOf } = require('./domains');
+const { hostname } = require('./urls');
 const FEAT = require('./features');
 const DARK = require('./darkmode');
 const EXT = require('./extensions');
@@ -32,7 +33,6 @@ function file(name) {
 }
 const code = (name, ...values) => `try{(${file(name + '.js')}\n)(${values.map(v => JSON.stringify(v)).join()})}catch(e){}\n`;
 
-const hostname = url => { try { return new URL(url).hostname; } catch (e) { return ''; } };
 const senderHost = e => hostname(e.senderFrame && e.senderFrame.url);
 const topFrame = e => { try { return e.senderFrame.parent === null; } catch (x) { return false; } };
 const isYT = h => /(^|\.)youtube\.com$/i.test(h), isYTAny = h => /(^|\.)youtube(-nocookie)?\.com$/i.test(h), isTwitch = h => /(^|\.)twitch\.tv$/i.test(h);
@@ -51,7 +51,7 @@ const noAds = (site, key, win) => settings.data.adblock !== false && settings.da
 const FP_KEY = crypto.randomBytes(16);
 function fpSeed(h, win) {
   if (!h || !noAds(h, 'fpProtect', win)) return 0;
-  return crypto.createHmac('sha256', FP_KEY).update(siteOf(h) || h).digest().readUInt32LE(0) || 1;
+  return crypto.createHmac('sha256', FP_KEY).update(siteOf(h)).digest().readUInt32LE(0) || 1;
 }
 /* the permissions this frame's site was refused for good (page/chrome.js) */
 function refused(e, tab) {
@@ -71,7 +71,7 @@ function ytCfg() {
 function siteParts(h, out, win) {
   const d = settings.data, social = socialSite(h);
   let late = '';
-  out.ahead = !isYT(h) && !social && (ownLinks.get(siteOf(h) || h) || 0) < 3 && (host.fast || !powerMonitor.isOnBatteryPower());
+  out.ahead = !isYT(h) && !social && (ownLinks.get(siteOf(h)) || 0) < 3 && (host.fast || !powerMonitor.isOnBatteryPower());
   out.fold = noAds(h, '', win);
   out.after = d.reader !== false || (d.cookiePopups !== false && !allowed(h, win));
   if (isYT(h) || (process.env.TZT_E2E && h === 'yt.localhost')) late += code('youtube-idle');   // (the tests' stand-in for YouTube)
@@ -130,7 +130,7 @@ ipcMain.on('page:boot', (e, named) => {
    clicks more it answered than it left to the browser */
 const ownLinks = new Kept(500);
 ipcMain.on('ahead:click', (e, own) => {
-  const h = senderHost(e), k = siteOf(h) || h; if (!k) return;
+  const k = siteOf(senderHost(e)); if (!k) return;
   ownLinks.set(k, Math.max(0, (ownLinks.get(k) || 0) + (own ? 1 : -1)));
 });
 
