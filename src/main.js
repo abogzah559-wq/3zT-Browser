@@ -228,8 +228,10 @@ class Win {
     });
     for (const ev of ['maximize', 'unmaximize', 'enter-full-screen']) w.on(ev, () => { this.layout(); this.pushState(); });
     w.on('leave-full-screen', () => { this.htmlFs = false; this.layout(); this.pushState(); });
-    w.on('close', () => {
-      if (!quitting && wins.length === 1) { quitting = true; saveSession(); }
+    w.on('close', e => {
+      if (quitting || wins.length > 1) return;
+      if (!LEAVING.free(this)) return e.preventDefault();
+      quitting = true; saveSession();
     });
     w.on('closed', () => {
       this.bar.stop(); MENUS.gone(this);
@@ -510,6 +512,7 @@ function makeView(tab, fromOpener) {
       createWindow: options => {
         // (Shift and a click: in a window of its own)
         const t = d.disposition === 'new-window' ? newWindow({ like: tab.win, url: null }).createTab(d.url, { fromOpener: options }) : tab.win.createTab(d.url, { activate: d.disposition !== 'background-tab', after: tab.id, fromOpener: options });
+        t.from = pop.opener;
         // its first addresses are checked too: an empty tab a script fills in, or a link that hops through an ad server
         t.popWatch = { until: Date.now() + 10000, opener: pop.opener, openerTab: tab, strict: pop.verdict === 'watch', link: pop.link };
         return t.view.webContents;
@@ -1057,7 +1060,7 @@ function setupSession(ses) {
     const t = wc && tabOfWc(wc);
     const hk = (wc ? wc.id : 0) + ' ' + item.getURL(); const hint = dlNames.get(hk); dlNames.delete(hk);
     const askNow = dlAskFor.delete(item.getURL());
-    let referrer = ''; try { referrer = wc && !wc.isDestroyed() ? wc.getURL() : ''; } catch (e) {}
+    let referrer = ''; try { referrer = (t && !t.committed && t.from) || (wc && !wc.isDestroyed() ? wc.getURL() : ''); } catch (e) {}
     const rec = dl.handle(item, { ask: askNow, ses, referrer, posted: REQ.posted(item.getURLChain() || []), nameHint: hint && Date.now() - hint.t < 15000 ? hint.name : '', partition: ses !== session.defaultSession ? ((t && t.win.partition) || partitionOfSession(ses) || 'private') : null });
     if (!rec) return;   // (it was only about one that is in the list)
     rec.winId = (() => { const w = (t && t.win) || focusedWin(); return w ? w.id : null; })();
@@ -1273,6 +1276,7 @@ function dlSummary() {
   let got = 0, all = 0; for (const r of live) { got += r.received || 0; all += r.total || 0; }
   return { active: live.length, progress: all ? got / all : -1, session: dl ? dl.sessionList().length : 0 };
 }
+const LEAVING = require('./leaving')({ dl: () => dl, ask: (...a) => MENUS.ask(...a), T, home: w => w.createTab(NEWTAB_URL) });
 /* the video downloader's window */
 const MEDIA = makeDownloaderWindows({ wins, icon: ICON_OPT, dl: () => dl, dlNotify, isDownloads, tabOfWc, uiWin: e => uiWin(e), newWindow: o => newWindow(o), quitting: () => quitting, look: sendWinLook });
 /* where a window's buttons are (ui/winbuttons.js) */
@@ -1353,14 +1357,16 @@ function setupDownloadIpc() {
   ipcMain.handle('dl:list', async e => (okPage(e) && await ready() ? {
     items: dl.list().filter(r => samePart(r, partOfSender(e))).map(r => (r.state === 'completed' && r.path ? Object.assign({}, r, { exists: fs.existsSync(r.path) }) : r)),
     folder: dl.folder(), ask: settings.data.dlAsk !== false } : null));
+  /* the buttons of a row, on the page and in the bar */
+  const act = (w, r, cmd, ses) => {
+    if (cmd === 'open') { if (r.path && r.state === 'completed') shell.openPath(r.path); }
+    else if (cmd === 'show') { if (r.path) shell.showItemInFolder(r.path); }
+    else if (cmd === 'page') { if (r.page) w.createTab(r.page); }
+    else { dl.action(r.id, cmd, ses); dlNotify(r, 'refresh'); }
+  };
   ipcMain.handle('dl:act', (e, id, cmd) => {
-    if (!okPage(e)) return false;
-    const r = dl.get(id);
-    if (cmd === 'open' && r && r.path) { shell.openPath(r.path); return true; }
-    if (cmd === 'show' && r && r.path) { shell.showItemInFolder(r.path); return true; }
-    const t = tabOfWc(e.sender);
-    const ses = t && t.win.private ? t.view.webContents.session : session.defaultSession;
-    const ok = dl.action(id, cmd, ses); dlNotify(r || { id }, 'refresh'); return ok;
+    const r = okPage(e) && dl.get(id), t = tabOfWc(e.sender); if (!r || !t) return false;
+    act(t.win, r, cmd, t.view.webContents.session); return true;
   });
   // the bar's download list: this run's downloads only (they leave the list when the browser closes)
   const iconCache = new Kept(200);
@@ -1375,17 +1381,13 @@ function setupDownloadIpc() {
     const part = uiWin(e).private ? uiWin(e).partition : null;
     return Promise.all(dl.sessionList().filter(r => samePart(r, part)).slice(0, 30).map(async r => ({
       id: r.id, name: r.name, state: r.state, paused: !!r.paused, received: r.received || 0, total: r.total || 0, speed: r.speed || 0,
-      canResume: r.canResume !== false, error: r.error === 'proxy' ? r.error : '', torn: r.torn, exists: r.state === 'completed' && r.path ? fs.existsSync(r.path) : true, icon: await fileIcon(r)
+      canResume: r.canResume !== false, error: r.error === 'proxy' ? r.error : '', torn: r.torn, posted: r.posted, page: !!r.page, exists: r.state === 'completed' && r.path ? fs.existsSync(r.path) : true, icon: await fileIcon(r)
     })));
   });
   ipcMain.on('dl:uiAct', (e, id, cmd) => {
     const w = uiWin(e), r = w && dl && dl.get(id); if (!r) return;
-    if (cmd === 'open') { if (r.path && r.state === 'completed') shell.openPath(r.path); return; }
-    if (cmd === 'show') { if (r.path) shell.showItemInFolder(r.path); return; }
-    if (!['pause', 'resume', 'cancel', 'retry'].includes(cmd)) return;
     const vt = w.private ? w.tabs.find(x => x.view && !x.view.webContents.isDestroyed()) : null;   // (a sleeping first tab has no page)
-    const ses = vt ? vt.view.webContents.session : w.private ? session.fromPartition(w.partition) : session.defaultSession;
-    dl.action(id, cmd, ses); dlNotify(r, 'refresh');
+    act(w, r, cmd, vt ? vt.view.webContents.session : w.private ? session.fromPartition(w.partition) : session.defaultSession);
   });
   ipcMain.handle('dl:clear', e => { if (!okPage(e)) return false; dl.clear(); dlNotify({}, 'refresh'); return true; });
   ipcMain.handle('dl:folder', e => { if (okPage(e)) shell.openPath(dl.folder()); return true; });
@@ -1941,7 +1943,7 @@ async function runMisc(w, cmd) {
     const t = w.active();
     if (cmd === 'makeDefault') WINDOWS.makeDefault();
     if (['downloads', 'devtools', 'fullscreen'].includes(cmd)) COMMANDS.run(w, cmd);
-    if (cmd === 'relaunch') { saveAll(); relaunch(); app.exit(0); }
+    if (cmd === 'relaunch' && await LEAVING.may(w)) { saveAll(); relaunch(); app.exit(0); }
     if (cmd === 'clearData') {
       if (!(await MENUS.ask(w, { risky: true, ok: T('مسح', 'Clear'), title: T('مسح السجل والكاش والكوكيز؟', 'Clear history, cache and cookies?'), detail: T('بيطلعك من حساباتك في المواقع.', 'This signs you out of websites.') })).ok) return;
       await clearHistory();
@@ -1984,7 +1986,7 @@ function setupSettingsIpc() {
         return UPD.check();
       }
       // install it now: the browser closes, the update goes in, and 3zT opens again by itself
-      case 'installUpdate': { relaunch(); app.quit(); return true; }
+      case 'installUpdate': { if (w && !await LEAVING.may(w)) return false; relaunch(); app.quit(); return true; }
       case 'clearData': return w ? runMisc(w, 'clearData') : false;
       case 'importBookmarks': return importChromeBookmarks();
       case 'importLook': return prepareNewtabImport();
@@ -2027,6 +2029,7 @@ app.on('second-instance', (e, argv) => {
 });
 function saveAll() {
   if (!quitting) { quitting = true; saveSession(); }
+  if (dl) dl.keepHalves();
   REQ.flush();
   for (const s of stores()) s.end();
 }

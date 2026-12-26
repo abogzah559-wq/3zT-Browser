@@ -83,6 +83,8 @@ class DownloadManager {
       mime: item.getMimeType(), total, received: item.getReceivedBytes(),
       state: 'progressing', paused: false, startTime: item.getStartTime ? item.getStartTime() : Date.now() / 1000
     });
+    // from a form: only its page can send that again
+    if (opts.posted) Object.assign(rec, { posted: true, page: /^https?:/i.test(opts.referrer) ? opts.referrer : '' });
     // private window: the file is saved, but the list entry is never written to disk and goes with the window
     if (opts.partition && !resumed) Object.defineProperties(rec, { partition: { value: opts.partition }, toJSON: { value: () => null } });
     if (resumed) item.setSavePath(rec.path);
@@ -141,7 +143,7 @@ class DownloadManager {
 
   /* ---------- aria2 ---------- */
   wantsAria(item, rec, opts) {
-    if (!this.aria || rec.noAria || opts.posted || !opts.ses || this.settings.data.dlEngine === 'chromium') return false;
+    if (!this.aria || rec.noAria || rec.posted || !opts.ses || this.settings.data.dlEngine === 'chromium') return false;
     if (item.getState() !== 'progressing' || item.isPaused()) return false;
     const chain = item.getURLChain() || [];
     if (!chain.length || !chain.every(u => /^https?:\/\//i.test(u))) return false;
@@ -177,9 +179,9 @@ class DownloadManager {
     rec.handing = true;
     const own = { id: rec.id, part: '' }; this.beginning.add(own);
     const chain = item.getURLChain(), uri = chain[chain.length - 1] || item.getURL(), total = item.getTotalBytes();
-    const back = why => {   // aria2 can't: Chromium carries on
+    const back = (why, once) => {   // aria2 can't: Chromium carries on (once: the address gives the file one time only)
       this.log('download stays in Chromium:', why);
-      rec.noAria = true; rec.handing = false;
+      Object.assign(rec, { noAria: true, handing: false, once });
       try { if (item.getState() === 'progressing' && item.isPaused()) item.resume(); } catch (e) {}
     };
     let gid = null;
@@ -194,8 +196,8 @@ class DownloadManager {
         await new Promise(r => setTimeout(r, 250));
         const s = await this.aria.call('tellStatus', gid, ['status', 'totalLength', 'completedLength', 'errorCode', 'errorMessage']);
         if (item.getState() !== 'progressing') { await this.ariaDrop(gid, rec); return back('the Chromium download ended meanwhile'); }
-        if (s.status === 'error' || s.status === 'removed') { await this.ariaDrop(gid, rec); return back('aria2: ' + (s.errorMessage || s.status)); }
-        if (+s.totalLength && +s.totalLength !== total) { await this.ariaDrop(gid, rec); return back(`a different file (${s.totalLength} != ${total})`); }
+        if (s.status === 'error' || s.status === 'removed') { await this.ariaDrop(gid, rec); return back('aria2: ' + (s.errorMessage || s.status), REFUSED(s.errorCode, s.errorMessage)); }
+        if (+s.totalLength && +s.totalLength !== total) { await this.ariaDrop(gid, rec); return back(`a different file (${s.totalLength} != ${total})`, true); }
         if (+s.completedLength > 0 || s.status === 'complete') {
           // it works: Chromium's copy goes, aria2 goes on
           Object.assign(rec, { engine: 'aria2', handing: false, canResume: true });
@@ -352,6 +354,10 @@ class DownloadManager {
   askFirst(rec, ses) { rec.state = 'progressing'; this.renews.set(firstOf(rec), rec); this.ask(firstOf(rec), ses); }
   // continue a download of Chromium's that stopped before the browser was closed (renewed: its address is a new one)
   async resumeLater(rec, ses, renewed) {
+    if (rec.part && fs.existsSync(rec.part)) try {
+      if (fs.existsSync(rec.path)) { rec.path = this.free(rec.path, rec.id); rec.name = path.basename(rec.path); }
+      fs.renameSync(rec.part, rec.path); rec.part = '';
+    } catch (e) { return this.ended(rec); }   // (another program holds it: it stays as it is)
     const offset = this.half(rec);
     if (!rec.inOrder || !rec.total || !offset || !rec.urlChain || !rec.urlChain.length) return this.again(rec, ses);
     // (looked at first: Chromium throws away what is there when it is refused)
@@ -372,7 +378,23 @@ class DownloadManager {
     return (rec.total && size >= rec.total) || other || this.running(rec.path, rec.id) ? 0 : size;
   }
   /* can Chromium go on with it after the browser was closed? It needs an address to ask again, the length, and what shows that it is the same file still */
-  lasts(r) { return r.total > 0 && !!(r.etag || r.lastModified) && /^https?:/i.test(r.url); }
+  lasts(r) { return !r.posted && !r.once && r.total > 0 && !!(r.etag || r.lastModified) && /^https?:/i.test(r.url); }
+  /* what would be lost if the browser closed now: that, and all of a private window */
+  loses() { return [...this.live.values(), ...this.ariaLive.values()].map(x => x.rec).filter(r => r.path && r.state === 'progressing' && (r.partition || (r.engine !== 'aria2' && !this.lasts(r)))); }
+  /* the browser closes, and Chromium takes its unfinished files away with it: what can go on later stays beside them, under a second name */
+  keepHalves() {
+    for (const [id, { item, rec }] of this.live) {
+      let part = '', received = 0;
+      if (rec.path && !rec.partition && this.lasts(rec)) try {
+        part = this.free(rec.path + '.part');   // (not the one aria2 is just being given: that one goes)
+        if (rec.state === 'interrupted') fs.renameSync(rec.path, part);
+        else { item.pause(); try { fs.linkSync(rec.path, part); } catch (e) { fs.copyFileSync(rec.path, part); } }   // (FAT has no second names)
+        received = fs.statSync(part).size;
+      } catch (e) { part = ''; }
+      this.live.delete(id); if (!part) item.cancel();
+      Object.assign(rec, { state: 'interrupted', part, received }); this.store.save();
+    }
+  }
 
   /* a file made by the built-in media downloader: listed like any finished download */
   addFile({ name, path: p, url, partition }) {

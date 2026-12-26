@@ -211,7 +211,7 @@ async function permissions() {
 
 /* ================= downloads: the ways real sites start them ================= */
 const AR_NAME = 'ملف عربي.zip';
-const BIG = Buffer.alloc(3 * 1024 * 1024, 7);
+const BIG = Buffer.alloc(3 * 1024 * 1024); for (let i = 0; i < BIG.length; i += 4) BIG.writeUInt32LE(i ^ 0x3c3c3c3c, i);
 // big files (aria2): different bytes everywhere, so a part written in the wrong place shows
 const HUGE = Buffer.alloc(12 * 1024 * 1024); for (let i = 0; i < HUGE.length; i += 4) HUGE.writeUInt32LE(i, i);
 const SLOWBIG = Buffer.alloc(24 * 1024 * 1024); for (let i = 0; i < SLOWBIG.length; i += 4) SLOWBIG.writeUInt32LE(i ^ 0x5a5a5a5a, i);
@@ -226,7 +226,7 @@ function trickle(q, r, buf, name, rate, every = 20) {
   const t = setInterval(() => { if (at > to) { clearInterval(t); return r.end(); } const n = Math.min(step, to - at + 1); r.write(buf.subarray(at, at + n)); at += n; }, every);
   r.on('close', () => clearInterval(t));
 }
-const dlHits = {};
+const dlHits = {}; let dlSign = 1;
 function dlServer() {
   let cut = true;
   const att = n => `attachment; filename="file.bin"; filename*=UTF-8''${encodeURIComponent(n)}`;
@@ -248,7 +248,7 @@ window.manyDl = () => { for (let i = 1; i <= 3; i++) { const a = document.create
 window.cutDl = () => { location.href = '/cut'; };
 window.slowDl = () => { location.href = '/slow'; };
 window.bigDl = p => { location.href = p; };
-window.bigPost = () => { const f = document.createElement('form'); f.method = 'post'; f.action = '/bigpost'; f.innerHTML = '<input name=a value=1>'; document.body.appendChild(f); f.submit(); };
+window.bigPost = (to = '/bigpost') => { const f = document.createElement('form'); f.method = 'post'; f.action = to; f.innerHTML = '<input name=a value=1>'; document.body.appendChild(f); f.submit(); };
 </script>`);
       }
       // a form POST in a new tab: only the real POST with its data and Referer gets the file
@@ -272,7 +272,10 @@ window.bigPost = () => { const f = document.createElement('form'); f.method = 'p
       if (u.pathname === '/big') return trickle(q, r, HUGE, 'big.bin', 3 * 1024 * 1024);
       if (u.pathname === '/bigslow') return trickle(q, r, SLOWBIG, 'bigslow.bin', 1024 * 1024);
       if (u.pathname === '/twice') return trickle(q, r, SLOWBIG, 'twice.bin', 512 * 1024);
+      if (u.pathname === '/link') { r.writeHead(302, { Location: '/smallslow?sign=' + dlSign }); return r.end(); }
+      if (u.pathname === '/smallslow' && u.search && u.search !== '?sign=' + dlSign) { r.writeHead(403); return r.end(); }
       if (u.pathname === '/smallslow') return trickle(q, r, BIG, 'smallslow.bin', 0, 80);
+      if (u.pathname === '/slowpost') return q.method === 'POST' ? trickle(q, r, HUGE, 'slowpost.bin', 0, 80) : (r.writeHead(405), r.end());
       if (u.pathname === '/bigpost') return q.method === 'POST' ? trickle(q, r, HUGE, 'bigpost.bin', 3 * 1024 * 1024) : (r.writeHead(405), r.end());
       // a one-time link: the first request gets the file, any other is refused (no Range support either)
       if (u.pathname === '/once') {
@@ -303,6 +306,7 @@ async function downloads() {
     await page.ev('formDl(), 1', true);
     const a = await done(AR_NAME);
     ok('download from a form in a new tab (POST data + Referer kept), Arabic file name', !!a, a ? a.path : JSON.stringify(await list()).slice(0, 300));
+    ok('and the list knows the page the form is on', !!a && await dp.ev(`tzt.dlList().then(d => d.items.find(x => x.id === ${JSON.stringify(a.id)}).page)`) === 'http://127.0.0.1:8791/');
     await page.ev('openDl(), 1', true);
     ok('download from window.open + address set by the page (opener kept)', !!(await done('opened.bin')));
     await page.ev('linkDl(), 1', true);
@@ -408,6 +412,7 @@ async function downloads() {
     } else ok('a private window\'s download stays out of normal windows\' lists', false, 'no private window');
     // the browser is closed while a big download runs, and it goes on after the next start
     const item = (c, id) => c.ev(`tzt.dlList().then(d => d.items.find(x => ${id ? `x.id === ${JSON.stringify(id)}` : `/^bigslow/.test(x.name) && x.state === 'progressing'`}))`);
+    await page.ev(`bigDl('/link'), 1`, true); const small = await poll(async () => (await list()).find(x => /^smallslow/.test(x.name) && x.state === 'progressing' && x.received > 0), 15000);
     await page.ev(`bigDl('/bigslow'), 1`, true);
     const run = await poll(async () => { const f = await item(dp); return f && f.engine === 'aria2' && f.received > 4e6 ? f : null; }, 30000, 100), from = Date.now(), clean = await br.quit(), ms = Date.now() - from;
     page.close(); dp.close(); await start(); await sleep(2500); await go('3zt://downloads', true);
@@ -419,7 +424,21 @@ async function downloads() {
     }
     ok('closing during a big download: it goes on from its place after the next start, and is whole', clean && at && at.state === 'interrupted' && low >= run.received && end && end.state === 'completed' && sameFile(end, SLOWBIG) && noParts(end),
       JSON.stringify({ closed: clean, ms, had: run && run.received, then: at && at.state, from: low, end: end && [end.state, end.error] }));
-    await d2.ev(`tzt.set('dlAsk', true), 1`); d2.close();
+    dlSign++;   // (the address the link led to has ended by now)
+    { const was = small && await item(d2, small.id); if (small) await d2.ev(`tzt.dlAct(${JSON.stringify(small.id)}, 'resume')`);
+      const went = small && await poll(async () => { const f = await item(d2, small.id); return f && f.state === 'progressing' && f.received > 0 ? f.received : null; }, 10000, 50), whole = small && await poll(async () => { const f = await item(d2, small.id); return f && f.state !== 'progressing' ? f : null; }, 40000);
+      ok('and a small one, which Chromium has: the same, though the address its link led to has ended by now', was && was.state === 'interrupted' && was.received >= small.received && went >= was.received && whole && whole.state === 'completed' && sameFile(whole, BIG) && noParts(whole), JSON.stringify({ had: small && small.received, then: was && [was.state, was.received], from: went, end: whole && [whole.state, whole.name] })); }
+    // what cannot go on later is asked about first: the file a form sends
+    await go('http://127.0.0.1:8791/', true); const p2 = await connect(await find(u => u.startsWith('http://127.0.0.1:8791/'), 30)); await poll(() => p2.ev('typeof bigPost === "function"'), 15000); await p2.ev(`bigPost('/slowpost'), 1`, true);
+    const form = await poll(async () => (await d2.ev(`tzt.dlList().then(d => d.items.find(x => x.name === 'slowpost.bin' && x.received > 0))`)), 15000), bar = await toolbar();
+    const question = () => bar.ev(`(d => d && JSON.stringify([d.querySelector('h2').textContent, d.querySelector('p').textContent, document.activeElement.textContent]))(document.querySelector('dialog.ask'))`), close = () => bar.ev(`ui.send('win','close'),1`);
+    await close(); await sleep(300); await close(); const q1 = await poll(question, 5000); await shot(bar, 'download-question'); const n1 = await bar.ev(`document.querySelectorAll('dialog.ask').length`); await bar.ev(`document.activeElement.click(), 1`); await sleep(1500);
+    const on = form && await item(d2, form.id); ok('closing the browser while a form\'s file comes asks first, and "keep downloading" is the answer it starts on', n1 === 1 && q1 && /slowpost\.bin/.test(q1) && !(await question()) && on && on.state === 'progressing' && on.received > form.received, JSON.stringify({ q1, n1, on: on && [on.state, on.received] }));
+    await close(); await poll(question, 5000); p2.close(); d2.close(); await bar.ev(`document.querySelector('dialog.ask .risky').click(), 1`); const ended = await poll(() => !!br.ended, 20000); bar.close();
+    await br.quit(); await start(); await sleep(2000); await go('3zt://downloads', true); const d3 = await connect(await find('downloads.html', 30)), row = `document.querySelector('.it[data-id="${form && form.id}"]')`;
+    const offers = await poll(() => d3.ev(`${row} && [...${row}.querySelectorAll('.acts button')].map(b => b.dataset.c).join()`), 10000), there = u => u === 'http://127.0.0.1:8791/', tabs = (await targets()).filter(t => there(t.url)).length; await d3.ev(`${row}.querySelector('[data-c=page]').click(), 1`);
+    ok('"stop and close" closes it, and the row then offers the page of the form instead of trying again', ended && offers === 'page,remove' && await poll(async () => (await targets()).filter(t => there(t.url)).length > tabs, 10000), JSON.stringify({ ended, offers, tabs }));
+    await d3.ev(`tzt.set('dlAsk', true), 1`); d3.close();
   } finally { srv.close(); }
 }
 
