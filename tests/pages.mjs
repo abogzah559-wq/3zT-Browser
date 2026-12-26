@@ -126,5 +126,14 @@ const closeAll = async () => { await tb.ev(`ui.send('tab', 'new'), 1`); await sl
   ok("TikTok's eye button speaks the language of the browser", await poll(title, 15000) === 'Show the buttons', String(await title())); c.close(); await closeAll();
 }
 
-tb.close(); ok('the browser ends by itself', await b.quit(12000)); srv.close();
+/* ---------- a tab closed while its video goes to the small window ---------- */
+{
+  const altP = async c => { await c.send('Page.bringToFront'); await sleep(500); for (const type of ['rawKeyDown', 'keyUp']) await c.send('Input.dispatchKeyEvent', { type, modifiers: 1, key: 'p', code: 'KeyP', windowsVirtualKeyCode: 80, nativeVirtualKeyCode: 80 }); };
+  const small = async () => (await b.targets()).some(t => /ui\/pip\.html/.test(t.url));
+  const c = await visit(SITE + 'video'), f = await connect(await poll(async () => (await b.targets()).find(t => /\/player$/.test(t.url)), 8000)); await poll(() => f.ev(`document.querySelector('video').currentTime > 0.3`), 10000); f.close();
+  await altP(c); await sleep(1500); await tb.ev(`ui.send('tab', 'close', S.activeId), 1`); await sleep(4500); c.close(); const left = await small();
+  const p = await visit(SITE + 'player'); await poll(() => p.ev(`document.querySelector('video').currentTime > 0.3`), 10000); await altP(p); const opens = await poll(small, 8000);
+  ok('a tab closed while its video goes to the small window: the next video still gets one', !left && !!opens, `${left} ${opens}`); p.close();
+}
+tb.close(); ok('and the browser ends by itself', await b.quit(12000)); srv.close();
 process.exit(report('beside the page'));
