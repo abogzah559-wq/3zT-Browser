@@ -31,15 +31,19 @@ function explain(e) {
   if (e === 'no-picture') return L('الموقع ما أعطى إلا الصوت لهذا المقطع.', 'The site only gave the sound for this video.');
   if (e === 'empty') return L('الملف وصل فاضي. جرّب مرة ثانية.', 'The file came back empty. Try again.');
   if (e === 'no-photos') return L('ما لقيت صور في هذا الرابط.', 'No photos found at this link.');
+  if (e === 'feed') return L('هذي صفحة تيك توك الرئيسية، مو مقطع. افتح المقطع نفسه، أو شغّله واضغط زر الثعلب وهو قدامك.', 'This is TikTok\'s feed, not a video. Open the video, or press the fox button while it plays.');
   if (/^tools:/.test(e)) return L('أدوات التحميل ما اشتغلت. جرّب «تحديث أدوات التحميل».', 'The download tools did not start. Try "Update download tools".');
+  if (/ENOSPC|no space left/i.test(e)) return L('ما فيه مساحة كافية في القرص.', 'There is not enough room on the disk.');
+  if (/^E[A-Z]+: .*, (mkdir|rename|copyfile) /.test(e)) return L('ما قدرت أكتب في مجلد الحفظ. اضغط «تغيير» واختر مجلد ثاني.', 'Could not write to the save folder. Press "Change" and choose another one.');
   if (/unsupported url/i.test(e)) return L('هذا الرابط مو رابط مقطع. افتح المقطع نفسه (مو الصفحة الرئيسية) وجرّب.', 'This is not a link to a video. Open the video itself (not the home page) and try again.');
   if (/not a bot/i.test(e)) return L('يوتيوب شاكّ إنك روبوت، وهذا يصير من شبكتك مو من المقطع. افتح المقطع وشغّله هنا وأنت مسجّل دخولك، وبعد دقايق جرّب مرة ثانية.', 'YouTube suspects a robot: that is about your connection, not this video. Play the video here while signed in, and try again in a few minutes.');
   if (/sign in|log ?in|private (video|account|post)|this (video|post|account) is private|--cookies|\bage[- ]?(restricted|gate|limit|verif)|confirm your age|inappropriate for some users/i.test(e)) return L('هذا المحتوى يحتاج تسجيل دخول أو هو خاص. سجّل دخولك في الموقع من المتصفح وجرّب مرة ثانية.', 'This needs you to be signed in, or it is private. Sign in to the site in the browser and try again.');
-  if (/unavailable|removed|not available|404/i.test(e)) return L('المقطع محذوف أو غير متاح في منطقتك.', 'The video was removed or is not available in your region.');
+  if (/requested format/i.test(e)) return L('الموقع غيّر طريقته. اضغط «تحديث أدوات التحميل» وجرّب مرة ثانية.', 'The site works differently now. Press "Update download tools" and try again.');
+  if (/unavailable|removed|not available|\b404:? not found/i.test(e)) return L('المقطع محذوف أو غير متاح في منطقتك.', 'The video was removed or is not available in your region.');
   if (/HTTP Error (403|429)\b|\brate[- ]?limit|too many requests/i.test(e)) return L('الموقع رفض الطلب مؤقتاً. جرّب بعد شوي، أو حدّث أدوات التحميل.', 'The site refused for now. Try again shortly, or update the download tools.');
   return L('ما قدرت أحمّل هذا المقطع.', 'Could not download this.');
 }
-const isCode = e => /^(bad-url|busy|busy-update|cancelled|expired|no-photos|no-picture|empty)$/.test(String(e || ''));
+const isCode = e => /^(bad-url|busy|busy-update|cancelled|expired|no-photos|no-picture|empty|feed)$/.test(String(e || ''));
 
 /* ---------- drawing ---------- */
 function setMode(m) {
@@ -215,7 +219,7 @@ async function preview(u) {
     if (isPhotoLink(u) || /no video formats|photo/i.test((r && r.error) || '')) {
       setMode('images');
       $('pby').textContent = L('منشور صور: اضغط «عرض الصور» وتختار منها.', 'A photo post: press "Show photos" and pick from them.');
-    } else if (isFeed(u)) showError(L('هذي صفحة تيك توك الرئيسية، مو مقطع. افتح المقطع نفسه، أو شغّله واضغط زر الثعلب وهو قدامك.', 'This is TikTok\'s feed, not a video. Open the video, or press the fox button while it plays.'));
+    } else if (isFeed(u)) showError('feed');
     else showError((r && r.error) || 'no-info');
     return draw();
   }

@@ -227,6 +227,16 @@ async function downloader() {
   await press('[data-m=none]', 60); const p3 = await picked(); ok('the photos of a post stay where you scrolled them, also when you pick one', p1 === '300,60,60' && p2 === '300,59,59' && p3 === '300,0,0', [p1, p2, p3].join(' | '));
   await c.ev(`clearInterval(tick), F.jobs = all, F.on.onMedia(), 1`); await sleep(200); await c.ev(`F.jobs = all.filter(j => j.id !== 's2'), F.on.onMedia(), 1`); await sleep(200); const left = await names(); await c.ev(`F.jobs = [{ ...F.jobs[0], id: 'new', title: 'new' }, ...F.jobs], F.on.onMedia(), 1`); await sleep(200); const more = await names(); await c.ev(`F.jobs = [], F.on.onMedia(), 1`); await sleep(200);
   ok('rows come and go in their order', left === 's3,s1,film,post' && more === 'new,s3,s1,film,post' && await names() === '' && await c.ev(`getComputedStyle(document.getElementById('mjobs')).display`) === 'none', [left, more].join(' | '));
+  // what is said when it fails: the right reason, and all of it can be read
+  const TOLD = { 'ERROR: [youtube] x: Requested format is not available. Use --list-formats for a list of available formats': /Update download tools/, 'ERROR: [TikTok] 7404040404040404040: Unable to extract webpage video data': /^Could not download this/,
+    'ERROR: [generic] x: Unable to download webpage: HTTP Error 404: Not Found (caused by <HTTPError 404: Not Found>)': /removed/, 'ERROR: [youtube] x: Video unavailable. This video has been removed by the uploader': /removed/, "ENOSPC: no space left on device, copyfile 'C:\\a.mp4' -> 'D:\\a.mp4.part'": /room on the disk/,
+    'ERROR: unable to write data: [Errno 28] No space left on device': /room on the disk/, "ENOENT: no such file or directory, mkdir 'E:\\private video films'": /save folder/, 'ERROR: [youtube] x: Private video. Sign in if you have been granted access to this video': /signed in/ };
+  await c.ev(`F.on.onLang('en'), 1`); const wrong = []; for (const [e, want] of Object.entries(TOLD)) { const said = await c.ev(`explain(${JSON.stringify(e)})`); if (!want.test(said)) wrong.push(`${e.slice(0, 60)}: ${said}`); }
+  ok('an error is explained by its own reason', !wrong.length, wrong.join(' | '));
+  await c.ev(`F.on.onMediaUrl('https://www.tiktok.com/foryou'), 1`); await sleep(200); const feed = await c.ev(`[document.getElementById('perrT').textContent, document.getElementById('perrD').hidden].join()`); ok('the front page of TikTok: what to do is said at once', /^This is TikTok's feed.*,true$/.test(feed), feed);
+  const cutOff = []; for (const lang of LANGS) { await c.ev(`F.on.onLang('${lang}'), F.jobs = ["Sign in to confirm you're not a bot", 'Private video', 'Requested format', 'x'].map((error, i) => ({ id: 'e' + i, kind: 'video', url: 'https://x.test/', title: 'film', state: 'error', error, pct: 0 })), F.on.onMedia(), 1`); await sleep(300);
+    cutOff.push(...JSON.parse(await c.ev(`JSON.stringify([...document.querySelectorAll('.job .st')].filter(e => e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight + 1).map(e => e.textContent))`))); await shot(c, 'looks-downloader-' + lang); }
+  ok('all of it can be read in the row', !cutOff.length, cutOff.join(' | '));
   c.close();
 }
 
