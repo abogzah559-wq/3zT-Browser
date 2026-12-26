@@ -42,7 +42,9 @@ jobs:
       - run: node tests/downloads.mjs
       - run: node tests/songid.mjs
       - run: node tests/adblock.mjs
+      - run: node tests/addresses.mjs
       - run: node tests/crx.mjs
+      - run: node tests/extensions.mjs
       - run: node tests/history.mjs
       - run: node tests/stores.mjs
       - run: node tests/updater.mjs

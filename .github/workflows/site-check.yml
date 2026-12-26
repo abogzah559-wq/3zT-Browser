@@ -3,7 +3,7 @@ name: Site check (3zT vs Chrome on widely used websites)
 on:
   workflow_dispatch:
   push:
-    branches: ['check/dark-sites*', 'check/social*']   # only the dark mode on them, or the TikTok layout on TikTok
+    branches: ['check/dark-sites*', 'check/social*', 'check/real*']   # only the dark mode on them, the TikTok layout on TikTok, or what 3zT does on them and extensions of the store
 
 permissions:
   contents: read
@@ -25,6 +25,25 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: social, path: tests/out/ }
+
+  real:
+    name: What 3zT does on them, and well-known extensions of the store
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref_name, 'check/real')
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/electron
+      - env:
+          TZT_PROFILE: ${{ runner.temp }}\profile
+        run: node tests/real.mjs electron-bin/electron.exe .
+      - if: always()
+        env:
+          TZT_PROFILE: ${{ runner.temp }}\profile-extensions
+        run: node tests/known-extensions.mjs electron-bin/electron.exe .
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: real, path: tests/out/ }
 
   dark:
     if: github.event_name == 'workflow_dispatch' || startsWith(github.ref_name, 'check/dark-sites')

@@ -1,7 +1,7 @@
 name: Keys, clicks and closing
 
 # What somebody does with the browser, pressed and clicked as they would: every shortcut, the first look at the bookmarks,
-# links and pop-ups, its own pages, and the ways it closes. Part of the quick checks and of every release.
+# its bar, tabs and windows, links and pop-ups, its own pages, the store of extensions, and the ways it closes. Part of the quick checks and of every release.
 
 on:
   workflow_call:
@@ -22,9 +22,15 @@ jobs:
           - { id: firsttiles, name: The bookmarks and their icons in the first picture, run: node tests/firsttiles.mjs . }
           - { id: blocking, name: Links and pop-ups, run: node tests/blocking.mjs electron-bin/electron.exe . }
           - { id: controls, name: Pages of the browser, run: node tests/controls.mjs electron-bin/electron.exe . }
+          - { id: bar, name: 'The address bar, tabs and side windows', run: node tests/bar.mjs electron-bin/electron.exe . }
+          - { id: newtab, name: The new tab page and the lists, run: node tests/newtab.mjs electron-bin/electron.exe . }
+          - { id: asks, name: What a page asks before it is left, run: node tests/asks.mjs . }
+          - { id: windows, name: Windows and what comes back, run: node tests/windows.mjs . }
+          - { id: tabs, name: What a tab goes through, run: node tests/tabs.mjs . }
+          - { id: webstore, name: The Chrome Web Store, run: git fetch -q --depth=1 origin tag v0.25.1; git worktree add -q last v0.25.1; node tests/webstore.mjs electron-bin/electron.exe . last }
           - { id: disk, name: Pages opened from the disk, run: node tests/disk.mjs electron-bin/electron.exe . }
           - { id: pages, name: What 3zT does beside a page, run: node tests/pages.mjs electron-bin/electron.exe . }
-          - { id: ending, name: Files that cannot be read, Windows shut down, run: node tests/ending.mjs . }
+          - { id: ending, name: 'Files that cannot be read, Windows shut down', run: node tests/ending.mjs . }
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/electron
