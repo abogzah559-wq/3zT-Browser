@@ -26,10 +26,10 @@
       used.add(i); data[i * 4 + (r >>> 24) % 3] ^= 1;
     }
   };
-  const offPage = c => !!c && (typeof OffscreenCanvas !== 'undefined' && c instanceof OffscreenCanvas || !c.isConnected);
+  const offscreen = c => typeof OffscreenCanvas !== 'undefined' && c instanceof OffscreenCanvas, offPage = c => !!c && (offscreen(c) || !c.isConnected);
   const C2D = window.CanvasRenderingContext2D && CanvasRenderingContext2D.prototype;
   const getImageDataOrig = C2D && C2D.getImageData;   // (before it is wrapped: the copy below is changed only once)
-  wrap(C2D, 'getImageData', orig => ({ getImageData() {
+  for (const P of [C2D, window.OffscreenCanvasRenderingContext2D && OffscreenCanvasRenderingContext2D.prototype]) wrap(P, 'getImageData', orig => ({ getImageData() {
     const img = orig.apply(this, arguments);
     try { if (offPage(this.canvas) && img.width * img.height <= 1048576) touch(img.data, img.width, img.height); } catch (e) {}
     return img;
@@ -40,11 +40,11 @@
     const t = document.createElement('canvas'); t.width = w; t.height = h;
     const x = t.getContext('2d'); x.drawImage(c, 0, 0);
     const img = getImageDataOrig.call(x, 0, 0, w, h); touch(img.data, w, h); x.putImageData(img, 0, 0);
-    return t;
+    if (!offscreen(c)) return t;
+    const o = new OffscreenCanvas(w, h); o.getContext('2d').drawImage(t, 0, 0); return o;
   };
-  const HC = window.HTMLCanvasElement && HTMLCanvasElement.prototype;
-  for (const key of ['toDataURL', 'toBlob']) wrap(HC, key, orig => ({ [key]() {
-    try { if (!this.isConnected) { const t = copyOf(this); if (t) return orig.apply(t, arguments); } } catch (e) {}
+  for (const [C, key] of [[window.HTMLCanvasElement, 'toDataURL'], [window.HTMLCanvasElement, 'toBlob'], [window.OffscreenCanvas, 'convertToBlob']]) wrap(C && C.prototype, key, orig => ({ [key]() {
+    try { if (offPage(this)) { const t = copyOf(this); if (t) return orig.apply(t, arguments); } } catch (e) {}
     return orig.apply(this, arguments);
   } })[key]);
   // sound rendered offline (never heard): a tiny change to a few samples of its result
@@ -61,4 +61,5 @@
   };
   const AB = window.AudioBuffer && AudioBuffer.prototype;
   wrap(AB, 'getChannelData', orig => ({ getChannelData(ch) { const d = orig.apply(this, arguments); try { nudge(this, ch, d); } catch (e) {} return d; } }).getChannelData);
+  wrap(AB, 'copyFromChannel', orig => ({ copyFromChannel(to, ch) { try { if (rendered.has(this)) this.getChannelData(ch); } catch (e) {} return orig.apply(this, arguments); } }).copyFromChannel);   // (the same changed ones)
 })

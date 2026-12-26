@@ -29,6 +29,7 @@ const { site: siteOf } = require('./domains');
 const YTRULES = require('./ytrules');
 const WINDOWS = require('./default-browser');
 const DARK = require('./darkmode');
+const DISK = require('./diskpages');
 const TINT = require('./striptint');
 const { UiState } = require('./uistate');
 const { Bookmarks } = require('./bookmarks');
@@ -45,8 +46,8 @@ app.commandLine.appendSwitch('disable-background-networking');   // no hidden Ch
 // (smart inversion: text and backgrounds are flipped, photos are kept as they are)
 const DARK_PAGES = early.darkPages !== false;
 // a page closes itself only where Chrome lets it (a script opened it, or it is the first page of its tab: Electron lets every
-// page); and Chromium's own "dark mode for web contents"
-app.commandLine.appendSwitch('blink-settings', 'allowScriptsToCloseWindows=false' + (DARK_PAGES ? ',forceDarkModeEnabled=true' : ''));
+// page); a page from the disk has no way into other pages (diskpages.js); and Chromium's own "dark mode for web contents"
+app.commandLine.appendSwitch('blink-settings', 'allowUniversalAccessFromFileURLs=false,allowScriptsToCloseWindows=false' + (DARK_PAGES ? ',forceDarkModeEnabled=true' : ''));
 const PAGE_BG = DARK_PAGES ? '#18181c' : '#ffffff';   // what shows while a page is still loading
 const FAST = early.perfMode === 'fast';   // "very fast browsing": speed first, more RAM/CPU is fine
 if (FAST) {
@@ -83,7 +84,8 @@ process.on('uncaughtException', err => logError('uncaught', err));
 process.on('unhandledRejection', err => logError('unhandled', err));
 
 // the downloader's preview of sites that only send their video with their own headers (TikTok): see downloaderwin.js
-protocol.registerSchemesAsPrivileged([{ scheme: 'ztpv', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } }]);
+protocol.registerSchemesAsPrivileged([{ scheme: 'ztpv', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } },
+  { scheme: 'ztl', privileges: { standard: true, secure: true, stream: true, bypassCSP: true, corsEnabled: true } }]);   // (diskpages.js)
 
 /* ---------- paths ---------- */
 const SRC = __dirname;
@@ -434,7 +436,7 @@ function newWindow({ like, ...opts } = {}) {
 }
 
 /* ---------- links that belong to another program ---------- */
-const WEB_SCHEMES = new Set(['http', 'https', 'file', 'about', 'data', 'blob', 'chrome-extension', 'devtools', 'chrome', 'ws', 'wss', 'filesystem']);
+const WEB_SCHEMES = new Set(['http', 'https', 'file', 'about', 'data', 'blob', 'chrome-extension', 'devtools', 'chrome', 'ws', 'wss', 'filesystem', 'ztl']);
 function isExternalUrl(u) {
   const m = /^([a-z][a-z0-9+.-]*):/i.exec(u || ''); if (!m) return false;
   const s = m[1].toLowerCase();
@@ -496,10 +498,13 @@ function makeView(tab, fromOpener) {
   wc.ipc.on('ext:closeSelf', () => { if (tab.view === view && /^chrome-extension:/.test(wc.getURL())) tab.win.closeTab(tab.id); });   // (preload-newtab.js)
   // links for other programs (mailto:, discord://, steam://...) go to Windows, like in Chrome
   wc.on('will-frame-navigate', d => {
+    if (d.defaultPrevented) return;   // (diskpages.js)
     if (isExternalUrl(d.url)) { d.preventDefault(); openExternalAsk(tab, d.url); }
     else if (!webOpen && d.isMainFrame && !isInternal(d.url)) { d.preventDefault(); loadInto(tab, d.url); }
   });
   wc.setWindowOpenHandler(d => {
+    const url = DISK.open(d.url, wc.getURL());   // (none: a page of ours opens for nobody else)
+    if (url !== d.url) { if (url) tab.win.createTab(url, { after: tab.id }); return { action: 'deny' }; }
     if (isExternalUrl(d.url)) { openExternalAsk(tab, d.url); return { action: 'deny' }; }
     const pop = popupCheck(tab, d);
     if (pop.verdict === 'block') { popupBlocked(tab, d.url); return { action: 'deny' }; }
@@ -541,7 +546,7 @@ function makeView(tab, fromOpener) {
   const nav = (e, url, inPage) => {
     if (url && url !== 'about:blank') tab.committed = true;
     if (wc.getURL() === 'view-source:' + url) url = wc.getURL();   // (the event leaves that out)
-    if (!inPage) { tab.failed = false; tab.mediaSeen = false; tab.readerable = false; tab.navSeq = (tab.navSeq || 0) + 1; }   // a new document: it reports its own videos / article again
+    if (!inPage) { tab.failed = false; tab.mediaSeen = false; tab.readerable = false; tab.capture = false; tab.navSeq = (tab.navSeq || 0) + 1; }   // a new document: it reports its own videos / article again
     tab.media = knownMediaPage(url);
     const wasFlush = isNewtab(tab.url);
     tab.url = url; tab.trail = undefined;
@@ -562,12 +567,12 @@ function makeView(tab, fromOpener) {
   wc.on('did-redirect-navigation', popHop);
   wc.on('did-start-navigation', d => {
     popHop(d);
-    if (d.isMainFrame && !d.isSameDocument) { tab.blocked = 0; tab.permDenied = null; tab.typed = false; tab.capture = false; cancelPermissionsOf(tab); tab.win.pushState(); }
+    if (d.isMainFrame && !d.isSameDocument) { tab.blocked = 0; tab.permDenied = null; cancelPermissionsOf(tab); tab.win.pushState(); }
   });
   wc.on('dom-ready', () => { if (isNewtab(tab.url)) wc.send('strip', overNewtab(tab.win)); tab.siteFontKey = null; applySiteFont(tab); translateOnLoad(tab); });
   wc.on('did-navigate-in-page', (e, url, isMain) => { if (isMain) nav(e, url, true); });
   wc.on('audio-state-changed', upd);
-  wc.on('context-menu', (e, p) => MENUS.page(tab, p));
+  wc.on('context-menu', (e, p) => { for (const k of ['linkURL', 'srcURL']) p[k] = DISK.open(p[k], wc.getURL()); MENUS.page(tab, p); });
   wc.on('input-event', (e, i) => { if (NOTES.press(i)) tab.win.note.away(); if (extPopup && (i.type === 'mouseDown' || i.type === 'keyDown')) closeExtPopup(); });
   wc.on('before-input-event', (e, input) => { if (MENUS.key(tab.win, input) || DRAG.key(input) || COMMANDS.key(tab.win, input)) e.preventDefault(); });
   COMMANDS.wheel(wc, () => tab.win);
@@ -1305,8 +1310,14 @@ function setupPasswordIpc() {
     try { await shell.trashItem(file); return true; } catch (err) { return false; }
   });
   ipcMain.handle('tr:batch', async (e, texts, tl) => {
-    if (!tabOfWc(e.sender) || !Array.isArray(texts)) return [];
-    return trBatch(texts.slice(0, 400).map(x => String(x).slice(0, 5000)), tl === 'en' ? 'en' : 'ar', e.sender.session);
+    const t = tabOfWc(e.sender); if (!t || !Array.isArray(texts)) return [];
+    const out = await trBatch(texts.slice(0, 400).map(x => String(x).slice(0, 5000)), tl === 'en' ? 'en' : 'ar', e.sender.session);
+    if (out.some(Boolean)) t.trDone = t.navSeq;
+    else if (t.trDone !== t.navSeq && t.translateSite && tabOfWc(e.sender) === t) {   // nothing came for this page: it is not translated
+      t.translateSite = null; e.sender.send('tr:stop'); t.win.pushState();
+      t.win.note.say(T('ما قدرت أترجم الصفحة. تأكد من الإنترنت.', 'Could not translate the page. Check your internet.'));
+    }
+    return out;
   });
   ipcMain.on('yt:restricted', (e, url) => { const t = tabOfWc(e.sender); if (t && SITES.isYTAny(SITES.senderHost(e))) ytRestricted(t, String(url || '')); });
 }
@@ -1775,7 +1786,7 @@ function setupIpc() {
   });
   ipcMain.handle('lang:get', () => settings.data.lang);
   ipcMain.handle('tasks:get', e => (internalPage(e) ? taskRows() : null));
-  ipcMain.on('tab:typed', (e, v) => { const t = tabOfWc(e.sender); if (t && e.senderFrame === e.sender.mainFrame) t.typed = v === true; });
+  ipcMain.on('tab:typed', (e, v) => { const t = tabOfWc(e.sender), f = e.senderFrame; if (t && f) (t.typed ||= new Set())[v === true ? 'add' : 'delete'](f.frameToken); });   // (each document has its own: it goes with it)
   ipcMain.handle('tasks:sleep', (e, id) => {
     if (!internalPage(e)) return false;
     const t = allTabs().find(x => x.id === id); if (!t) return false;

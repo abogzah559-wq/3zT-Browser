@@ -10,6 +10,7 @@ const { settings } = require('./settings');
 const { hostOf } = require('./urls');
 const { site } = require('./domains');
 const Kept = require('./kept');
+const DISK = require('./diskpages');
 
 const FIREFOX_UA = process.platform === 'win32'
   ? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:145.0) Gecko/20100101 Firefox/145.0'
@@ -25,11 +26,11 @@ module.exports = host => {
 /* ---------- the page a request is for ----------
    What every web contents shows, noted when it changes: asking its frame for each request costs more than the blocker.
    next: the page on its way. Its first requests can come before the word that it has opened, and say where they are from. */
-const pages = new Map();   // web contents id -> { url, next }
+const pages = new Map();   // web contents id -> { url, next, disk }   (disk: a page from the disk, or not known yet: diskpages.js)
 app.on('web-contents-created', (e, wc) => {
-  const at = { url: '', next: '' }, id = wc.id; pages.set(id, at);
-  wc.on('did-navigate', (e2, url) => { at.url = /^https?:/i.test(url) ? url : ''; at.next = ''; });
-  wc.on('did-stop-loading', () => { at.next = ''; });
+  const at = { url: '', next: '', disk: true }, id = wc.id; pages.set(id, at);
+  wc.on('did-navigate', (e2, url) => { at.url = /^https?:/i.test(url) ? url : ''; at.next = ''; at.disk = DISK.watched(url); });
+  wc.on('did-stop-loading', () => { at.next = ''; at.disk = DISK.watched(wc.getURL()); });
   wc.once('destroyed', () => pages.delete(id));
 });
 function pageOf(d) {
@@ -109,7 +110,8 @@ function listen(ses) {
   s.every = every;
   ses.webRequest.onBeforeSendHeaders(every ? { urls: WEB } : { urls: WEB, types: ['mainFrame', 'subFrame'] }, (d, cb) => {
     const h = d.requestHeaders;
-    if (s.bare.delete(d.id)) listen(ses);
+    const read = s.bare.get(d.id); if (s.bare.delete(d.id)) listen(ses);
+    if (read && /^(application\/json|text\/plain),/.test(h.Accept)) return cb({ cancel: true });   // (a page from the disk takes a website's scripts, not its data: diskpages.js)
     if (d.resourceType === 'mainFrame' && h['Sec-Purpose'] && leaves(d, h)) return cb({ cancel: true });   // (what a page loads ahead for itself, scripts for the next one, is its own business)
     if (SIGNIN_HOST.test(hostOf(d.url))) {
       h['User-Agent'] = FIREFOX_UA;
@@ -131,8 +133,13 @@ return {
   FIREFOX_UA, SIGNIN_HOST, posted, askHints, hintsFor,
   watch(ses) {
     const s = { every: null, signIn: null, bare: new Kept(50) }; states.set(ses, s); listen(ses);
-    ses.webRequest.onBeforeRequest({ urls: [...WEB, 'ws://*/*', 'wss://*/*'] }, (d, cb) => {
-      if (bare(d)) { s.bare.set(d.id, 1); listen(ses); setTimeout(() => { if (s.bare.delete(d.id)) listen(ses); }, 5000); }   // (one that is stopped never gets to its headers)
+    DISK.watch(ses);
+    ses.webRequest.onBeforeRequest({ urls: [...WEB, 'ws://*/*', 'wss://*/*', 'file:///*', 'ztl://*/*'], excludeUrls: [DISK.ours + '*'] }, (d, cb) => {
+      const at = pages.get(d.webContentsId), web = d.url.startsWith('http') || d.url.startsWith('ws');
+      if (!web && at && d.resourceType === 'mainFrame') at.disk = true;   // (its first requests can come before the word that it has opened)
+      if (!web || at && at.disk) { const a = DISK.request(d); if (!web || a.redirectURL) return cb(a); }
+      const read = at && at.disk && d.resourceType === 'script';
+      if (read || bare(d)) { s.bare.set(d.id, read); listen(ses); setTimeout(() => { if (s.bare.delete(d.id)) listen(ses); }, 5000); }   // (one that is stopped never gets to its headers)
       before(d, cb);
     });
   },

@@ -7,8 +7,8 @@ import path from 'node:path';
 import { ok, report } from './lib/report.mjs';
 
 const require = createRequire(import.meta.url), load = Module._load, dir = fs.mkdtempSync(path.join(os.tmpdir(), '3zt-limits-'));
-Module._load = (name, ...a) => (name === 'electron' ? { app: { getPath: () => dir, getAppMetrics: () => [], getVersion: () => '0' }, ipcMain: { handle: (name, f) => { asked[name] = f; } }, powerMonitor: { getSystemIdleTime: () => (looks++, away) } } : load(name, ...a));
-const asked = {}, sleep = ms => new Promise(r => setTimeout(r, ms)); let looks = 0, away = 100;
+Module._load = (name, ...a) => (name === 'electron' ? { app: { getPath: () => dir, getAppMetrics: () => [], getVersion: () => '0' }, ipcMain: { handle: (name, f) => { asked[name] = f; } }, powerMonitor: { getSystemIdleTime: () => (looks++, away) }} : load(name, ...a));
+const asked = {}, sleep = ms => new Promise(r => setTimeout(r, ms)); let looks = 0, away = 100, questions = 0, answer;
 const Kept = require('../src/kept.js');
 
 const k = new Kept(200); for (let i = 0; i < 100000; i++) k.set('k' + i, i);
@@ -22,6 +22,11 @@ ok('and what is put in again counts as new', k.get('again') === 2 && k.size === 
   console.warn = () => {}; fs.promises.readFile = async f => { if (!tries++) throw new Error('busy'); return f.endsWith('.js') ? 'module.exports = { filterCompactRules: () => ["one"] }' : '[]'; };
   const got = [await want(), await want()]; fs.promises.readFile = readFile; console.warn = warn;
   ok('cookie popups: the next page has its rules after a file could not be read', String(got) === 'none,one', got.join(', ')); }
+
+/* what a server says about a video is kept for a while; that it is in trouble is not */
+const { sbSegments, rydVotes } = require('../src/features.js'), web = { fetch: async () => { questions++; return answer; } }, ask = async (f, status, ok = false) => { questions = 0; answer = { ok, status, json: async () => ({ dislikes: 5, likes: 7 }) }; const v = await f(); await f(); return [questions, JSON.stringify(v)].join(' '); };
+const said = []; for (const f of [n => () => sbSegments('abcdefghij' + n, ['sponsor'], web), n => () => rydVotes('abcdefghij' + n, web)]) said.push(await ask(f(1), 503), await ask(f(1), 429), await ask(f(1), 404), await ask(f(2), 200, true));
+ok('a server in trouble is asked again the next time, one with an answer is not', said.join() === '2 [],2 [],1 [],1 [],2 null,2 null,1 null,1 {"dislikes":5,"likes":7}', said.join());
 
 /* a page that waits for somebody to come back: looked for while it waits, and no longer */
 require('../src/presence.js')({ internalPage: () => true }); let came = 0; const page = { url: 'new', isDestroyed: () => false, getURL() { return this.url; } }, waits = () => asked['user:back']({ sender: page }).then(() => { came++; });

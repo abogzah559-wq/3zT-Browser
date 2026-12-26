@@ -22,12 +22,13 @@ const MIN_W = 240, MIN_H = 136;
 // kept in one string: used for the first pick and again by the small check that follows a video the site replaces
 // the video is rounded itself too: Windows can hand a video that fills the window straight to the graphics card
 // (an overlay), which skips the window's own round corners
+const OURS = `s => { try { return s.cssRules[0].selectorText === '[data-zpip]'; } catch (e) { return false; } }`;
 const LIB = String.raw`
   const CSS = '[data-zpip]{position:fixed!important;inset:0!important;width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;min-width:0!important;min-height:0!important;margin:0!important;padding:0!important;border:0!important;border-radius:${R}px!important;transform:none!important;translate:none!important;scale:none!important;rotate:none!important;filter:none!important;clip-path:none!important;mask:none!important;opacity:1!important;visibility:visible!important;display:block!important;object-fit:contain!important;background:#000!important;box-shadow:none!important;outline:0!important;z-index:2147483647!important}'
     + '[data-zpip]::backdrop{background:#000!important}'
     + 'html[data-zpip-on],html[data-zpip-on] body{overflow:hidden!important}'
     + 'video[data-zpip]::-webkit-media-controls{display:none!important}';
-  const ours = s => { try { return s.cssRules.length > 0 && s.cssRules[0].selectorText === '[data-zpip]'; } catch (e) { return false; } };
+  const ours = ${OURS};
   const addSheet = () => {
     try {
       if (document.adoptedStyleSheets.some(ours)) return;
@@ -96,7 +97,7 @@ const UNMARK_JS = pause => `(() => { try {
     el.removeAttribute('data-zpip');
   }
   document.documentElement.removeAttribute('data-zpip-on');
-  try { document.adoptedStyleSheets = document.adoptedStyleSheets.filter(s => { try { return !(s.cssRules.length > 0 && s.cssRules[0].selectorText === '[data-zpip]'); } catch (e) { return true; } }); } catch (e) {}
+  try { document.adoptedStyleSheets = document.adoptedStyleSheets.filter(s => !(${OURS})(s)); } catch (e) {}
   document.querySelectorAll('style[data-zpip-style]').forEach(s => s.remove());
   return true;
 } catch (e) { return false; } })()`;
@@ -171,8 +172,9 @@ module.exports = function createPip(o) {
   const usable = tab => !!(tab && tab.view && !tab.view.webContents.isDestroyed() && tab.win && !tab.win.win.isDestroyed() && tab.win.tabs.includes(tab));
   async function enter(tab, x, y) {
     if (entering || !usable(tab)) return 'none';
-    entering = true;
-    try { return await open(tab, x, y); } finally { entering = false; }
+    entering = true; const wc = tab.view.webContents; let gone;
+    try { return await Promise.race([open(tab, x, y), new Promise(done => wc.once('destroyed', gone = () => done('none')))]); }   // (a page closed meanwhile never answers)
+    finally { entering = false; wc.off('destroyed', gone); }
   }
   async function open(tab, x, y) {
     const wc = tab.view.webContents;
@@ -183,12 +185,12 @@ module.exports = function createPip(o) {
       if (r) { hit = { f, r }; break; }
     }
     if (!hit) return 'none';
-    if (!usable(tab) || tab.view.webContents !== wc || cur) { for (const f of frames(wc)) await run(f, UNMARK_JS(false)); return 'none'; }   // closed or moved meanwhile
     // inside an embedded player: each frame around it shows only that player
     for (let f = hit.f, info = hit.r; alive(f) && f.parent; f = f.parent) {
       info = await run(f.parent, FRAME_JS(info.w, info.h, f.url));
       if (!info) break;
     }
+    if (!usable(tab) || tab.view.webContents !== wc || cur) { for (const f of frames(wc)) await run(f, UNMARK_JS(false)); return 'none'; }   // closed or moved meanwhile
 
     const b = startBounds();
     const win = new BaseWindow(Object.assign({
