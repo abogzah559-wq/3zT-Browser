@@ -1401,7 +1401,10 @@ function setupDownloadIpc() {
 }
 
 /* ---------- passwords ---------- */
-const pwOffers = new Map();
+const pwOffers = new Kept(20);
+/* another password than the saved one can be a slip of the finger: has the site taken it? Its next page is there (or two
+   seconds went by in one that stays), and no box for a password is left */
+const taken = wc => new Promise(r => setTimeout(r, 2000)).then(() => wc.executeJavaScriptInIsolatedWorld(990, [{ code: `![...document.querySelectorAll('input[type=password]')].some(x => x.checkVisibility({ visibilityProperty: true, opacityProperty: true }))` }])).catch(() => false);
 function setupPasswordIpc() {
   // web pages (top frame of a normal tab) — the origin comes from Chromium, never from the page
   const pageOrigin = e => {
@@ -1426,7 +1429,7 @@ function setupPasswordIpc() {
     const p = await passwords().catch(() => null); if (!p || !p.encrypted) return;   // (nothing can be saved: nothing is offered)
     const un = String(a.username || '').slice(0, 256);
     const ex = p.find(o, un), old = ex && p.reveal(ex.id);
-    if (old === a.password) return;
+    if (old === a.password || (old && !a.change && !(await taken(wc)))) return;
     const id = require('crypto').randomUUID();
     pwOffers.set(id, { origin: o, username: un, password: a.password, update: !!ex });
     setTimeout(() => pwOffers.delete(id), 120000);

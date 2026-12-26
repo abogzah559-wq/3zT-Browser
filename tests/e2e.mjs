@@ -708,10 +708,10 @@ async function nextPage() {
 /* a password is offered to be kept, and is there with the first click in the box the next time */
 async function passwordBox() {
   const form = '<title>in</title><form action=/in style="padding:60px"><input name=user autocomplete=username><input name=pass type=password><button>go</button></form>';
-  // (/strict: a site that allows no HTML from text and no style of others)
+  // (a wrong password: the same form again. /strict: a site that allows no HTML from text and no style of others)
   const srv = http.createServer((q, r) => {
     r.setHeader('Content-Type', 'text/html'); if (q.url.startsWith('/strict')) r.setHeader('Content-Security-Policy', "default-src 'self'; require-trusted-types-for 'script'; style-src 'none'");
-    r.end(q.url.startsWith('/in') ? '<title>welcome</title>' : q.url.startsWith('/dialog') ? `<title>in</title><dialog id=d style="width:420px;height:300px">${form}</dialog><script>d.showModal()</script>` : form + (q.url.startsWith('/faded') ? '<style>html > div { opacity: 0 !important }</style>' : ''));
+    r.end(/^\/in(?!.*mistyped)/.test(q.url) ? '<title>welcome</title>' : q.url.startsWith('/dialog') ? `<title>in</title><dialog id=d style="width:420px;height:300px">${form}</dialog><script>d.showModal()</script>` : form + (q.url.startsWith('/faded') ? '<style>html > div { opacity: 0 !important }</style>' : ''));
   }).listen(8794, '127.0.0.1'), at = 'http://127.0.0.1:8794';
   try {
     await go('3zt://passwords', true); const p = await connect(await find('passwords.html', 30)), can = await p.ev(`tzt.pwList().then(l => l.encrypted)`); p.close();
@@ -745,6 +745,20 @@ async function passwordBox() {
     c = await visit('/both'); await press(c, '[name=user]'); await sleep(500); await c.ev(`document.forms[0].pass.focus(), 1`); await sleep(600); const both = await shown(c); ok('going from the name to the password the list stays', both); c.close();
     await t.ev(`ui.send('tab', 'activate', S.tabs.find(x => x.url === '${at}/before').id), 1`); await sleep(500); await press(early, '[name=user]'); await sleep(900); const known = await choose(early);
     ok('a page that was open before knows what was saved since', known === 'someone a-secret-of-the-test', known); early.close();
+
+    // what is offered to be kept
+    const toast = () => t.ev(`!$('toast').hidden && $('toast').textContent`), clear = () => t.ev(`hideToast(), 1`);
+    const enter = async (name, pass) => { c = await visit('/login?' + name + pass); await c.ev(`document.forms[0].user.value = '${name}', document.forms[0].pass.value = '${pass}', 1`); await press(c, 'button'); return poll(() => c.ev(`location.pathname === '/in'`), 6000, 60); };
+    const saved = async name => { await go('3zt://passwords', true); const p = await connect(await find('passwords.html', 30)); await sleep(500); const v = await p.ev(`tzt.pwList().then(async l => { const e = l.entries.find(x => x.username === '${name}'); return e ? tzt.pwReveal(e.id) : 'none'; })`); p.close(); return v; };
+    await clear(); const sent = await enter('someone', 'mistyped'), slip = await poll(toast, 4000, 100); ok('a password the site did not take is not offered in place of the saved one', sent && !slip, String(slip || 'nothing offered')); c.close();
+    await clear(); await enter('someone', 'the-new-one'); const next = await poll(toast, 6000, 100); await t.ev(`document.querySelector('#toast button').click(), 1`); await sleep(400); c.close(); const kept = await saved('someone');
+    ok('one it took is', /someone/.test(next || '') && kept === 'the-new-one', `${next} → ${kept}`);
+    await clear(); c = await visit('/self'); await c.ev(`document.forms[0].pass.focus(), 1`); await sleep(800); await c.ev(`document.forms[0].user.value = 'nobody', document.forms[0].pass.value = 'x', document.forms[0].requestSubmit(), 1`);
+    const self = await poll(toast, 2500, 100); ok('only what you did yourself is offered', !self && await c.ev(`location.pathname === '/in'`), String(self || 'nothing offered')); c.close();
+    for (let i = 10; i < 20; i++) { await clear(); await enter('person-' + i, 'pass-' + i); await poll(toast, 6000, 60); await t.ev(`document.querySelector('#toast button').click(), 1`); c.close(); }
+    c = await visit('/many'); await press(c, '[name=user]'); await sleep(900); const [mx, my] = JSON.parse(await c.ev(`(r => JSON.stringify([r.left + 60, r.bottom + 150]))(document.forms[0].user.getBoundingClientRect())`));
+    await c.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: mx, y: my, deltaX: 0, deltaY: 3000 }); await sleep(900); const last = await choose(c, '[name=user]', 4 + 340 - 30);
+    ok('with eleven accounts the last one is reached too', last === 'person-19 pass-19', last);
     await t.ev(`S.tabs.filter(x => x.url.startsWith('${at}')).forEach(x => ui.send('tab', 'close', x.id)), 1`); c.close(); t.close();
   } finally { srv.close(); }
 }

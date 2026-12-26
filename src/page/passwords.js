@@ -80,23 +80,23 @@
   document.addEventListener('keydown', e => { if (e.key === 'Escape') hideMenu(); }, true);
   addEventListener('scroll', hideMenu, true);
 
-  /* offer to save: remember the user name across steps (sites that ask for the e-mail first) */
-  let lastUser = '';
-  try { lastUser = sessionStorage.getItem('__3zt_u') || ''; } catch (e) {}
+  /* offer to save: remember the user name across steps (sites that ask for the e-mail first), for 5 minutes: later it may be another one's turn */
+  let last = [0, ''];   // when, who
+  try { last = JSON.parse(sessionStorage.getItem('__3zt_u')) || last; } catch (e) {}
   document.addEventListener('change', e => {
     const el = e.target;
-    if (isUserish(el) && (looksLikeLogin(el) || pwFieldAfter(el)) && el.value) { lastUser = el.value; try { sessionStorage.setItem('__3zt_u', lastUser); } catch (x) {} }
+    if (isUserish(el) && (looksLikeLogin(el) || pwFieldAfter(el)) && el.value) { last = [Date.now(), el.value]; try { sessionStorage.setItem('__3zt_u', JSON.stringify(last)); } catch (x) {} }
   }, true);
   let offered = '';
   function offer(form) {
     const pws = [...(form || document).querySelectorAll('input[type=password]')].filter(p => p.value);
-    if (!pws.length) return;
+    if (!pws.length || !navigator.userActivation.isActive) return;   // (only what you did yourself just now)
     const pw = pws[pws.length - 1];               // on sign-up / change forms, the new password is the last one
     const user = userFieldBefore(pws[0]);
-    const username = (user && user.value) || lastUser || '';
+    const username = (user && user.value) || (Date.now() - last[0] < 300000 ? last[1] : '');
     const key = username + '\u0000' + pw.value;
     if (key === offered) return; offered = key;
-    ipcRenderer.send('pw:offer', { username, password: pw.value });
+    ipcRenderer.send('pw:offer', { username, password: pw.value, change: pws.length > 1 });
   }
   document.addEventListener('submit', e => offer(e.target), true);
   document.addEventListener('click', e => {
