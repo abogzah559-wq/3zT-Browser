@@ -174,8 +174,8 @@ delete it.
   its per-site switch).
 - **Pop-up ads:** a new tab or window that a page opens to another site is allowed only when it is the link or
   form that was clicked (or a sign-in window). Scripted pop-unders, including blank tabs that are redirected to an
-  ad afterwards, are closed quietly and counted by the ad blocker. Hosts marked `$popup` in the lists are always
-  refused.
+  ad afterwards, are closed quietly and counted by the ad blocker. A link you click opens also when the lists name
+  its website; only hosts they mark `$popup` are refused. "Off for this site" lets a site's pop-ups through as well.
 - **Empty ad slots are folded away**: when an ad's picture or frame is blocked, the box the page made for it
   is hidden together with wrappers that held nothing else. This also covers slots built by ad scripts served
   from rotating domains (an empty frame written next to a third-party script, with no picture or video in it
@@ -399,7 +399,7 @@ src/
   vendor/              Readability, tldts, Chrome Web Store support; Autoconsent (added at build time)
 scripts/               build_win.py, fetch_tools.mjs, fetch_autoconsent.mjs, make_app_bundle.py, sign-update.mjs, latest-json.mjs, check-commits.mjs
 tests/                 e2e.mjs, songid.mjs, social.mjs, social-layout.mjs, history.mjs, ytrules.mjs, update-test.mjs, upgrade.mjs, contract.mjs, startup.mjs, adblock.mjs, crx.mjs, dark.mjs, looks.mjs,
-                       style.mjs, faces.mjs, menus.mjs, frames.mjs, engine.mjs, downloads.mjs,
+                       style.mjs, faces.mjs, blocking.mjs, menus.mjs, frames.mjs, engine.mjs, downloads.mjs,
                        kill.mjs, leaks.mjs, dragging.mjs, rest.mjs, soak.mjs, media-tools.mjs, media-real.mjs, bench.mjs, speed.mjs, resources.mjs, dark-sites.mjs, site-check.mjs, site-report.mjs, fp-check.mjs; lib/ starts and stops browsers for them
 installer/             Inno Setup script, wizard images, in-app release notes (Arabic)
 ```
@@ -500,7 +500,8 @@ trackers.
   - `fonts.googleapis.com` and `fonts.gstatic.com`, only when you give the new tab page a font from its list
     (not the default one or one of your own) or open the list, which shows each font in its own letters.
 - Cookie-popup rules and the reader view run locally; nothing is sent anywhere.
-- Private windows keep no history, cookies or downloads list after they close.
+- Private windows keep no history, cookies or downloads list after they close, nor what was chosen for a site in
+  them; what they ask for (suggestions, translation, YouTube's extras) goes without the cookies of the other windows.
 
 ## Keyboard shortcuts
 
@@ -595,7 +596,7 @@ node tests/e2e.mjs node_modules\electron\dist\electron.exe .
 ```
 
 [`tests/adblock.mjs`](tests/adblock.mjs) checks the ad blocker's decisions on 200,000 addresses against a plain reading
-of the same lists, and [`tests/crx.mjs`](tests/crx.mjs) opens extension packages, damaged and hostile ones too.
+of the same lists, [`tests/blocking.mjs`](tests/blocking.mjs) what the browser then opens and refuses, and [`tests/crx.mjs`](tests/crx.mjs) opens extension packages, damaged and hostile ones too.
 [`tests/downloads.mjs`](tests/downloads.mjs) starts downloads of the same name in every order.
 [`tests/style.mjs`](tests/style.mjs) finds any colour, corner, shadow, text size or time that does not come from
 [`src/ui/tokens.css`](src/ui/tokens.css) (stylelint).
@@ -683,8 +684,8 @@ across runs.
   Google's Widevine CDM.
 - Google sign-in occasionally rejects Electron-based browsers ("Couldn't sign you in"). 3zT presents a
   Firefox user agent on Google's sign-in pages only, which Google normally accepts; retrying usually works.
-- The ad blocker applies host rules (with resource types) from EasyList / EasyPrivacy; path and cosmetic
-  rules are not applied.
+- The ad blocker applies host rules (with resource types) from EasyList / EasyPrivacy, and their exceptions for
+  one website or one address; other path rules and cosmetic rules are not applied.
 - Cookie-popup handling covers the consent managers supported by Autoconsent and runs in the top frame;
   dialogs rendered in third-party iframes may remain.
 - Passkey autofill in sign-in fields is not available.
