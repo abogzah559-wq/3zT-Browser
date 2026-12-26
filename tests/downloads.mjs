@@ -111,4 +111,10 @@ ok('three of a name at the last moment: three files', last.state === 'completed'
   ok('told to go on just as aria2 is about to end: it stays, and goes on', !ended && !r.paused && dl.ariaLive.has(r.id), `ended ${ended} times`);
   await dl.ariaAction(r, 'pause'); aria.call = async (m, ...a) => { if (m === 'unpause') throw new Error('no answer'); return call(m, ...a); }; await dl.ariaAction(r, 'resume', ses); await new Promise(y => timer(y, 200));
   ok('and ends all the same when it did not go on', ended === 1 && r.paused, `ended ${ended} times`); globalThis.setTimeout = timer; Object.assign(aria, { call, shutdown: end }); }
+/* the video downloader's folder is on a drive that was taken out (here: a path that cannot be made) */
+{ const said = {}, load2 = Module._load, { settings } = require('../src/settings.js'); let made = null; put('a-file'); put('film.mp4');
+  Module._load = (name, ...a) => (name === 'electron' ? { app: { getPath: () => dir, getVersion: () => '1', isPackaged: false }, ipcMain: { handle: (k, f) => { said[k] = f; }, on() {} } } : name === './media/engine' ? { MediaEngine: class { constructor(o) { made = o; } trimExisting() { throw new Error('no'); } } } : load2(name, ...a)); delete require.cache[require.resolve('../src/downloaderwin.js')];
+  require('../src/downloaderwin.js')({ dl: () => ({ get: () => ({ state: 'completed', path: at('film.mp4') }) }), isDownloads: () => true, wins: [] }).setup(); await said['media:trimFile']({ senderFrame: { url: '' }, sender: {} }, '1', {}); Module._load = load2;
+  settings.data.mediaDir = at('videos'); const own = made.outDir(); settings.data.mediaDir = path.join(at('a-file'), 'videos'); const gone = made.outDir(); settings.data.mediaDir = '';
+  ok('a folder for videos that is not there any more: they go to Downloads', own === at('videos') && gone === at('3zT') && made.outDir() === at('3zT'), `${own}, ${gone}`); }
 clearInterval(dl.ariaTimer); fs.rmSync(dir, { recursive: true, force: true }); process.exit(report('downloads'));
