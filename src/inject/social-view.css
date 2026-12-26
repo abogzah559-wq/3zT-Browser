@@ -34,7 +34,8 @@ html.tzt-placed #tzt-toggle {
 
 /* The up / down arrows (Instagram here, TikTok below): fixed at the far left of the screen, vertically centred,
    the same place whatever the video's shape */
-[data-tzt-nav] {
+[data-tzt-nav],
+html.tzt-placed [data-tzt-part="nav"] {
   position: fixed !important;
   left: 28px !important;
   right: auto !important;
@@ -121,19 +122,10 @@ html.tzt-placed [data-tzt-part="actions"] [data-e2e$="-count"] {
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
 }
 
-/* 3) Up / down arrows: fixed at the screen's left edge, in the middle; dark round buttons */
+/* 3) Up / down arrows: dark round buttons (their place: above) */
 html.tzt-placed [data-tzt-part="nav"] {
-  position: fixed !important;
   transition: none !important;   /* TikTok slides it: it would be caught half-way */
   animation: none !important;
-  left: 28px !important;
-  top: 50% !important;
-  right: auto !important;
-  bottom: auto !important;
-  transform: translateY(-50%) !important;
-  z-index: 2147482999 !important;
-  width: auto !important;
-  height: auto !important;
 }
 
 html.tzt-placed [data-tzt-part="nav"] button {
@@ -199,7 +191,7 @@ html.tzt-show-actions [data-tzt-ig="info"] > :last-child {
   pointer-events: auto;
 }
 
-/* Arrows: same place (common.css) and look as on TikTok */
+/* Arrows: same look as on TikTok */
 html.tzt-ig [data-tzt-nav] {
   display: flex !important;
   flex-direction: column !important;

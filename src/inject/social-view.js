@@ -214,7 +214,7 @@
   function paintToggle() {
     const shown = root.classList.contains('tzt-show-actions');
     toggle.innerHTML = shown ? ICON_HIDE : ICON_SHOW;
-    const label = shown ? 'إخفاء الأزرار' : 'إظهار الأزرار';
+    const label = RULES.en ? (shown ? 'Hide the buttons' : 'Show the buttons') : shown ? 'إخفاء الأزرار' : 'إظهار الأزرار';
     toggle.title = label;
     toggle.setAttribute('aria-label', label);
   }

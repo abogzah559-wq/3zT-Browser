@@ -84,7 +84,7 @@ function siteParts(h, out) {
     // the layout: its script gets the current names of TikTok's parts (kept up to date from GitHub, sociallayout.js)
     if (d.socialView !== false) {
       out.css += FEAT.code('socialCss');
-      out.view = FEAT.code('socialView').trim().replace(/;?$/, '') + '(' + JSON.stringify(host.socialRules()) + ');';
+      out.view = FEAT.code('socialView').trim().replace(/;?$/, '') + '(' + JSON.stringify({ ...host.socialRules(), en: d.lang === 'en' }) + ');';
     }
   }
   if (isYT(h)) {

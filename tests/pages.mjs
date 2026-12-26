@@ -120,5 +120,11 @@ const closeAll = async () => { await tb.ev(`ui.send('tab', 'new'), 1`); await sl
   ok('a hidden drawing and a sound are read back a little changed, by every way; one on the page as it is', v.canvas > 0 && v.offscreen > 0 && v.file > 0 && v.onThePage === 0 && v.sound && v.names, JSON.stringify(v)); c.close();
 }
 
+/* ---------- the eye button ---------- */
+{
+  await b.go(`http://tt.localhost:${PORT}/`); const c = await connect(await b.find('tt.localhost', 40)), title = () => c.ev(`(document.getElementById('tzt-toggle') || {}).title`);
+  ok("TikTok's eye button speaks the language of the browser", await poll(title, 15000) === 'Show the buttons', String(await title())); c.close(); await closeAll();
+}
+
 tb.close(); ok('the browser ends by itself', await b.quit(12000)); srv.close();
 process.exit(report('beside the page'));
