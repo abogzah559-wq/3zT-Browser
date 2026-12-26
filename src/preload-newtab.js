@@ -309,7 +309,7 @@ function website(page, fold) {
 
 /* ================= memory saver: a page holding text the user typed and has not sent, or one with such a frame, is not put
    to sleep (tabsleep.js, canSleep). Only the state change is reported, never the text. ================= */
-if (!(SUB && (CAPTCHA_FRAME || location.protocol === 'about:')) && !readerPage && !internal) {
+if (!(SUB && CAPTCHA_FRAME) && !readerPage && !internal) {
   const filled = new Set(); let typed = false;   // fields holding typed text
   const editable = el => el.isContentEditable || el.tagName === 'TEXTAREA' ||
     (el.tagName === 'INPUT' && !/^(button|submit|reset|checkbox|radio|range|color|file|image|hidden|search)$/i.test(el.type));
@@ -326,7 +326,7 @@ if (!(SUB && (CAPTCHA_FRAME || location.protocol === 'about:')) && !readerPage &
     visibilitychange: check
   };
   const listen = d => { for (const name in on) d.addEventListener(name, on[name], true); };
-  // a frame the page writes itself, as editors do, has no script of ours: it is listened to from here once you are in it
+  // a frame the page looked into before its page was there, as editors do, has no script of ours: it is listened to from here once you are in it
   const enter = () => { const f = document.activeElement; try { if (f.contentDocument && !f.contentWindow.forFrames) listen(f.contentDocument); } catch (e) {} };
   const begin = () => { listen(document); addEventListener('blur', enter); };
   begin(); new MutationObserver(begin).observe(document, { childList: true });   // (a page that writes itself anew loses them)
