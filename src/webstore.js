@@ -170,7 +170,8 @@ module.exports = {
   root,
   async start(h) {
     host = h; const loaded = await loadAll();
-    app.on('browser-window-focus', check); setInterval(check, 5 * HOUR); check();
+    // (when the start is over: a worker that is replaced while it starts may not run until the next start)
+    setTimeout(() => { app.on('browser-window-focus', check); setInterval(check, 5 * HOUR); check(); }, 20000);
     return loaded;
   }
 };

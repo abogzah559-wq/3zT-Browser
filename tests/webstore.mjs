@@ -1,7 +1,8 @@
 // Extensions in the real browser, with stand-ins on this computer for the Chrome Web Store and Google's update server:
 // installing and removing from the store's page, an update, what is saved in `storage.sync`, and who the store's page answers.
 //   node tests/webstore.mjs <3zT.exe | electron> [app folder] [the app folder of the release before]
-// With a release before, the extensions are installed and used in that one first; then this version opens the same profile.
+// With a release before, the extensions are installed and used in that one first, and it is ended from outside, as by an
+// installer; then this version opens the same profile.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -51,8 +52,12 @@ const until = (f, ms = 15000) => poll(f, ms, 200);
 const visit = async (url, find = url) => { await b.go(url); return connect(await b.find(find, 40)); };
 const own = async m => { const c = await visit(`chrome-extension://${m.id}/own.html`); await until(() => c.ev('document.readyState === "complete"')); return c; };
 const shop = async (m, name, manifest, more = '') => { const c = await visit(`${STORE}/?${new URLSearchParams({ id: m.id, n: name, m: JSON.stringify({ manifest_version: 3, ...manifest }), t: String(Date.now()) })}${more}`, u => u.startsWith(STORE + '/?id=' + m.id)); await until(() => c.ev('typeof said === "object"')); return c; };
-/* a real click, and the question it leads to */
-const click = async (c, what) => { const at = JSON.parse(await c.ev(`(r => JSON.stringify({ x: r.x + r.width / 2, y: r.y + r.height / 2 }))(document.getElementById('${what}').getBoundingClientRect())`)); for (const type of ['mousePressed', 'mouseReleased']) await c.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 }); };
+/* a real click (Chromium drops one that comes before the page is painted: then once more), and the question it leads to */
+const click = async (c, what) => {
+  const at = JSON.parse(await c.ev(`(r => JSON.stringify({ x: r.x + r.width / 2, y: r.y + r.height / 2 }))(document.getElementById('${what}').getBoundingClientRect())`));
+  await c.ev(`got = 0; onpointerup = () => { got = 1; }; 1`);
+  for (let i = 0; i < 5 && !await c.ev('got'); i++) { for (const type of ['mousePressed', 'mouseReleased']) await c.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 }); await until(() => c.ev('got'), 1000); }
+};
 const question = () => bar.ev(`(document.querySelector('dialog.ask') || {}).innerText || ''`);
 const answer = async yes => { const q = await until(question, 8000); await bar.ev(`document.querySelector('dialog.ask ${yes ? '.main, dialog.ask .risky' : 'div button:last-child'}').click(), 1`); return q; };
 const said = c => c.ev('said.join(" | ")');
@@ -64,13 +69,14 @@ await start(old);
 {
   // (its page is the same for both: an older release did not ask for a click, so a question is answered only if there is one)
   for (const [m, name] of [[K, 'Keeper'], [S, 'Steady'], [many, 'Many']]) { const c = await shop(m, name, { permissions: ['storage'] }); await click(c, 'add'); await answer(true); await until(async () => /install /.test(await said(c))); c.close(); }
-  const l = await until(async () => { const l = await has(); return /Keeper.*Steady/.test(l) && l; }); ok(`installed from the store's page${before ? ' in the release before' : ''}`, l === 'Keeper 1.0,Many 1.0,Steady 1.0', l);
+  const l = await until(async () => { const l = await has(); return /Keeper.*Many.*Steady/.test(l) && l; }) || await has(); ok(`installed from the store's page${before ? ' in the release before' : ''}`, l === 'Keeper 1.0,Many 1.0,Steady 1.0', l);
   const c = await own(K); await c.ev(`chrome.storage.sync.set({ colour: 'red' }).then(() => chrome.storage.local.set({ cache: 'local' }))`); await sleep(500); c.close();
   // (more than \`sync\` takes: an older release put it into \`local\`)
   const d = await own(many); if (before) await d.ev(`(async () => { for (let i = 0; i < 30; i++) await chrome.storage.sync.set({ ['k' + i]: 'x'.repeat(5000) }); })()`); else await d.ev(`chrome.storage.sync.set({ k7: 'x'.repeat(5000) })`); await sleep(500); d.close();
   if (before) await bar.ev(`ui.send('ext:pin', '${K.id}'), 1`);
 }
-await stop(); const ids = list(path.join(dir, 'webstore')).sort().join();
+if (before) { await sleep(3000); process.kill(b.pid, 'SIGKILL'); bar.close(); await b.stop(); } else await stop();
+const ids = list(path.join(dir, 'webstore')).sort().join();
 
 /* ---------- opened again: what was there, and then two updates ---------- */
 const stored = async (m, key, want) => { const c = await own(m), get = () => c.ev(`chrome.storage.local.get('${key}').then(x => String(x.${key}))`), v = await until(async () => { const v = await get(); return v === want && v; }, 8000) || await get(); c.close(); return v; };
@@ -79,7 +85,7 @@ await start(app);
 await stop();
 offer(K, '1.0.1', keeper('1.0.1')); offer(S, '2.0', plain('Steady', '2.0', { minimum_chrome_version: '999' }));
 await start(app);
-const l = await until(async () => { const l = await has(); return l === 'Keeper 1.0.1,Many 1.0,Steady 1.0' && l; }, 30000) || await has();
+const l = await until(async () => { const l = await has(); return l === 'Keeper 1.0.1,Many 1.0,Steady 1.0' && l; }, 60000) || await has();
 ok('one is updated by the last of its numbers; one whose new version does not load goes on as it was', l === 'Keeper 1.0.1,Many 1.0,Steady 1.0', l);
 await sleep(1000); ok('every one has its folder and one version in it', list(path.join(dir, 'webstore')).sort().join() === ids && list(path.join(dir, 'webstore', K.id)).join() === '1.0.1_0' && list(path.join(dir, 'webstore', S.id)).join() === '1.0_0', `${list(path.join(dir, 'webstore', K.id))} | ${list(path.join(dir, 'webstore', S.id))}`);
 {

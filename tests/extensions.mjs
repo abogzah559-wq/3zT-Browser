@@ -40,8 +40,9 @@ function user(settings = {}) {
       getExtension: id => loaded.get(id) || null, getAllExtensions: () => [...loaded.values()], removeExtension: id => { loaded.delete(id); }, on() {},
       async loadExtension(p) { const m = JSON.parse(read(path.join(p, 'manifest.json'))), why = u.cannotLoad(m); if (why) throw new Error(why); const e = { id: idOf(m, p), path: p, name: m.name, version: m.version, manifest: m }; loaded.set(e.id, e); return e; }
     };
+    let asks = 0, over; const timer = globalThis.setTimeout;   // (the end of the start does not take 20 seconds here)
     const fetch = async (url, o = {}) => {
-      if (/update2\/json$/.test(url)) return new Response(")]}'\n" + JSON.stringify({ response: { app: JSON.parse(o.body).request.app.map(a => ({ appid: a.appid, ...(u.updates[a.appid] || { status: 'error-unknownApplication' }) })) } }));
+      if (/update2\/json$/.test(url)) return asks++, new Response(")]}'\n" + JSON.stringify({ response: { app: JSON.parse(o.body).request.app.map(a => ({ appid: a.appid, ...(u.updates[a.appid] || { status: 'error-unknownApplication' }) })) } }));
       const at = new URL(url), id = new URLSearchParams(at.searchParams.get('x') || '').get('id'), file = u.files[id ? UPDATES + id : url]; if (u.during) await u.during();
       return new Response(file || '', { status: file ? 200 : 404 });
     };
@@ -54,10 +55,12 @@ function user(settings = {}) {
     Module._load = (k, ...a) => (k === 'electron' ? electron : real(k, ...a));
     const env = { LOCALAPPDATA: home }, was = Object.keys(env).map(k => [k, process.env[k]]); Object.assign(process.env, env);
     const EXT = require('../src/extensions.js'), { settings } = require('../src/settings.js');
-    await EXT.loadAll({ ask: async (w, q) => { u.asked.push(q); return { ok: typeof u.answer === 'function' ? await u.answer(q) : u.answer }; }, logError() {}, changed() {} }); await sleep(150);
+    globalThis.setTimeout = (f, ms, ...a) => (ms === 20000 ? (over = f) : timer(f, ms, ...a));
+    await EXT.loadAll({ ask: async (w, q) => { u.asked.push(q); return { ok: typeof u.answer === 'function' ? await u.answer(q) : u.answer }; }, logError() {}, changed() {} }); await sleep(50);
+    globalThis.setTimeout = timer; const early = asks; if (over) over(); await sleep(150);
     const page = { origin: STORE, isDestroyed: () => false, send: (...a) => sent.push(a) }, tab = { session, mainFrame: page, send: (...a) => sent.push(a) };
     const run = {
-      EXT, settings, sent, loaded: () => [...loaded.values()].map(e => `${e.name} ${e.version}`).sort().join(), ids: () => [...loaded.keys()],
+      EXT, settings, sent, asks: () => [early, asks].join(), loaded: () => [...loaded.values()].map(e => `${e.name} ${e.version}`).sort().join(), ids: () => [...loaded.keys()],
       door: (what, a = [], from = {}) => doors.get('store')({ sender: from.tab || tab, senderFrame: from.frame || page }, what, ...a), page, tab,
       install: (m, manifest, more) => quiet(run.door)('install', [{ id: m.id, manifest: JSON.stringify(manifest), localizedName: 'Test', iconUrl: 'https://crx.test/icon', ...more }]),
       end() { settings.end(); for (const [k, v] of was) if (v === undefined) delete process.env[k]; else process.env[k] = v; }
@@ -69,6 +72,8 @@ function user(settings = {}) {
 /* one start of the browser, and what is loaded then */
 const once = async (u, f = r => r.loaded()) => { const r = await u.start(); try { return await f(r); } finally { r.end(); } };
 const A = maker(), B = maker(), C = maker('ec');
+
+{ const u = user(); u.has(A, '1.0'); const n = await once(u, async r => r.asks()); ok('updates are looked for when the start is over', n === '0,1', n); }
 
 /* ---------- updates ---------- */
 {
@@ -156,7 +161,9 @@ const inChrome = (u, m, version, more, files) => put(path.join(u.chrome, 'Extens
   // as 0.25.1 left it: its worker at the top
   put(dir, { 'tzt_bg.js': "importScripts('tzt_store.js');\nimportScripts('tzt_shim.js', 'js/bg.js');\n", 'tzt_store.js': '', 'manifest.json': { ...m(), background: { service_worker: 'tzt_bg.js' } } });
   for (let i = 0; i < 2; i++) patch(dir, '/* shim */', { store: true, keepUpdateUrl: true });
-  const bg = m().background.service_worker; ok("a worker is started from its own folder, after 3zT's part", bg === 'js/tzt_bg.js' && /^importScripts\("\/tzt_store\.js", "\/tzt_shim\.js", "\/js\/bg\.js"\)/.test(at(bg)) && !at('tzt_bg.js'), `${bg}: ${at(bg)}`);
+  const bg = m().background.service_worker; ok("a worker is started from its own folder, after 3zT's part", /^js\/tzt_bg_\w{8}\.js$/.test(bg) && /^importScripts\("\/tzt_store\.js", "\/tzt_shim\.js", "\/js\/bg\.js"\)/.test(at(bg)) && !at('tzt_bg.js'), `${bg}: ${at(bg)}`);
+  const again = (shim, version = '1.0') => { put(dir, { 'manifest.json': { ...m(), version } }); patch(dir, shim, { store: true }); return m().background.service_worker; }, one = again('1'), next = again('1', '1.1'), two = again('2');
+  ok('its file has another name for another version and when what 3zT puts in is another, and only then', new Set([one, next, two]).size === 3 && again('2') === two && list(path.join(dir, 'js')).filter(f => f.startsWith('tzt_bg')).join() === path.basename(two) && at(two).includes('"/js/bg.js"'), [one, next, two].join());
   ok("3zT's part comes first in a page, with a <head> and without, but after its first line", at('a.html').indexOf('tzt_shim') === at('a.html').indexOf('<script src') + 14 && at('a.html').startsWith('<!doctype html><script') && /^<HEAD lang="en"><script src="\/tzt_shim/.test(at('b.html')) && at('a.html').split('tzt_shim').length === 2, at('a.html'));
   // a copy of the store's from before 0.22.0, with the names of that time
   const was = put(path.join(tmp, 'legacy'), { ...manifest('1.0', { background: { service_worker: 'zeus_bg.js', type: 'module' }, content_scripts: [{ matches: ['http://a.test/*'], js: ['zeus_shim.js', 'c.js'] }] }), 'zeus_bg.js': "import './zeus_store.js';\nimport './zeus_shim.js';\nimport './sw/main.mjs';\n", 'zeus_shim.js': '', 'zeus_store.js': '', 'sw/main.mjs': '', 'p.html': '<head><script src="/zeus_shim.js"></script></head>' });
