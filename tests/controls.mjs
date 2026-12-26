@@ -5,7 +5,7 @@ import { launch, sleep, poll, connect, freshProfile } from './lib/browser.mjs';
 import { ok, report } from './lib/report.mjs';
 
 const [exe, app] = process.argv.slice(2), FLAGS = { bookmarksImported: true, favImported: true, ntpImported: true };
-const profile = freshProfile({ 'settings.json': { lang: 'ar', memorySaverMin: 0, adAllow: ['one.test', 'two.test'], ...FLAGS } });
+const profile = freshProfile({ 'settings.json': { lang: 'ar', memorySaverMin: 0, adAllow: ['one.test', 'two.test'], perms: { 'https://meet.test': { camera: 'allow', microphone: 'allow' } }, ...FLAGS } });
 const b = launch({ exe, app, port: 9481, args: JSON.parse(process.env.E2E_ARGS || '[]'), profile, env: { TZT_E2E: '1' } });
 await b.firstPage(); await sleep(3000); const bar = await b.toolbar();
 const open = async name => { await b.go('3zt://' + name); const c = await connect(await b.find(name + '.html')); await sleep(1500); return c; };
@@ -34,6 +34,8 @@ const key = async (c, k, text) => { await c.send('Input.dispatchKeyEvent', { typ
   ok('settings: a switch pressed twice with the space bar goes off and on', first === false && second === true, `${first}, ${second}; the keyboard is on ${one}`);
   await go('[data-set="winSide"][data-v="right"]'); await key(c, 'Enter', '\r'); await sleep(800); ok('settings: the keyboard stays on the choice that was made', /winSide.*right.* ring/.test(await on()), await on());
   await go('[data-nav="privacy"]'); await key(c, 'Enter', '\r'); await sleep(500); ok('settings: and on the part that was opened', /privacy/.test(await on()), await on());
+  await c.ev(`document.querySelector('[data-grp="perms"]').click(), 1`); await sleep(300); await go('[data-act="permSet"]'); const camera = [];
+  for (let i = 0; i < 2; i++) { await key(c, 'Enter', '\r'); await sleep(900); camera.push(await c.ev('S.perms[0].kinds.camera')); } ok('settings: a permission is turned over twice from the same place', camera.join() === 'block,allow' && /camera/.test(await on()), `${camera} ${await on()}`);
   await go('[data-act="unallow"]'); await key(c, 'Enter', '\r'); await sleep(800); ok('settings: what is gone leaves the keyboard on nothing else', await on() === 'nothing' && (await c.ev('S.adAllow.join()')) === 'two.test', await on()); c.close();
 }
 
