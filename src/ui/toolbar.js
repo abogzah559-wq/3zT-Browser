@@ -407,7 +407,7 @@ async function renderTabSearch(d) {
 
 /* ---------- menus ---------- */
 let openKind = null;
-function expand(on) { ui.send('ui:expand', on ? true : permOn ? permHeight() : (toastOn ? stripH + 64 : false)); }
+function expand(on) { ui.send('ui:expand', on ? true : permOn ? permHeight() : (toastOn ? stripH + 80 : false)); }
 /* the note under the mouse (tip.js): the bar's layer grows by its height, unless it is larger already */
 function tipRoom(h) {
   if (!openKind && !permOn && !toastOn && !pvShown) ui.send('ui:expand', h ? stripH + h : false);
@@ -417,7 +417,7 @@ function openDrop(kind, anchor) {
   if (ctx && kind !== 'ctx') closeDrop();
   openKind = kind; place(anchor);   // (first: asked for after the menu is in, its button's place would lay everything out once more)
   if (kind === 'shield') permChanged = false;
-  if (kind === 'dl' && toastOn) { clearTimeout(toastT); hideToast(); }
+  if (kind === 'dl' && toastOn) keepToast();
   hideNote();
   $('drop').classList.toggle('wide', kind === 'dl');
   $('drop').classList.toggle('tabs', kind === 'tabs');
@@ -522,30 +522,31 @@ async function renderMenu(kind) {
   const d = $('drop'), at = kind === 'tabs' ? -1 : rows().indexOf(document.activeElement); await fillMenu(kind, d);
   if (at >= 0 && openKind === kind && !d.contains(document.activeElement)) (rows()[at] || d).focus();   // (drawn again under the keyboard)
 }
+/* (written only when it is another one: a page that loads or a download would take a button away under the mouse: dlDraw) */
 async function fillMenu(kind, d) {
   if (kind === 'tabs') return renderTabSearch(d);
   if (kind === 'song') {
     const r = songRes || { status: 'error' };
     if (r.status === 'found') {
-      d.innerHTML = `<div class="song"><div class="st" dir="auto">${esc(r.title)}</div>${r.artist ? `<div class="sa" dir="auto">${esc(r.artist)}</div>` : ''}</div>
-        <button class="mi" data-a="songCopy">${ICO.copy}<span class="t">${L('نسخ', 'Copy')}</span></button>`;
+      dlDraw(d, `<div class="song"><div class="st" dir="auto">${esc(r.title)}</div>${r.artist ? `<div class="sa" dir="auto">${esc(r.artist)}</div>` : ''}</div>
+        <button class="mi" data-a="songCopy">${ICO.copy}<span class="t">${L('نسخ', 'Copy')}</span></button>`);
     } else {
-      d.innerHTML = `<div class="note">${r.status === 'silent' ? L('ما فيه صوت شغال.', 'Nothing is playing.') : r.status === 'none' ? L('ما لقيت الأغنية.', 'Could not find the song.') : L('ما قدرت أتعرّف عليها الحين. جرّب مرة ثانية.', 'Could not check right now. Try again.')}</div>`;
+      dlDraw(d, `<div class="note">${r.status === 'silent' ? L('ما فيه صوت شغال.', 'Nothing is playing.') : r.status === 'none' ? L('ما لقيت الأغنية.', 'Could not find the song.') : L('ما قدرت أتعرّف عليها الحين. جرّب مرة ثانية.', 'Could not check right now. Try again.')}</div>`);
     }
   } else if (kind === 'shield') {
     const host = (() => { try { return new URL(S.url).hostname.replace(/^www\./, ''); } catch (e) { return ''; } })();
-    d.innerHTML = `
+    dlDraw(d, `
       <div class="hd">${L('مانع الإعلانات والمتتبعات', 'Ad and tracker blocker')}</div>
-      <div class="big">${S.adblock && !S.adSiteOff ? S.blocked : '—'}</div>
-      <div class="note">${L('محظورة في هذي الصفحة', 'blocked on this page')}</div>
+      <div class="big" data-now></div>
+      <div class="note">${L('محظورة في هذي الصفحة', 'blocked on this page')}</div>${!S.isWeb ? '' : `
       <div class="row"><span class="lbl">${esc(host)}</span>
         <button class="chip${S.adblock && !S.adSiteOff ? ' on' : ''}" data-a="adSite" ${S.adblock ? '' : 'disabled'}>${S.adSiteOff ? L('طافي لهذا الموقع', 'Off for this site') : L('شغّال', 'On')}</button></div>
-      <div class="note">${L('لو موقع ما اشتغل صح، طفّه لهذا الموقع بس.', 'If a site breaks, turn it off for that site only.')}</div>
+      <div class="note">${L('لو موقع ما اشتغل صح، طفّه لهذا الموقع بس.', 'If a site breaks, turn it off for that site only.')}</div>`}
       <div class="sep"></div>
       <div class="row"><span class="lbl">${L('المانع لكل المواقع', 'Blocker for all sites')}</span>
         <button class="chip${S.adblock ? ' on' : ''}" data-a="adAll">${S.adblock ? L('شغّال', 'On') : L('طافي', 'Off')}</button></div>
-      <div class="note">${L('المجموع من البداية:', 'Total so far:')} ${Number(S.blockedTotal || 0).toLocaleString('en')} · ${L('القواعد:', 'rules:')} ${Number(S.adRules || 0).toLocaleString('en')}</div>`
-      + permPanel();
+      <div class="note">${L('المجموع من البداية:', 'Total so far:')} <span data-now></span> · ${L('القواعد:', 'rules:')} ${Number(S.adRules || 0).toLocaleString('en')}</div>`
+      + permPanel(), [[S.adblock && !S.adSiteOff ? String(S.blocked) : '—'], [Number(S.blockedTotal || 0).toLocaleString('en')]]);
   } else if (kind === 'dl') {
     const items = await ui.invoke('dl:session') || [];
     if (openKind !== 'dl') return;
@@ -575,11 +576,11 @@ async function fillMenu(kind, d) {
     dlDraw(d, h, now);
   } else if (kind === 'notes') {
     const u = updateInfo || { to: '', notes: [] };
-    d.innerHTML = `<div class="hd">${L('وش الجديد في', "What's new in")} 3zT ${esc(u.to)}</div>`
+    dlDraw(d, `<div class="hd">${L('وش الجديد في', "What's new in")} 3zT ${esc(u.to)}</div>`
       + (u.notes.length ? `<ul class="notes">${u.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : `<div class="note">${L('تحسينات وإصلاحات.', 'Improvements and fixes.')}</div>`)
-      + `<div class="sep"></div><button class="mi" data-a="relnotes">${ICO.globe}<span class="t">${L('صفحة النسخة في GitHub', 'Release page on GitHub')}</span></button>`;
+      + `<div class="sep"></div><button class="mi" data-a="relnotes">${ICO.globe}<span class="t">${L('صفحة النسخة في GitHub', 'Release page on GitHub')}</span></button>`);
   } else if (kind === 'ext') {
-    d.innerHTML = `<div class="note">${L('جاري التحميل…', 'Loading…')}</div>`;
+    if (!d.querySelector('[data-a=extAdd]')) d.innerHTML = `<div class="note">${L('جاري التحميل…', 'Loading…')}</div>`;
     const items = await ui.invoke('ext:list') || [];
     if (openKind !== 'ext') return;
     let h = `<div class="hd">${L('الإضافات', 'Extensions')}</div>`;
@@ -594,9 +595,9 @@ async function fillMenu(kind, d) {
     h += `<div class="sep"></div><button class="mi" data-a="store">${ICO.globe}<span class="t">${L('متجر كروم للإضافات', 'Chrome Web Store')}</span></button>
       <button class="mi" data-a="extImport">${ICO.down}<span class="t">${L('استيراد إضافاتي من كروم', 'Import my Chrome extensions')}</span></button>
       <button class="mi" data-a="extAdd">${ICO.plus}<span class="t">${L('إضافة مجلد إضافة…', 'Add extension folder…')}</span></button>`;
-    d.innerHTML = h;
+    dlDraw(d, h);
   } else if (kind === 'menu') {
-    d.innerHTML = `
+    dlDraw(d, `
       <button class="mi" data-a="new">${ICO.plus}<span class="t">${L('تبويب جديد', 'New tab')}</span><span class="sub">Ctrl+T</span></button>
       <button class="mi" data-a="newWindow">${ICO.win}<span class="t">${L('نافذة جديدة', 'New window')}</span><span class="sub">Ctrl+N</span></button>
       <button class="mi" data-a="incognito">${ICO.incog}<span class="t">${L('نافذة متخفية', 'New incognito window')}</span><span class="sub">Ctrl+Shift+N</span></button>
@@ -604,7 +605,7 @@ async function fillMenu(kind, d) {
       <button class="mi" data-a="history">${ICO.hist}<span class="t">${L('السجل', 'History')}</span><span class="sub">Ctrl+H</span></button>
       <button class="mi" data-a="downloads">${ICO.down}<span class="t">${L('التنزيلات', 'Downloads')}</span></button>
       <button class="mi" data-a="passwords">${ICO.key}<span class="t">${L('كلمات السر', 'Passwords')}</span></button>
-      <button class="mi" data-a="shield">${ICO.shield}<span class="t">${L('مانع الإعلانات', 'Ad blocker')}</span><span class="sub">${S.adblock && !S.adSiteOff ? Number(S.blocked || 0).toLocaleString('en') : L('طافي', 'Off')}</span></button>
+      <button class="mi" data-a="shield">${ICO.shield}<span class="t">${L('مانع الإعلانات', 'Ad blocker')}</span><span class="sub" data-now></span></button>
       ${typeof S.asMade === 'boolean' ? `<div class="row"><span class="lbl">${L('شكل هذا الموقع', 'This site')}</span><button class="chip${S.asMade ? '' : ' on'}" data-a="darkSite" title="${L('لو موقع طلعت ألوانه غلط، خلّه كما صمّمه أصحابه', 'If a site has wrong colors, show it as it was made')}">${S.asMade ? L('كما صمّمه الموقع', 'As it was made') : L('داكن تلقائي', 'Automatic dark')}</button></div>` : ''}
       ${S.closedCount ? `<button class="mi" data-a="reopen">${ICO.clock}<span class="t">${L('إرجاع آخر تبويب مغلق', 'Reopen closed tab')}</span><span class="sub">Ctrl+Shift+T</span></button>` : ''}
       <div class="sep"></div>
@@ -612,12 +613,13 @@ async function fillMenu(kind, d) {
       ${S.isWeb ? `<button class="mi" data-a="translate">${ICO.tr}<span class="t">${S.translated ? L('عرض الصفحة الأصلية', 'Show original') : L('ترجمة الصفحة', 'Translate page')}</span></button>` : ''}
       <button class="mi" data-a="print">${ICO.print}<span class="t">${L('طباعة…', 'Print…')}</span><span class="sub">Ctrl+P</span></button>
       <div class="row"><span class="lbl">${L('تكبير', 'Zoom')}</span>
-        <button class="chip" data-z="-0.1">−</button><button class="chip" data-a="zoomReset">${S.zoom}%</button><button class="chip" data-z="0.1">+</button>
+        <button class="chip" data-z="-0.1">−</button><button class="chip" data-a="zoomReset" data-now></button><button class="chip" data-z="0.1">+</button>
         <button class="chip" data-a="fullscreen" title="F11">${ICO.full}</button></div>
       <div class="sep"></div>
       <button class="mi" data-a="tasks">${ICO.chip}<span class="t">${L('مدير المهام', 'Task manager')}</span><span class="sub">Shift+Esc</span></button>
       <button class="mi" data-a="devtools">${ICO.code}<span class="t">${L('أدوات المطور', 'Developer tools')}</span><span class="sub">F12</span></button>
-      <button class="mi" data-a="settings">${ICO.gear}<span class="t">${L('الإعدادات', 'Settings')}</span></button>`;
+      <button class="mi" data-a="settings">${ICO.gear}<span class="t">${L('الإعدادات', 'Settings')}</span></button>`,
+      [[S.adblock && !S.adSiteOff ? Number(S.blocked || 0).toLocaleString('en') : L('طافي', 'Off')], [S.zoom + '%']]);
   }
 }
 
@@ -766,8 +768,8 @@ ui.on('found', r => { $('findCount').textContent = fq.value ? `${r.active || 0}/
 
 /* ---------- what waits under the bar: a password to be kept, what an update has changed (small notes: note.js) ---------- */
 let toastOn = false, toastT = 0, toastMs = 0;
-/* it is there for its time; a question of a site goes first, and then it has its time again */
-function keepToast() { $('toast').hidden = permOn; clearTimeout(toastT); if (!permOn) toastT = setTimeout(hideToast, toastMs); }
+/* it is there for its time; a question of a site and the list of downloads go first, and then it has its time again */
+function keepToast() { const wait = permOn || openKind === 'dl'; $('toast').hidden = wait; clearTimeout(toastT); if (!wait) toastT = setTimeout(hideToast, toastMs); }
 function offer(text, btns, opts = {}) {
   const t = $('toast');
   t.innerHTML = (opts.sub ? `<span class="t2"><span>${esc(text)}</span><small>${esc(opts.sub)}</small></span>` : `<span>${esc(text)}</span>`)
