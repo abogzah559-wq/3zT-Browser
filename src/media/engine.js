@@ -455,7 +455,7 @@ class MediaEngine {
         done({ title: j.title || '', thumbnail: (j.thumbnail && /^https:/.test(j.thumbnail) ? j.thumbnail : best && best.url) || '', duration: j.duration || 0,
           uploader: j.uploader || j.channel || '', site: j.extractor_key || j.extractor || '', url: j.webpage_url || url,
           heights: [...new Set((j.formats || []).map(f => f.height).filter(Boolean))].sort((a, b) => b - a).slice(0, 8),
-          photos: !(j.formats || []).some(f => f.vcodec && f.vcodec !== 'none') && !j.duration,
+          sound: (j.formats || []).some(f => f.acodec !== 'none') && j.formats.every(f => f.vcodec === 'none'),
           infoId, preview: pv ? pv.url : '', previewHeaders: pv ? previewHeaders(pv) : null });
       });
     });

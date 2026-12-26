@@ -1,17 +1,18 @@
-// The window buttons, the clock and the date of the new tab page, and the list of the AI button: where they are and what
-// they do, in Arabic and English, in windows of three sizes and at three display scales. The clock and the date are
+// The window buttons, the clock and the date of the new tab page, the list of the AI button, and the downloader's page: where
+// they are and what they do, in Arabic and English, in windows of three sizes and at three display scales. The clock and the date are
 // judged from pictures of the page, each alone in it, not from what the page's own code says.
-//   node tests/looks.mjs <3zT.exe | electron> [app folder]      LOOKS_ONLY buttons,clock,ai
+//   node tests/looks.mjs <3zT.exe | electron> [app folder]      LOOKS_ONLY buttons,clock,ai,downloader
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { sleep, poll, freshProfile, launch, connect, shot, OUT } from './lib/browser.mjs';
 import { pixels } from './lib/png.mjs';
 import { ok, report } from './lib/report.mjs';
 
-const [exe, ...app] = process.argv.slice(2), ONLY = (process.env.LOOKS_ONLY || 'buttons,clock,ai').split(','), WIN = process.platform === 'win32';
+const [exe, ...app] = process.argv.slice(2), ONLY = (process.env.LOOKS_ONLY || 'buttons,clock,ai,downloader').split(','), WIN = process.platform === 'win32';
 const SIZES = [[800, 600], [1366, 768], [1920, 1080]], SCALES = [1, 1.25, 1.5], LANGS = ['ar', 'en'];
-const srv = http.createServer((q, r) => { r.setHeader('Content-Type', 'text/html'); r.end('<title>page</title><p>a page</p>'); });
+const srv = http.createServer((q, r) => { if (q.url.startsWith('/src/')) return ownPage(q, r); r.setHeader('Content-Type', 'text/html'); r.end('<title>page</title><p>a page</p>'); });
 await new Promise(done => srv.listen(0, '127.0.0.1', done)); const PAGE = `http://127.0.0.1:${srv.address().port}/`;
 const dir = freshProfile({ 'settings.json': { lang: 'ar', restoreTabs: true, bounds: { x: 30, y: 30, width: 900, height: 600 } } });
 const start = () => launch({ exe, app: app[0], profile: dir, port: 9451, args: JSON.parse(process.env.E2E_ARGS || '[]') });
@@ -198,6 +199,24 @@ async function ai() {
   c = await page(); ok('the choice is still there after a restart', (await st())[2] === '✦ Google AI', String(await st())); c.close();
 }
 
-for (const [name, run] of Object.entries({ buttons, clock, ai })) if (ONLY.includes(name)) await run();
+/* ---------- the downloader's page: this source's own, with a browser behind it that answers what the test says (F) ---------- */
+const STAND = `<script>window.F = { jobs: [], info: {}, asked: [], on: {} }; window.tzt = new Proxy({}, { get: (o, k) => k === 'mediaList' ? async () => ({ jobs: structuredClone(F.jobs), tools: {}, folder: '' }) : k === 'mediaInfo' ? async u => F.info[u] || { error: 'no-info' }
+  : k === 'getLang' ? async () => 'ar' : k === 'mediaTake' ? async () => null : /^on/.test(k) ? f => { F.on[k] = f; } : async (...a) => { F.asked.push(k + ' ' + JSON.stringify(a)); return { id: 'new' }; } });</script>`;
+function ownPage(q, r) {
+  const f = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', path.normalize(q.url.split(/[?#]/)[0])), type = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp' }[path.extname(f)];
+  if (!type || !fs.existsSync(f)) { r.writeHead(404); return r.end(); }
+  r.setHeader('Content-Type', type + (type.startsWith('text') ? '; charset=utf-8' : '')); r.end(type === 'text/html' ? fs.readFileSync(f, 'utf8').replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, STAND) : fs.readFileSync(f));
+}
+async function downloader() {
+  await b.go(PAGE + 'src/newtab/media.html'); const c = await connect(await b.find(u => u.startsWith(PAGE + 'src/'), 40)); await poll(() => c.ev(`typeof speak === 'function' && !!F.on.onLang`), 15000); await size(c, [620, 820], 1);
+  const V = 'https://www.youtube.com/watch?v=x', S = 'https://soundcloud.com/a/b', P = 'https://www.tiktok.com/@a/photo/7333434838539111712', now = `[mode, !document.getElementById('cut').hidden].join()`;
+  await c.ev(`F.info = { '${V}': { title: 'a film', duration: 60, heights: [720], infoId: 'i' }, '${S}': { title: 'a song', duration: 60, sound: true, infoId: 's' } }, 1`);
+  const link = async u => { await c.ev(`F.on.onMediaUrl('${u}'), 1`); await sleep(200); return c.ev(now); }, seen = [];
+  for (const u of [V, P, V, S, V]) seen.push(await link(u)); ok('photos and sound switch the kind of download by themselves, and the next video switches it back', seen.join(' ') === 'video,true images,false video,true audio,true video,true', seen.join(' '));
+  await c.ev(`document.getElementById('m-audio').click(), 1`); const mine = []; for (const u of [P, S, V]) mine.push(await link(u)); ok('... to the kind you chose yourself', mine.join(' ') === 'images,false audio,true audio,true', mine.join(' '));
+  c.close();
+}
+
+for (const [name, run] of Object.entries({ buttons, clock, ai, downloader })) if (ONLY.includes(name)) await run();
 await b.stop(); srv.close();
 process.exit(report('looks'));

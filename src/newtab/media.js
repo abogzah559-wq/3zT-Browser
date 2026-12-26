@@ -7,7 +7,7 @@ const fileUrl = p => 'file:///' + String(p).replace(/\\/g, '/').split('/').map((
 
 let info = null, infoSeq = 0;                 // what is at the link: { url, loading, title, thumbnail, duration, preview, infoId, ... }
 let cut = { s: 0, e: 0 };                     // the chosen part, in seconds (e = 0 means "to the end")
-let starting = false, mode = 'video', note = '', noteBad = false;
+let starting = false, mode = 'video', own = 'video', note = '', noteBad = false;
 let M = { jobs: [], tools: { ready: true }, folder: '' };
 const msel = new Map(), meta = new Map();      // photo picks per job; job id -> { thumb, title } from the preview
 const isPhotoLink = u => /tiktok\.com\/.*\/photo\//i.test(u);
@@ -48,7 +48,7 @@ function setMode(m) {
   $('mq').hidden = m !== 'video';
   draw();
 }
-['video', 'audio', 'images'].forEach(k => ($('m-' + k).onclick = () => setMode(k)));
+['video', 'audio', 'images'].forEach(k => ($('m-' + k).onclick = () => setMode(own = k)));   // (a photo post or a song switches it by itself: `own` is what you chose)
 
 function drawTexts() {
   document.title = $('wt').textContent = L('محمّل 3zT', '3zT downloader');
@@ -176,6 +176,7 @@ async function preview(u) {
   u = String(u || '').trim();
   if (!/^https?:\/\//i.test(u)) { info = null; $('card').hidden = true; $('mempty').hidden = false; resetPlayer(); return draw(); }
   if (info && info.url === u) return;
+  if (mode !== own && !isPhotoLink(u)) setMode(own);
   const my = ++infoSeq;
   info = { url: u, loading: true };
   cut = { s: 0, e: 0 }; note = ''; noteBad = false;
@@ -212,7 +213,7 @@ async function preview(u) {
   if ($('mq').selectedOptions[0] && $('mq').selectedOptions[0].hidden) $('mq').value = 'best';
   // a light stream to watch the part before downloading (some sites don't allow it: then the picture stays)
   if (r.preview) { pv.src = r.preview; pv.hidden = false; $('pplay').hidden = false; $('pvol').hidden = false; }
-  draw();
+  if (r.sound && mode === 'video') setMode('audio'); else draw();
 }
 function resetPlayer() { pv.pause(); pv.removeAttribute('src'); pv.load(); pv.hidden = true; $('pplay').hidden = true; $('pvol').hidden = true; $('pm').classList.remove('playing'); $('tph').hidden = true; }
 // some sites don't say how long the video is: the preview stream does
