@@ -23,6 +23,7 @@ const TYPED = {
   'frame an editor writes': `<iframe id=f width=600 height=200></iframe><script>const d = f.contentDocument; d.open(); d.write('<body contenteditable></body>'); d.close(); ed = () => d.body</script>`,
   'frame with its page in it': `<iframe id=f srcdoc="<body contenteditable></body>" width=600 height=200></iframe><script>ed = () => f.contentDocument.body</script>`,
   'page with a download': `${box}<a id=a href="/file.zip">x</a><script>ed = () => e; then = () => a.click()</script>`,
+  'camera and a download': `<a id=a href="/file.zip">x</a><script>const film = navigator.mediaDevices.getUserMedia({ video: true }); ed = () => a; then = () => film.then(() => a.click())</script>`,
   'page with a search': `${box}<form id=s onsubmit="return false"><input name=q></form><script>ed = () => e; then = () => s.requestSubmit()</script>`
 };
 const DONE = {
@@ -54,8 +55,8 @@ const srv = http.createServer((q, r) => {
 await new Promise(done => srv.listen(0, '127.0.0.1', done)); const PORT = srv.address().port, SITE = `http://127.0.0.1:${PORT}/`;
 
 // (the memory saver's shortest time in the settings is five minutes: here three seconds. The translator is never there)
-const profile = freshProfile({ 'settings.json': { restoreTabs: false, bookmarksImported: true, favImported: true, ntpImported: true, lang: 'en', dlAsk: false, memorySaverMin: 0.05 } });
-const b = launch({ exe, app, port: 9485, args: ['--host-resolver-rules=MAP translate.googleapis.com ~NOTFOUND', ...JSON.parse(process.env.E2E_ARGS || '[]')], env: { TZT_E2E: '1' }, profile, log: 'pages.log' });
+const profile = freshProfile({ 'settings.json': { restoreTabs: false, bookmarksImported: true, favImported: true, ntpImported: true, lang: 'en', dlAsk: false, memorySaverMin: 0.05, perms: { [SITE.slice(0, -1)]: { camera: 'allow' } } } });
+const b = launch({ exe, app, port: 9485, args: ['--use-fake-device-for-media-stream', '--host-resolver-rules=MAP translate.googleapis.com ~NOTFOUND', ...JSON.parse(process.env.E2E_ARGS || '[]')], env: { TZT_E2E: '1' }, profile, log: 'pages.log' });
 await b.firstPage(); await sleep(3000);
 const tb = await b.toolbar(), tabs = () => tb.ev(`JSON.stringify(S.tabs.map(t => ({ id: t.id, title: t.title, asleep: !!t.discarded })))`).then(JSON.parse);
 const visit = async at => { await b.go(at); const t = await b.find(u => u === encodeURI(at), 40), c = await connect(t); await poll(() => c.ev(`document.readyState === 'complete'`), 10000); return c; };
@@ -67,7 +68,7 @@ const closeAll = async () => { await tb.ev(`ui.send('tab', 'new'), 1`); await sl
   const type = async (name, at) => {
     const c = await visit(at); await sleep(400);
     const other = name === 'frame of another site', f = other ? await connect(await poll(async () => (await b.targets()).find(t => t.type === 'iframe' && /localhost:\d+\/box/.test(t.url)), 8000)) : c;
-    await c.send('Page.bringToFront'); await f.ev(other ? `document.getElementById('e').focus(), 1` : 'ed().focus(), 1', true); if (name !== 'empty') await f.send('Input.insertText', { text: TEXT });
+    await c.send('Page.bringToFront'); await f.ev(other ? `document.getElementById('e').focus(), 1` : 'ed().focus(), 1', true); if (!/^(empty|camera)/.test(name)) await f.send('Input.insertText', { text: TEXT });
     await sleep(500); await c.ev(`typeof then === 'function' && then(), 1`, true); await sleep(1000); if (other) f.close(); c.close();
   };
   for (const name of Object.keys({ ...TYPED, ...DONE })) await type(name, SITE + name);
@@ -75,7 +76,7 @@ const closeAll = async () => { await tb.ev(`ui.send('tab', 'new'), 1`); await sl
   await tb.ev(`ui.send('tab', 'new'), 1`); const rest = Object.keys(DONE), awake = [...Object.keys(TYPED), 'page from the disk'], down = async () => (await tabs()).filter(t => t.asleep).map(t => t.title);
   await poll(async () => { const l = await down(); return rest.every(n => l.includes(n)); }, 70000, 500); await sleep(1500);
   const l = await down(), all = (await tabs()).map(t => t.title);
-  ok('a tab holding text you typed and did not send stays awake: in a frame, in a component, after a download too', awake.every(n => all.includes(n) && !l.includes(n)), awake.filter(n => !all.includes(n) || l.includes(n)).map(n => n + (all.includes(n) ? ' slept' : ' is not there')).join(', '));
+  ok('a tab holding text you typed and did not send, or using the camera, stays awake: in a frame, in a component, after a download too', awake.every(n => all.includes(n) && !l.includes(n)), awake.filter(n => !all.includes(n) || l.includes(n)).map(n => n + (all.includes(n) ? ' slept' : ' is not there')).join(', '));
   ok('and one where nothing is left to lose sleeps', rest.every(n => l.includes(n)), rest.filter(n => !l.includes(n)).map(n => n + (all.includes(n) ? ' stayed awake' : ' is not there')).join(', '));
   await closeAll();
 }
