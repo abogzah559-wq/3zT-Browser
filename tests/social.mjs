@@ -58,7 +58,8 @@ const js = fs.readFileSync(new URL('../src/inject/social-view.js', import.meta.u
 ok('the layout script takes its names from the rules', /const TT = RULES\.tiktok;/.test(js) && !/anchoring-engagement-vertical/.test(js));
 
 // the copy on GitHub that installed browsers download
-const online = await fetch(L.URL_RAW, { signal: AbortSignal.timeout(8000) }).then(async r => ({ status: r.status, text: await r.text() }), () => null);
+let online;   // (GitHub in trouble says nothing about the copy: asked again)
+for (let i = 0; i < 4 && (!i || online && online.status >= 500); i++) { if (i) await new Promise(r => setTimeout(r, 5000)); online = await fetch(L.URL_RAW, { signal: AbortSignal.timeout(8000) }).then(async r => ({ status: r.status, text: await r.text() }), () => null); }
 if (!online) console.log('social: no internet, the GitHub copy is not checked');
 else if (online.status === 404) console.log('social: the GitHub copy is not on the main branch yet (404)');
 else {
