@@ -9,7 +9,7 @@ import { ok, report } from './lib/report.mjs';
 
 const require = createRequire(import.meta.url), dir = fs.mkdtempSync(path.join(os.tmpdir(), '3zt-stores-')), load = Module._load;
 Module._load = (name, ...a) => (name === 'electron' ? { app: { getPath: () => dir } } : load(name, ...a));
-const { makeStore } = require('../src/store.js');
+const { makeStore } = require('../src/store.js'), { Bookmarks } = require('../src/bookmarks.js');
 const at = name => path.join(dir, name), text = name => { try { return fs.readFileSync(at(name), 'utf8'); } catch (e) { return ''; } }, left = () => fs.readdirSync(dir).sort().join(', ');
 const fresh = files => { for (const f of fs.readdirSync(dir)) fs.rmSync(at(f), { recursive: true }); for (const [n, d] of Object.entries(files)) fs.writeFileSync(at(n), typeof d === 'object' && !Buffer.isBuffer(d) ? JSON.stringify(d) : d); };
 /* another program holds `name`: the next `times` reads of it (or whatever `what` is) say no. Returns how many did, and the end of it */
@@ -62,4 +62,19 @@ for (const later of LATER) {
   ok('settings that could not be read: nothing is brought over from Chrome again', flags.every(k => settings.data[k] === true), JSON.stringify(settings.data).slice(0, 200));
 }
 
+/* Chrome's bookmarks, more than once */
+{
+  const chrome = () => [{ title: 'Work', children: [{ title: 'Mail', url: 'https://mail/' }, { title: 'Docs', url: 'https://docs/' }, { title: 'Old', children: [{ title: 'O', url: 'https://old/' }] }] }, { title: 'Empty', children: [] }, { title: 'Two', children: [{ title: 'A', url: 'https://a/' }] }, { title: 'Two', children: [{ title: 'B', url: 'https://b/' }, { title: 'Mail', url: 'https://mail/' }] }, { title: 'News', url: 'https://news/' }];
+  const mine = () => { fresh({}); const s = makeStore('bookmarks.json', { children: [] }); return [s, new Bookmarks(s, () => {})]; }, now = s => JSON.stringify(s.data.children);
+  let [s, BM] = mine(); const first = BM.add(chrome());
+  ok('bookmarks brought over the first time are as in Chrome', now(s) === JSON.stringify(chrome()) && first === 7, `${first}: ${now(s)}`);
+  const again = BM.add(chrome()); ok('brought over again: nothing comes twice', again === 0 && now(s) === JSON.stringify(chrome()), `${again}: ${now(s)}`);
+  const more = chrome(); more[0].children[2].children.push({ title: 'New', url: 'https://new/' }); more.push({ title: 'Fresh', children: [{ title: 'F', url: 'https://fresh/' }, { title: 'Mail', url: 'https://mail/' }] });
+  const n = BM.add(more), want = chrome(); want[0].children[2].children.push({ title: 'New', url: 'https://new/' }); want.push({ title: 'Fresh', children: [{ title: 'F', url: 'https://fresh/' }] });
+  ok('what is new in Chrome comes, into the folder it is in there', n === 2 && now(s) === JSON.stringify(want), `${n}: ${now(s)}`);
+  [s, BM] = mine(); BM.toggle('Mail', 'https://mail/'); s.data.children.push({ title: 'My name for it', children: [{ title: 'Docs', url: 'https://docs/' }, { title: 'O', url: 'https://old/' }] }); BM.add(chrome().slice(0, 1));
+  ok('a folder that has another name here does not come back empty', s.data.children.map(c => c.title).join() === 'Mail,My name for it', now(s));
+  [s, BM] = mine(); BM.toggle('Mail', 'https://mail/'); const f = BM.folder('Tabs', [{ title: 'A', url: 'https://a/' }]); for (let i = 0; i < 60; i++) BM.folder('x', []); const kept = BM.gone.size; BM.restore(f);
+  ok('what can be taken back is not kept without an end', kept <= 50, `${kept}`);
+}
 fs.rmSync(dir, { recursive: true, force: true }); process.exit(report('stores'));
