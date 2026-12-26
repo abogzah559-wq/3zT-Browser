@@ -9,6 +9,8 @@
 ; same keys the browser writes when it registers itself (src/main.js: registerBrowser)
 #define AppKey "Software\Clients\StartMenuInternet\3zT Browser"
 #define ProgId "3zTBrowserHTML"
+; what Windows runs once at the next sign-in
+#define Once "Software\Microsoft\Windows\CurrentVersion\RunOnce"
 
 [Setup]
 AppId={{8C3D2F4E-7A1B-4E5C-9F3A-3A7B1D0E2C61}
@@ -190,6 +192,33 @@ begin
   end;
 end;
 
+{ the files of an installed 3zT are replaced one by one: when the computer goes off in between, old and new ones are mixed, and
+  3zT may not start. Windows then runs this setup again at the next sign-in, silently, and it begins from the start. Not when
+  3zT was uninstalled meanwhile }
+function Installed(Dir: String): Boolean;
+begin
+  Result := FileExists(Dir + '\unins000.dat');
+end;
+
+function InitializeSetup(): Boolean;
+var
+  Dir: String;
+begin
+  Dir := ExpandConstant('{param:resume|}');
+  Result := (Dir = '') or Installed(Dir);
+end;
+
+procedure ResumeLater();
+begin
+  if Installed(Folder) then
+    RegWriteStringValue(HKCU, '{#Once}', '3zT Setup', '"' + ExpandConstant('{srcexe}') + '" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /NOCANCEL /resume="' + Folder + '"');
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usUninstall then RegDeleteValue(HKCU, '{#Once}', '3zT Setup');
+end;
+
 { no other setup is running from here on (SetupMutex) }
 procedure InitializeWizard();
 begin
@@ -231,10 +260,12 @@ begin
     { a copy opened from now on waits (src/installing.js), also when a person runs this setup }
     if DirExists(ExpandConstant('{userappdata}\3zT Browser')) then ForceDirectories(UpdFile(''));
     SaveStringToFile(UpdFile('installing.lock'), '', False);
+    ResumeLater();
   end;
   if CurStep = ssPostInstall then
   begin
     if SwapApp() then DeleteFile(UpdFile('pending.json'));
+    RegDeleteValue(HKCU, '{#Once}', '3zT Setup');
     { from here on 3zT starts normally: a person may leave the last page of this setup open }
     DeleteFile(UpdFile('installing.lock'));
   end;

@@ -431,7 +431,8 @@ local HTTP server and no listening port.
 
 **Updates.** The release workflow signs `setup filename + version + SHA-256` with Ed25519. The browser
 downloads the installer, checks the digest and signature, checks the digest again right before installing it on
-exit, and installs it. A weekly workflow ([`electron-watch.yml`](.github/workflows/electron-watch.yml)) looks for
+exit, and installs it. If the computer goes off while the installer replaces files, Windows runs it once more at the
+next sign-in. A weekly workflow ([`electron-watch.yml`](.github/workflows/electron-watch.yml)) looks for
 new Electron patch releases (Chromium security fixes) and runs the full test suite on a branch with the update.
 
 ## Performance
