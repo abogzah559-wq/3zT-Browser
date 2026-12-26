@@ -181,7 +181,7 @@ class MediaEngine {
     if (!await this.ready(job)) return this.public(job);
     const p = this.paths();
     job.stage = 'preparing';
-    const args = ['--no-playlist', '-I', '1', '--newline', '--no-warnings', '--no-mtime', '--color', 'never',
+    const args = ['--no-playlist', '-I', '1', '--retry-sleep', 'exp=1:20', '--newline', '--no-warnings', '--no-mtime', '--color', 'never',
       '-P', job.dir, '-o', '%(title).80B [%(id)s].%(ext)s',
       '--progress', '--progress-template', 'download:3ZTP %(progress.downloaded_bytes)s %(progress.total_bytes,progress.total_bytes_estimate)s',
       '--print', 'before_dl:3ZTT %(title)s', '--print', 'after_move:3ZTF %(filepath)s',

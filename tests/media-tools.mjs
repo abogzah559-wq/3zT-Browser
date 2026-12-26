@@ -18,7 +18,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), '3zt-tools-')), says = path.j
 const tool = v => `#!${process.execPath}
 const fs = require('fs'), path = require('path'), a = process.argv.slice(2), at = n => a[a.indexOf(n) + 1], url = a.includes('--') ? a.at(-1) : JSON.parse(fs.readFileSync(at('--load-info-json'))).asked;
 const cookies = a.includes('--cookies') ? fs.readFileSync(at('--cookies'), 'utf8') : '', q = new URL(url).searchParams;
-fs.appendFileSync(${JSON.stringify(says)}, JSON.stringify({ v: ${v}, url, cookies: /SAPISID/.test(cookies), read: a.includes('-J'), info: a.includes('--load-info-json'), part: a.includes('--download-sections') }) + '\\n');
+fs.appendFileSync(${JSON.stringify(says)}, JSON.stringify({ v: ${v}, url, cookies: /SAPISID/.test(cookies), read: a.includes('-J'), waits: at('--retry-sleep'), info: a.includes('--load-info-json'), part: a.includes('--download-sections') }) + '\\n');
 const no = t => { console.error('ERROR: [test] ' + t); process.exit(1); };
 if (q.get('need') === 'account' && !cookies) no('Private video. Sign in if you have been granted access');
 if (+q.get('need') > ${v} || q.has('broken') || q.has('only') && !a.includes('-J')) no('Unable to download API page');
@@ -110,6 +110,7 @@ ok('a video that does not say how long it is is kept', await kept('nolength') ==
 { const real = setTimeout; globalThis.setTimeout = (f, ms, ...a) => real(f, ms === 15000 ? 700 : ms, ...a); c = await kept('stuck'); globalThis.setTimeout = real; ok('and one FFmpeg does not get through in time', c === 'kept', c); }
 c = [await kept('nothing'), await kept('page'), await kept('sound'), await kept('sound', { mode: 'audio' })].join(); ok('an empty one, a page and one without a picture are not; sound is when it was asked for', c === 'empty,no-picture,no-picture,kept', c); calls();
 i = await m.info({ url: YT + '&two', cookies: [], key: 1 }); r = await get(m, YT + '&two', { infoId: i.infoId }); const r2 = await get(m, YT + '&two');
-ok('a post with two videos: the first is shown, and it is the one that is saved', i.title === 'first' && i.duration === 5 && [r, r2].every(j => /^first/.test(j.name)), [i.title, r.name, r2.name].join()); calls(); m.close();
+ok('a post with two videos: the first is shown, and it is the one that is saved', i.title === 'first' && i.duration === 5 && [r, r2].every(j => /^first/.test(j.name)), [i.title, r.name, r2.name].join()); m.close();
+c = calls().filter(x => !x.read); ok('a lost connection is waited for, longer each time (the tool alone uses up all its tries at once)', c.length === 2 && c.every(x => x.waits === 'exp=1:20'), JSON.stringify(c.map(x => x.waits)));
 srv.close(); fs.rmSync(root, { recursive: true, force: true });
 process.exit(report('media tools'));
