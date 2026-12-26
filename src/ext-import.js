@@ -85,6 +85,12 @@ const STORE = 'https://chromewebstore.google.com';
 function patch(dir, shimSource, { store, key } = {}) {
   const put = (name, text) => fs.writeFileSync(path.join(dir, name), text), m = readManifest(dir), old = unpatch(dir, m);
   let bg = ''; store ||= old.includes(LEGACY.EXT_STORE); if (key) m.key = key;
+  // one that wants to know where pages go: ext-nav.js, which has to be in every page for it
+  if (m.content_scripts) m.content_scripts = m.content_scripts.filter(cs => String(cs.js) !== 'tzt_shim.js' || cs.css);
+  if ((m.permissions || []).includes('webNavigation')) {
+    shimSource += '\n' + fs.readFileSync(path.join(__dirname, 'ext-nav.js'), 'utf8'); if (!m.permissions.includes('scripting')) m.permissions.push('scripting');
+    m.content_scripts = [{ matches: ['<all_urls>'], js: ['tzt_shim.js'], run_at: 'document_start', all_frames: true, match_about_blank: true }, ...m.content_scripts || []];
+  }
   put('tzt_shim.js', shimSource);
   // background: load the shim first. In the folder of the extension's own worker, which looks for its other files beside itself
   if (m.background && m.background.service_worker) {

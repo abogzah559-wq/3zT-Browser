@@ -331,9 +331,12 @@ published checksum is never used.
 
 Manifest V3 extensions can be installed from the Chrome Web Store (**Add to 3zT**), copied from an
 existing Chrome profile on first start, or loaded from a folder. Electron implements a subset of the
-Chrome extension APIs; 3zT adds compatibility shims for common gaps (`storage.sync`, `commands`,
-`windows`, `contextMenus`, `fontSettings`, badge text). Extensions that require `nativeMessaging` or
-`offscreen` documents are not supported.
+Chrome extension APIs; 3zT adds what is missing where it can (`storage.sync`, `webNavigation`, `tabs.onUpdated`,
+`runtime.onInstalled`, badge text). Other parts of Chrome that Electron does not have are there but do nothing, so that an
+extension that also uses them still runs: `contextMenus`, `commands`, `notifications`, `cookies`, `downloads`, `bookmarks`,
+`history`, `sidePanel` and a few more. Rules about requests (`declarativeNetRequest`, `webRequest`) have no effect: the
+browser looks at every request itself, with its own ad blocker, and says so before such an extension is installed.
+`nativeMessaging` is not supported.
 
 ## Architecture
 
@@ -357,7 +360,7 @@ src/
   history.js           the history (history.ndjson: a line for each visit)
   kept.js              a list with a limit, for everything that is remembered while the browser runs
   startlog.js          how long each start took (logs/startup.jsonl)
-  extensions.js        extensions from Chrome, the Web Store and folders (ext-import.js adapts them to Electron)
+  extensions.js        extensions from Chrome, the Web Store and folders (ext-import.js adapts them to Electron, with ext-shim.js and ext-nav.js)
   webstore.js          the Chrome Web Store: installs, updates (crx.js checks and opens a downloaded package)
   darkmode.js          which websites are dark by themselves (found out in preload-newtab.js)
   striptint.js         the current site's colour for the toolbar
@@ -398,7 +401,7 @@ src/
   inject/              scripts injected into Twitch (third-party) and TikTok / Instagram
   vendor/              Readability, tldts; Autoconsent (added at build time)
 scripts/               build_win.py, fetch_tools.mjs, fetch_autoconsent.mjs, make_app_bundle.py, sign-update.mjs, latest-json.mjs, check-commits.mjs
-tests/                 e2e.mjs, songid.mjs, social.mjs, social-layout.mjs, history.mjs, stores.mjs, extensions.mjs, webstore.mjs, real.mjs, passwords.mjs, permissions.mjs, ending.mjs, controls.mjs, disk.mjs, pages.mjs, ytrules.mjs, updater.mjs, update-test.mjs, setup-cut.mjs, upgrade.mjs, contract.mjs, startup.mjs, adblock.mjs, crx.mjs, dark.mjs, looks.mjs,
+tests/                 e2e.mjs, songid.mjs, social.mjs, social-layout.mjs, history.mjs, stores.mjs, extensions.mjs, webstore.mjs, known-extensions.mjs, real.mjs, passwords.mjs, permissions.mjs, ending.mjs, controls.mjs, disk.mjs, pages.mjs, ytrules.mjs, updater.mjs, update-test.mjs, setup-cut.mjs, upgrade.mjs, contract.mjs, startup.mjs, adblock.mjs, crx.mjs, dark.mjs, looks.mjs,
                        style.mjs, faces.mjs, blocking.mjs, menus.mjs, frames.mjs, engine.mjs, downloads.mjs,
                        kill.mjs, leaks.mjs, dragging.mjs, rest.mjs, soak.mjs, media-tools.mjs, media-real.mjs, bench.mjs, speed.mjs, resources.mjs, dark-sites.mjs, site-check.mjs, site-report.mjs, fp-check.mjs; lib/ starts and stops browsers for them
 installer/             Inno Setup script, wizard images, in-app release notes (Arabic)
@@ -600,7 +603,8 @@ node tests/e2e.mjs node_modules\electron\dist\electron.exe .
 [`tests/adblock.mjs`](tests/adblock.mjs) checks the ad blocker's decisions on 200,000 addresses against a plain reading
 of the same lists, and [`tests/crx.mjs`](tests/crx.mjs) opens extension packages, damaged and hostile ones too.
 [`tests/extensions.mjs`](tests/extensions.mjs) and [`tests/webstore.mjs`](tests/webstore.mjs) install, update and remove extensions, with
-stand-ins for the Chrome Web Store and Google's update server.
+stand-ins for the Chrome Web Store and Google's update server; [`tests/known-extensions.mjs`](tests/known-extensions.mjs) installs
+five well-known ones from the store itself, and uses each on a page.
 [`tests/downloads.mjs`](tests/downloads.mjs) starts downloads of the same name in every order.
 [`tests/blocking.mjs`](tests/blocking.mjs) clicks links and pop-ups, with small lists of its own, also in a private window.
 [`tests/style.mjs`](tests/style.mjs) finds any colour, corner, shadow, text size or time that does not come from

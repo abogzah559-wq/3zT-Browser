@@ -160,7 +160,7 @@ const inChrome = (u, m, version, more, files) => put(path.join(u.chrome, 'Extens
   put(dir, { ...manifest('1.0', { background: { service_worker: 'js/bg.js' }, content_scripts: [{ matches: ['<all_urls>'], js: ['c.js'] }] }), ...page, ...own });
   // as 0.25.1 left it: its worker at the top
   put(dir, { 'tzt_bg.js': "importScripts('tzt_store.js');\nimportScripts('tzt_shim.js', 'js/bg.js');\n", 'tzt_store.js': '', 'manifest.json': { ...m(), background: { service_worker: 'tzt_bg.js' } } });
-  for (let i = 0; i < 2; i++) patch(dir, '/* shim */', { store: true, keepUpdateUrl: true });
+  for (let i = 0; i < 2; i++) patch(dir, '/* shim */', { store: true });
   const bg = m().background.service_worker; ok("a worker is started from its own folder, after 3zT's part", /^js\/tzt_bg_\w{8}\.js$/.test(bg) && /^importScripts\("\/tzt_store\.js", "\/tzt_shim\.js", "\/js\/bg\.js"\)/.test(at(bg)) && !at('tzt_bg.js'), `${bg}: ${at(bg)}`);
   const again = (shim, version = '1.0') => { put(dir, { 'manifest.json': { ...m(), version } }); patch(dir, shim, { store: true }); return m().background.service_worker; }, one = again('1'), next = again('1', '1.1'), two = again('2');
   ok('its file has another name for another version and when what 3zT puts in is another, and only then', new Set([one, next, two]).size === 3 && again('2') === two && list(path.join(dir, 'js')).filter(f => f.startsWith('tzt_bg')).join() === path.basename(two) && at(two).includes('"/js/bg.js"'), [one, next, two].join());
@@ -169,6 +169,10 @@ const inChrome = (u, m, version, more, files) => put(path.join(u.chrome, 'Extens
   const was = put(path.join(tmp, 'legacy'), { ...manifest('1.0', { background: { service_worker: 'zeus_bg.js', type: 'module' }, content_scripts: [{ matches: ['http://a.test/*'], js: ['zeus_shim.js', 'c.js'] }] }), 'zeus_bg.js': "import './zeus_store.js';\nimport './zeus_shim.js';\nimport './sw/main.mjs';\n", 'zeus_shim.js': '', 'zeus_store.js': '', 'sw/main.mjs': '', 'p.html': '<head><script src="/zeus_shim.js"></script></head>' });
   patch(was, ''); const w = JSON.parse(read(path.join(was, 'manifest.json'))), all = list(was).concat(list(path.join(was, 'sw'))).sort().join();
   ok('a copy from before 0.22.0 is brought to the names of now, and is still updated', !/zeus/.test(all + JSON.stringify(w) + read(path.join(was, 'p.html'))) && w.update_url === UPDATES && /sw\/main\.mjs['"];$/.test(read(path.join(was, w.background.service_worker)).trim()), all);
+  // one that asks where pages go: the part that tells it is in every page and frame, once, and not in the store's; and it goes with the wish
+  const nav = put(path.join(tmp, 'nav'), manifest('1.0', { permissions: ['webNavigation'], background: { service_worker: 'bg.js' } })), nm = () => JSON.parse(read(path.join(nav, 'manifest.json'))), shim = () => read(path.join(nav, 'tzt_shim.js'));
+  for (let i = 0; i < 2; i++) patch(nav, '/* shim */', { store: true }); const [first, ...others] = nm().content_scripts; const there = [others.length, first.all_frames, first.run_at, first.js.join(), (first.exclude_matches || []).includes(STORE + '/*'), nm().permissions.join(), /webNavigation/.test(shim())].join(' ');
+  put(nav, { 'manifest.json': { ...nm(), permissions: [] } }); patch(nav, '/* shim */', { store: true }); ok('one that asks where pages go is told by a part of its own in every page', there === '0 true document_start tzt_shim.js true webNavigation,scripting true' && !(nm().content_scripts || []).length && !/webNavigation/.test(shim()), `${there} | ${JSON.stringify(nm())}`);
   ok("no extension's scripts run in the store's page", (m().content_scripts[0].exclude_matches || []).join() === STORE + '/*'); }
 
 /* ---------- links and files from Windows, and an update being installed ---------- */

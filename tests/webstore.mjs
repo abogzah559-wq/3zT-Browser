@@ -22,7 +22,15 @@ const keeper = version => ({ 'manifest.json': { manifest_version: 3, name: 'Keep
 const plain = (name, version, more) => ({ 'manifest.json': { manifest_version: 3, name, version, update_url: UPDATES, ...more }, 'own.html': PAGE, 'own.js': '', 'a.js': '' });
 const K = maker(), N = maker(), S = maker(), many = maker(), wanted = { content_scripts: [{ matches: ['https://*.site.test/*'], js: ['a.js'] }], permissions: ['storage'] };
 const steady = { ...plain('Steady', '1.0', { permissions: ['storage'], background: { service_worker: 'bg.js' } }), 'bg.js': 'chrome.storage.local.set({ one: chrome.storage.sync === chrome.storage.local });' };
-const files = { [K.id]: pack(K, keeper('1.0')), [N.id]: pack(N, plain('New one', '3.0', wanted)), [S.id]: pack(S, steady), [many.id]: pack(many, { ...plain('Many', '1.0', { permissions: ['storage'] }) }) }, updates = {};
+/* one that follows where pages go: Electron has no chrome.webNavigation (src/ext-nav.js), nor the first things its worker asks for */
+const F = maker(), follower = { ...plain('Follower', '1.0', { permissions: ['storage', 'tabs', 'webNavigation', 'bookmarks', 'notifications'], host_permissions: ['<all_urls>'], background: { service_worker: 'bg.js' } }), 'bg.js': `
+  chrome.bookmarks.onCreated.addListener(() => {}); chrome.notifications.create({ type: 'basic' });
+  const log = [], add = x => { log.push(x); chrome.storage.local.set({ log }); }, at = u => new URL(u).pathname + new URL(u).hash;
+  for (const k of ['Committed', 'Completed', 'HistoryStateUpdated', 'ReferenceFragmentUpdated']) chrome.webNavigation['on' + k].addListener(d => add([k, d.frameId ? 'frame' : 'page', d.parentFrameId, at(d.url)].join(' ')), { url: [{ hostSuffix: 'news.test', pathPrefix: '/follow' }] });
+  chrome.webNavigation.onCommitted.addListener(() => add('of another site'), { url: [{ hostEquals: 'elsewhere.test' }] });
+  chrome.tabs.onUpdated.addListener((id, now) => { if (now.url && /follow/.test(now.url)) add('tab ' + at(now.url)); });
+  chrome.runtime.onMessage.addListener((m, s, answer) => { if (m !== 'frames') return add('a message that is not for it'); chrome.tabs.query({}).then(l => chrome.webNavigation.getAllFrames({ tabId: l.find(t => /follow/.test(t.url)).id })).then(l => answer(l.map(f => [at(f.url), f.parentFrameId === -1 ? 'no parent' : at(l.find(p => p.frameId === f.parentFrameId).url)].join(' in ')).sort())); return true; });` };
+const files = { [F.id]: pack(F, follower), [K.id]: pack(K, keeper('1.0')), [N.id]: pack(N, plain('New one', '3.0', wanted)), [S.id]: pack(S, steady), [many.id]: pack(many, { ...plain('Many', '1.0', { permissions: ['storage'] }) }) }, updates = {};
 const offer = (m, version, f) => { files[m.id + version] = pack(m, f); updates[m.id] = { status: 'ok', manifest: { version, packages: { package: [{ name: 'x.crx', hash_sha256: crypto.createHash('sha256').update(files[m.id + version]).digest('hex') }] } }, urls: { url: [{ codebase: `https://crx.test/${m.id}${version}` }] } }; };
 
 /* the store's page: two buttons, as the real one asks for things; ?alone: without a click */
@@ -37,7 +45,8 @@ const srv = await serve((q, r) => {
   const u = new URL(q.url, 'https://' + q.headers.host); let b = ''; q.on('data', d => { b += d; }).on('end', () => {
     if (u.hostname === 'update.googleapis.com') return r.end(")]}'\n" + JSON.stringify({ response: { app: JSON.parse(b).request.app.map(a => (updates[a.appid] ? { appid: a.appid, status: 'ok', updatecheck: updates[a.appid] } : { appid: a.appid, status: 'error-unknownApplication' })) } }));
     const file = files[u.hostname === 'clients2.google.com' ? new URLSearchParams(u.searchParams.get('x')).get('id') : u.pathname.slice(1)]; if (file) return r.end(file);
-    r.setHeader('Content-Type', 'text/html'); r.end(u.hostname === 'news.test' ? `<title>news</title><iframe src="${STORE}.site.test/?id=${K.id}&alone"></iframe><iframe src="${STORE}/?id=${K.id}&alone"></iframe>` : SHOP);
+    r.setHeader('Content-Type', 'text/html'); if (/^\/follow/.test(u.pathname)) return r.end({ '/follow': '<title>follow</title><iframe src="/follow/in"></iframe><script>onload = () => setTimeout(() => { history.pushState({}, "", "/follow/next"); location.hash = "part"; }, 500)</script>', '/follow/in': '<iframe src="https://deep.site.test/follow/deep"></iframe>' }[u.pathname] || 'deep');
+    r.end(u.hostname === 'news.test' ? `<title>news</title><iframe src="${STORE}.site.test/?id=${K.id}&alone"></iframe><iframe src="${STORE}/?id=${K.id}&alone"></iframe>` : SHOP);
   });
 });
 const NAMES = ['chromewebstore.google.com', '*.site.test', 'news.test', 'crx.test', 'clients2.google.com', 'update.googleapis.com'];
@@ -117,11 +126,22 @@ await sleep(1000); ok('every one has its folder and one version in it', list(pat
   ok('a frame gets no part of it, whatever its name', seen.length === 2 && seen.every(x => /undefined \w+$/.test(x)) && !await question() && /Keeper/.test(await has()), seen.join(' | ')); c.close();
   const d = await visit(`${STORE}.site.test/?id=${K.id}&alone`, u => u.startsWith(STORE + '.site.test')); await sleep(1000); ok('nor does a page of such a name', await d.ev('typeof chrome.webstorePrivate') === 'undefined' && /Keeper/.test(await has()), await d.ev('typeof chrome.webstorePrivate')); d.close();
 }
+/* one that asks where pages go */
+{
+  const c = await shop(F, 'Follower', follower['manifest.json']); await click(c, 'add'); await answer(true); await until(async () => /install /.test(await said(c))); c.close(); await sleep(1500);
+  const d = await visit('https://news.test/follow', u => u.startsWith('https://news.test/follow')); await sleep(3000); const o = await own(F);
+  const log = async () => (await o.ev(`chrome.storage.local.get('log').then(x => (x.log || []).join('|'))`)).split('|'), l = await log(), has1 = x => l.includes(x);
+  ok('an extension that asks where pages go is told: pages, frames, addresses a page changes by itself', ['Committed page -1 /follow', 'Committed frame 0 /follow/in', 'Completed page -1 /follow', 'HistoryStateUpdated page -1 /follow/next', 'ReferenceFragmentUpdated page -1 /follow/next#part', 'tab /follow'].every(has1), l.join(' | '));
+  ok('only of the addresses it asked for, and its own messages have nothing in between', !has1('of another site') && !has1('a message that is not for it') && !l.some(x => /deep/.test(x)), l.join(' | '));
+  const all = await o.ev(`chrome.runtime.sendMessage('frames').then(l => l.join(' | '))`); ok('and it can ask for every frame of a page, with the one around it', all === '/follow/deep in /follow/in | /follow/in in /follow/next#part | /follow/next#part in no parent', all);
+  await o.ev(`chrome.tabs.create({ url: 'https://news.test/follow/in' }), 1`, true); ok('its page opens another one in a tab', !!await b.find(u => u === 'https://news.test/follow/in', 20)); o.close(); d.close();
+}
 /* the ✕ in the bar's list */
 {
   const cross = async m => { await until(() => bar.ev('openKind !== "ask" && (openKind === "ext" || document.getElementById("ext").click(), 1)')); await until(() => bar.ev(`(b => b && (b.click(), 1))(document.querySelector('[data-rm="${m.id}"]'))`)); };
   await cross(S); const q = await answer(false); await sleep(300); const kept = /Steady/.test(await has());
   await cross(S); await answer(true); ok("the ✕ in the bar's list asks first", /Remove "Steady"/.test(q) && kept && await until(async () => !/Steady/.test(await has()), 4000), q.replace(/\s+/g, ' '));
+  await cross(F); await answer(true); await until(async () => !/Follower/.test(await has()));
   await cross(K); await answer(true); await until(async () => !/Keeper/.test(await has())); await sleep(2500);
 }
 await stop(); await start(app); await sleep(3000);
