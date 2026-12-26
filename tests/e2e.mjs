@@ -150,7 +150,48 @@ window.askNotif = () => Notification.requestPermission().then(r => log('notif:' 
 window.askGeo = () => navigator.geolocation.getCurrentPosition(() => log('geo:ok'), e => log('geo:err' + e.code), { timeout: 30000 });
 window.askWin = () => window.getScreenDetails().then(() => log('win:ok'), e => log('win:' + e.name));
 window.askScreen = () => navigator.mediaDevices.getDisplayMedia({ video: true }).then(st => { log('screen:ok'); st.getTracks().forEach(t => t.stop()); }, e => log('screen:' + e.name));
-</script>`;
+window.fonts = () => queryLocalFonts().then(l => 'fonts:' + (l.length > 0), e => 'fonts:' + e.name);
+let given = []; ondragover = e => e.preventDefault(); ondrop = async e => { e.preventDefault(); given = await Promise.all([...e.dataTransfer.items].map(i => i.getAsFileSystemHandle())); };
+const each = async (h, f) => { if (h.kind === 'file') return [await f(h)]; const r = []; for await (const x of h.values()) r.push(...await each(x, f)); return r; };
+window.files = write => Promise.all(given.map(h => each(h, async f => { try { if (!write) return (await (await f.getFile()).text()); const w = await f.createWritable(); await w.write(write); await w.close(); return 'saved'; } catch (e) { return e.name; } }))).then(l => l.flat().sort().join());
+</script><style>body{margin:0;height:100vh}</style>`;
+/* who is asked about what, and when */
+async function asking() {
+  const at = 'http://localhost:8790', dir = path.join(OUT, 'given'), t = await toolbar();
+  const bar = () => t.ev(`$('perm').hidden ? '' : $('perm').innerText.replace(/\\s+/g, ' ')`), asked = (ms = 4000) => poll(bar, ms, 60), say = async a => { await t.ev(`permAnswer('${a}'), 1`); await sleep(500); };
+  const open = async (u, from) => {
+    if (!from) await go(at + u, true);
+    else { await from.ev(`document.body.insertAdjacentHTML('afterbegin', '<a href="${u}" style="position:fixed;left:0;top:0;width:90px;height:40px">x</a>'), 1`); for (const type of ['mousePressed', 'mouseReleased']) await from.send('Input.dispatchMouseEvent', { type, x: 20, y: 20, button: 'middle', clickCount: 1 }); }   // (the middle button: a tab in the background)
+    const c = await connect(await find(x => x === at + u, 30)); await poll(() => c.ev(`typeof files === 'function'`), 8000, 100); await sleep(500); return c;
+  };
+  const front = u => t.ev(`ui.send('tab', 'activate', S.tabs.find(x => x.url === '${at + u}').id), 1`), now = () => t.ev('S.url');
+  // the same question three times at once
+  let c = await open('/three'); await c.ev('askNotif(), askNotif(), askNotif(), 1', true); let n = 0; while (n < 4 && await asked(1500)) { n++; await say('block'); }
+  ok('the same question three times at once is asked once', n === 1 && (await c.ev('out()')).split('notif:denied').length === 4, `asked ${n} times`);
+  // what every browser gives without a question, what it gives only after one, and what nobody asked for
+  ok('a page can keep the screen on', await c.ev(`navigator.wakeLock.request('screen').then(l => l.release()).then(() => 'ok', e => e.name)`, true) === 'ok');
+  const look = await c.ev(`navigator.permissions.query({ name: 'local-fonts' }).then(s => s.state)`, true), quiet = !(await asked(700)), before = await c.ev('fonts()', true), q = await asked(); await say('allow');
+  ok('the fonts of the computer are there after a question, and looking whether they are asks nothing', look === 'prompt' && quiet && before === 'fonts:false' && !!q && await c.ev('fonts()', true) === 'fonts:true', `${look}, ${before}, ${q}`);
+  c.ev(`navigator.hid.requestDevice({ filters: [] }).then(() => 1)`, true); const dev = await asked(); await say('ignore'); ok('a page that wants a device gets the choice of devices', !!dev, dev || 'nothing asked');
+  c.close();
+  // a page in the background waits with its question until you are there
+  c = await open('/first'); const b = await open('/behind', c); await b.ev('askGeo(), 1', true); const early = await asked(1500), stays = await now(); await front('/behind'); const then = await asked();
+  ok('a page in the background does not come to the front with a question: it waits there', stays === at + '/first' && !early && !!then, `in front: ${stays}, asked: ${early || 'nothing'}, then: ${then}`);
+  await front('/first'); await sleep(500); const away = await bar(); await front('/behind'); const back = await asked(); await say('allow'); ok('and it goes and comes back with its page', !away && !!back, `${away || 'nothing'}, then: ${back}`); b.close();
+  // files and folders: reading them is why they were given, writing is asked about
+  fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(path.join(dir, 'in', 'deep'), { recursive: true }); for (const f of [['in', 'a.txt'], ['in', 'deep', 'b.txt'], ['one.txt'], ['two.txt']]) fs.writeFileSync(path.join(dir, ...f), 'mine'); fs.writeFileSync(path.join(dir, 'empty.txt'), '');
+  const all = () => ['in/a.txt', 'in/deep/b.txt', 'one.txt', 'two.txt', 'empty.txt'].map(f => fs.readFileSync(path.join(dir, f), 'utf8')).join();
+  const drop = async (...f) => { for (const type of ['dragEnter', 'dragOver', 'drop']) await c.send('Input.dispatchDragEvent', { type, x: 300, y: 200, data: { items: [], files: f.map(x => path.join(dir, x)), dragOperationsMask: 1 } }); await sleep(700); };
+  c = await open('/files');
+  const full = await c.ev(`document.documentElement.requestFullscreen().then(() => 'whole screen', e => e.name)`); if (full === 'whole screen') await c.ev('document.exitFullscreen()');
+  ok('a page gets the whole screen after a click, not by itself', full === 'TypeError', full);
+  await drop('in'); const read = await c.ev('files()', true), asks = await asked(700), tried = await c.ev(`files('theirs')`, true), kept = all(), q2 = await asked(); await say('allow');
+  ok('a folder given to a page can be read, and nothing in it changes without a question', read === 'mine,mine' && !asks && !/saved/.test(tried) && kept === 'mine,mine,mine,mine,' && !!q2, `${read}, ${tried}, ${kept}, ${q2}`);
+  ok('once that is allowed the page can save there', await c.ev(`files('theirs')`, true) === 'saved,saved' && all() === 'theirs,theirs,mine,mine,', all());
+  await drop('one.txt', 'two.txt', 'empty.txt'); const first = await c.ev(`files('theirs')`, true), one = await asked(); await say('allow'); const more = await asked(1200);
+  ok('an empty file is saved at once; two others are one question', first === 'NotAllowedError,NotAllowedError,saved' && !!one && !more && await c.ev(`files('theirs')`, true) === 'saved,saved,saved', `${first}, ${one}, ${more || 'no more'}`);
+  c.close(); await t.ev(`S.tabs.filter(x => x.url.startsWith('${at}')).forEach(x => ui.send('tab', 'close', x.id)), 1`); t.close();
+}
 async function permissions() {
   const srv = http.createServer((q, r) => { r.setHeader('Content-Type', 'text/html'); r.end(PERM_PAGE); }).listen(8790, '127.0.0.1');
   try {
@@ -204,7 +245,7 @@ async function permissions() {
     ok('screen sharing shows a picker with screens and windows', !!b5 && n > 0, `${n} choices`);
     if (n > 0) { await click('#perm [data-pick]'); ok('sharing the chosen screen works', !!(await poll(async () => /screen:ok/.test(await page.ev('out()')), 15000))); }
     else await click('#perm [data-pc=ignore]');
-    page.close();
+    page.close(); await asking();
   } finally { srv.close(); }
 }
 

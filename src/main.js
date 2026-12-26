@@ -237,8 +237,7 @@ class Win {
     });
     w.on('closed', () => {
       this.bar.stop(); MENUS.gone(this);
-      for (const q of (this.permQueue || []).slice()) { clearTimeout(q.timer); q.resolve({ choice: 'ignore', pick: null }); }
-      this.permQueue = [];
+      for (const t of this.tabs) cancelPermissionsOf(t);
       // private session: its permission answers, downloads list and media jobs go with its last window
       if (this.private && !wins.some(x => x !== this && x.partition === this.partition)) {
         if (perms) perms.forgetPartition(this.partition);
@@ -383,7 +382,7 @@ class Win {
     t.lastActive = Date.now();
     this.layout();
     if (isNewtab(t.url)) this.focusAddress(); else if (!t.pip) t.view.webContents.focus();
-    this.pushState(); saveSessionSoon();
+    this.pushState(); saveSessionSoon(); perms.show(this);   // (its page may have a question that waits)
   }
 
   /* take a tab out of this window without destroying it (it is moving to another window) */
@@ -1075,113 +1074,11 @@ function setupSession(ses) {
 /* ---------- site permissions (src/permissions.js) ---------- */
 let perms = null;
 const partOf = t => (t && t.win && t.win.private ? t.win.partition : null);
-let permSeq = 0;
-/* ask in the bar of the tab's window (one question at a time per window);
-   resolves { choice: 'allow' | 'block' | 'ignore', pick } (pick = the device or screen chosen) */
-function askPermission(tab, q) {
-  return new Promise(resolve => {
-    const w = tab && tab.win;
-    if (!w || w.win.isDestroyed() || w.ui.webContents.isDestroyed()) return resolve({ choice: 'ignore', pick: null });
-    const id = ++permSeq;
-    const item = { id, tab, q, resolve };
-    (w.permQueue || (w.permQueue = [])).push(item);
-    if (w.permQueue.length === 1) showPermission(w);
-  });
-}
-function showPermission(w) {
-  const item = w.permQueue && w.permQueue[0]; if (!item) return;
-  if (w.ui.webContents.isDestroyed()) return finishPermission(w, item.id, 'ignore');
-  if (item.tab.id !== w.activeId && item.q.type === 'ask') w.activate(item.tab.id);   // the question is about the page you can see
-  w.ui.webContents.send('perm-ask', Object.assign({ id: item.id }, item.q));
-  // a question nobody answers never hangs the page (the bar itself closes much sooner)
-  item.timer = setTimeout(() => finishPermission(w, item.id, 'ignore'), item.q.type === 'ask' ? 60000 : 10 * 60000);
-}
-function finishPermission(w, id, choice, pick) {
-  const q = w.permQueue || []; const i = q.findIndex(x => x.id === id); if (i < 0) return;
-  const [item] = q.splice(i, 1);
-  clearTimeout(item.timer);
-  if (!w.ui.webContents.isDestroyed()) w.ui.webContents.send('perm-cancel', id);
-  item.resolve({ choice, pick: pick == null ? null : String(pick) });
-  if (q.length && i === 0) setTimeout(() => showPermission(w), 250);
-}
-/* a page went away (closed or left): drop its questions */
-function cancelPermissionsOf(tab) {
-  const w = tab.win; if (!w || !w.permQueue) return;
-  for (const x of w.permQueue.slice()) if (x.tab === tab) finishPermission(w, x.id, 'ignore');
-}
-function permNote(tab, origin, kinds) {   // refused this time: the bar shows a small icon to change it
-  if (!tab) return;
-  tab.permDenied = tab.permDenied && tab.permOrigin === origin ? tab.permDenied : new Set();
-  tab.permOrigin = origin;
-  for (const k of kinds) tab.permDenied.add(k);
-  if (tab.id === tab.win.activeId) tab.win.pushState();
-}
-function permAsked(tab, origin, kinds) {
-  if (!tab) return;
-  if (tab.permAskedOrigin !== origin) { tab.permAskedOrigin = origin; tab.permAsked = new Set(); }
-  for (const k of kinds) tab.permAsked.add(k);
-}
-const hostLabel = o => { try { return new URL(o).host; } catch (e) { return o; } };
+const cancelPermissionsOf = tab => perms.cancel(tab);
 function setupPermissions(ses) {
   const tabOf = wc => (wc && !wc.isDestroyed() ? tabOfWc(wc) : null);
-  // 1. a site asks (camera, microphone, location, notifications...)
-  ses.setPermissionRequestHandler((wc, permission, cb0, details) => {
-    // a page given the camera, microphone or screen is not put to sleep (a call would drop)
-    const cb = ok => { if (ok && (permission === 'media' || permission === 'display-capture')) { const ct = tabOf(wc); if (ct) ct.capture = true; } cb0(ok); };
-    if (PERM.ALWAYS.has(permission)) return cb(true);
-    if (wc && songRec.has(wc.id)) return cb(permission === 'media');   // the music button's own listener (sound of one tab)
-    const kinds = PERM.kindsOf(permission, details);
-    if (!kinds.length) return cb(false);                    // anything else sensitive: no
-    const origin = PERM.originOf((details && details.requestingUrl) || (wc && wc.getURL()));
-    const tab = tabOf(wc);
-    if (!origin || !tab) return cb(false);                  // our own pages, extension popups...
-    const part = partOf(tab);
-    permAsked(tab, origin, kinds);
-    const saved = kinds.map(k => perms.get(origin, k, part));
-    if (saved.every(v => v === 'allow')) return cb(true);
-    if (saved.some(v => v === 'block')) { permNote(tab, origin, kinds.filter((k, i) => saved[i] === 'block')); return cb(false); }
-    const ask = kinds.filter((k, i) => saved[i] !== 'allow');
-    askPermission(tab, { type: 'ask', host: hostLabel(origin), kinds: ask }).then(({ choice }) => {
-      if (choice === 'allow' || choice === 'block') for (const k of ask) perms.set(origin, k, choice, part);
-      else permNote(tab, origin, ask);
-      if (choice === 'block') permNote(tab, origin, ask);
-      cb(choice === 'allow');
-    });
-  });
-  // 2. a site checks what it may use (navigator.permissions, device labels...)
-  ses.setPermissionCheckHandler((wc, permission, requestingOrigin, details) => {
-    if (PERM.ALWAYS.has(permission)) return true;
-    if (wc && songRec.has(wc.id)) return permission === 'media';
-    const origin = PERM.originOf(requestingOrigin || (details && (details.requestingUrl || details.securityOrigin)) || '');
-    const part = partOf(tabOf(wc));
-    if (permission === 'media') {
-      const k = PERM.checkKind(permission, details);
-      if (!origin) return false;
-      if (k) return perms.get(origin, k, part) === 'allow';
-      return perms.get(origin, 'camera', part) === 'allow' && perms.get(origin, 'microphone', part) === 'allow';
-    }
-    const k = PERM.checkKind(permission, details);
-    if (!k) return true;                                    // not a permission we manage: Chromium's own behaviour
-    return !!origin && perms.get(origin, k, part) === 'allow';
-  });
-  // 3. USB / HID / serial devices: allowed sites keep their access; the device is picked in the bar
-  ses.setDevicePermissionHandler(d => {
-    const origin = PERM.originOf(d.origin || ''); if (!origin) return false;
-    return perms.get(origin, d.deviceType, null) === 'allow' || [...wins].some(w => w.private && perms.get(origin, d.deviceType, w.partition) === 'allow');
-  });
-  const pickDevice = (kind, frame, list, cb) => {
-    let wc = null; try { wc = frame ? webContents.fromFrame(frame) : null; } catch (e) {}
-    const tab = tabOf(wc); const origin = PERM.originOf(frame ? frame.url : wc ? wc.getURL() : '');
-    if (!tab || !origin || perms.get(origin, kind, partOf(tab)) === 'block') return cb();
-    askPermission(tab, { type: 'device', kind, host: hostLabel(origin), devices: list.slice(0, 40) }).then(({ choice, pick }) => {
-      if (choice === 'allow' && pick && list.some(x => x.id === pick)) { perms.set(origin, kind, 'allow', partOf(tab)); cb(pick); }
-      else cb();
-    });
-  };
-  ses.on('select-hid-device', (e, d, cb) => { e.preventDefault(); pickDevice('hid', d.frame, (d.deviceList || []).map(x => ({ id: x.deviceId, name: x.name || x.productName || 'HID ' + x.productId })), id => cb(id || '')); });
-  ses.on('select-usb-device', (e, d, cb) => { e.preventDefault(); pickDevice('usb', d.frame, (d.deviceList || []).map(x => ({ id: x.deviceId, name: [x.manufacturerName, x.productName].filter(Boolean).join(' ') || 'USB ' + x.productId })), id => cb(id || undefined)); });
-  ses.on('select-serial-port', (e, list, wc, cb) => { e.preventDefault(); pickDevice('serial', wc && wc.mainFrame, (list || []).map(x => ({ id: x.portId, name: x.displayName || x.portName })), id => cb(id || '')); });
-  // 4. screen sharing: pick a screen or a window (asked every time, like Chrome)
+  perms.guard(ses);
+  // screen sharing: pick a screen or a window (asked every time, like Chrome)
   ses.setDisplayMediaRequestHandler(async (req, cb) => {
     // refusing: Electron wants no stream at all here (an empty object throws)
     const deny = () => { try { cb(null); } catch (e) { try { cb({}); } catch (x) {} } };
@@ -1206,7 +1103,7 @@ function setupPermissions(ses) {
     try { sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 256, height: 144 }, fetchWindowIcons: false }); } catch (e) {}
     if (!sources.length) return deny();
     const list = sources.slice(0, 24).map(s => ({ id: s.id, name: s.name, screen: s.id.startsWith('screen:'), thumb: s.thumbnail && !s.thumbnail.isEmpty() ? s.thumbnail.toDataURL() : '' }));
-    askPermission(tab, { type: 'screen', host: hostLabel(origin), sources: list, audio: !!req.audioRequested }).then(({ choice, pick }) => {
+    perms.ask(tab, { type: 'screen', host: PERM.hostLabel(origin), sources: list, audio: !!req.audioRequested }).then(({ choice, pick }) => {
       const src = choice === 'allow' && sources.find(s => s.id === pick);
       if (!src) return deny();
       const out = { video: src };
@@ -1218,14 +1115,14 @@ function setupPermissions(ses) {
 function setupPermissionIpc() {
   ipcMain.on('perm:answer', (e, a) => {
     const w = uiWin(e); if (!w || !a) return;
-    const item = (w.permQueue || []).find(x => x.id === a.id); if (!item) return;
-    finishPermission(w, a.id, a.choice === 'allow' ? 'allow' : a.choice === 'block' ? 'block' : 'ignore', a.pick);
+    const item = w.permUp; if (!item || item.id !== a.id) return;
+    perms.finish(item, ['allow', 'block'].includes(a.choice) ? a.choice : 'ignore', a.pick);
   });
   // the site panel in the bar: change a permission of the current site
   ipcMain.on('perm:set', (e, a) => {
     const w = uiWin(e); if (!w || !a) return;
-    const t = w.active(); const origin = t && PERM.originOf(t.url); if (!origin || !PERM.KINDS[a.kind]) return;
-    perms.set(origin, a.kind, a.value === 'allow' || a.value === 'block' ? a.value : null, partOf(t));
+    const t = w.active(); const origin = t && PERM.originOf(t.url); if (!origin) return;
+    perms.set(origin, a.kind, a.value, partOf(t));
     if (t.permDenied) { t.permDenied.delete(a.kind); }
     w.pushState(); settingsChanged();
   });
@@ -1789,7 +1686,7 @@ function setupIpc() {
   ipcMain.on('ui:ready', e => {
     const w = uiWin(e); if (!w) return;
     w.tint = null; w.bar.start(); MENUS.ready(w); DRAG.ready(w);
-    const q = w.permQueue && w.permQueue[0]; if (q) { clearTimeout(q.timer); showPermission(w); }
+    perms.show(w, true);
   });
   ipcMain.on('ui:expand', (e, on) => { const w = uiWin(e); if (!w) return; w.uiExpanded = typeof on === 'number' ? on : !!on; w.layout(); });
   ipcMain.on('win', (e, cmd) => {
@@ -2013,8 +1910,8 @@ function setupSettingsIpc() {
       case 'openStore': if (w) w.createTab(EXT.STORE_URL); return true;
       case 'permSet': {   // arg: JSON {origin, kind, value}
         let o = null; try { o = JSON.parse(arg); } catch (x) {}
-        if (!o || !PERM.originOf(o.origin) || !PERM.KINDS[o.kind]) return false;
-        perms.set(PERM.originOf(o.origin), o.kind, o.value === 'allow' || o.value === 'block' ? o.value : null);
+        if (!o || !PERM.originOf(o.origin)) return false;
+        perms.set(PERM.originOf(o.origin), o.kind, o.value);
         settingsChanged(); return true;
       }
       case 'permClear': { const o = PERM.originOf(arg || ''); if (!o) return false; perms.clearSite(o); settingsChanged(); return true; }
@@ -2146,7 +2043,7 @@ app.whenReady().then(async () => {
   // dark everywhere: sites, error pages, scrollbars, form controls, the PDF viewer, menus
   nativeTheme.themeSource = DARK_PAGES ? 'dark' : 'system';
   Menu.setApplicationMenu(null);
-  perms = new PERM.Permissions({ settings, onChange: pushAll });
+  perms = new PERM.Permissions({ settings, onChange: pushAll, tabs: allTabs, tabOf: tabOfWc, partOf, partOfSession: partitionOfSession, listens: wc => songRec.has(wc.id) });
   setupSession(session.defaultSession);
   for (const ipc of [setupIpc, setupPermissionIpc, setupSongIpc, setupPasswordIpc]) ipc();
   const link = WINDOWS.urlFromArgv(process.argv), prepare = () => prepareForWeb().catch(e => logError('start', e));
