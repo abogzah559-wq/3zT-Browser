@@ -75,7 +75,7 @@ export function tree(pid, mark, since = 0) {
   for (let n = -1; n !== keep.size;) { n = keep.size; for (const p of all) if (keep.has(p.ppid) && (!p.born || p.born >= (born.get(p.ppid) || since - 1000))) keep.add(p.pid); }
   return all.filter(p => keep.has(p.pid) && (!p.born || p.born >= since - 1000));
 }
-/* what these processes use now: how many, memory in MB, and CPU time so far in ms by process id */
+/* what these processes use now: how many, memory in MB, CPU time so far in ms and private bytes by process id */
 export function usage(pids) {
   let rows;
   if (WIN) {
@@ -89,7 +89,7 @@ export function usage(pids) {
     } catch (e) { return null; } }).filter(Boolean);
   }
   const mb = k => Math.round(rows.reduce((a, r) => a + r[k], 0) / 1048576);
-  return { n: rows.length, ws: mb(1), priv: mb(2), cpuMs: new Map(rows.map(r => [r[0], r[3]])) };
+  return { n: rows.length, ws: mb(1), priv: mb(2), cpuMs: new Map(rows.map(r => [r[0], r[3]])), privOf: new Map(rows.map(r => [r[0], r[2]])) };
 }
 /* CPU time used between two usage() readings, by processes alive at both */
 export const cpuBetween = (a, b) => [...b.cpuMs].reduce((sum, [pid, ms]) => sum + (a.cpuMs.has(pid) ? Math.max(0, ms - a.cpuMs.get(pid)) : 0), 0);

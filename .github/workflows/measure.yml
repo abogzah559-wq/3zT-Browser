@@ -7,17 +7,18 @@ name: Before and after
 #   check/lightness    CPU time, memory, disk; fails when something got worse
 #   check/noise        check/lightness, comparing this version with itself: how much the numbers move by themselves
 #   check/soak         a session of several hours
+#   check/left         what stays in memory when such a session is over: 3zT, Electron with nothing of ours, Chrome
 
 on:
   workflow_dispatch:
     inputs:
-      what: { description: 'measure, lightness, noise or soak', default: lightness }
+      what: { description: 'measure, lightness, noise, soak or left', default: lightness }
       base: { description: 'commit or tag to compare with (nothing: the last release)', default: '' }
   workflow_call:
     inputs:
       what: { type: string, default: lightness }
   push:
-    branches: ['check/measure*', 'check/lightness*', 'check/noise*', 'check/soak*']
+    branches: ['check/measure*', 'check/lightness*', 'check/noise*', 'check/soak*', 'check/left*']
 
 permissions:
   contents: read
@@ -41,6 +42,7 @@ jobs:
             measure) list='["start","start weak","link","second","pages","pages weak","browse","exit","speed"]' ;;
             lightness|noise) list='["L1 clean","L1 heavy","L2 clean","L2 heavy","L3","L4","L5","L6","L7","L8","rest"]' ;;
             soak) list='["clean","heavy"]' ;;
+            left) list='["3zt clean HEAP=1","3zt heavy HEAP=1","blank clean","chrome clean","3zt clean FLUSH=critical","3zt clean FLUSH=moderate","3zt clean FLUSH=connections","3zt clean FLUSH=names","3zt clean FLUSH=code","3zt clean FLUSH=js","blank clean FLUSH=critical","chrome clean FLUSH=critical","3zt heavy FLUSH=critical"]' ;;
           esac
           # check/lightness-l4-l5: only those
           only=$(echo "$WHAT" | sed -nE 's#^check/[a-z]+-##p' | tr 'A-Z-' 'a-z\n' | jq -Rsc 'split("\n") | map(select(. != ""))')
@@ -72,13 +74,15 @@ jobs:
           TZT_PROFILE: ${{ runner.temp }}\profile
           WHAT: ${{ needs.plan.outputs.what }}
         run: |
-          $what, $kind = '${{ matrix.what }}' -split ' '
+          $what, $kind, $more = '${{ matrix.what }}' -split ' '
+          foreach ($m in $more) { $k, $v = $m -split '=', 2; Set-Item "env:$k" $v }
           # a weaker computer: two processor cores (programs started from here get the same two)
           if ($kind -eq 'weak') { [Diagnostics.Process]::GetCurrentProcess().ProcessorAffinity = 3 } elseif ($kind) { $env:PROFILES = $kind }
           # memory with many pages open swings by 60 MB from one start to the next: a few turns leave the middle to chance
           if ($env:WHAT -eq 'lightness') { $env:ROUNDS = 10 }
           if ($env:WHAT -eq 'noise') { $env:ROUNDS = 5; $env:ONLY_MEASURE = 1 }
           if ($env:WHAT -eq 'soak') { $env:PROFILE = $what; $env:MINUTES = 300; node tests/soak.mjs . }
+          elseif ($env:WHAT -eq 'left') { $env:PROFILE = $kind; node tests/left.mjs $what . }
           elseif ($what -eq 'speed') { $env:PASSES = 3; node tests/speed.mjs dist\3zT\3zT.exe "$env:ProgramFiles\Google\Chrome\Application\chrome.exe" none base\dist\3zT\3zT.exe }
           elseif ($env:WHAT -eq 'measure') { node tests/measure.mjs $what . base }
           elseif ($what -eq 'rest') { node tests/rest.mjs . base }
@@ -87,7 +91,7 @@ jobs:
       - name: Artifact name
         if: always()
         shell: bash
-        run: echo "NAME=$(echo '${{ matrix.what }}' | tr ' ' '-')" >> "$GITHUB_ENV"
+        run: echo "NAME=$(echo '${{ matrix.what }}' | tr ' =' '--')" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

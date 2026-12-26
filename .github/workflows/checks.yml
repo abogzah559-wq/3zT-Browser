@@ -6,7 +6,7 @@ name: Quick checks
 
 on:
   push:
-    branches: ['rel/**', 'check/**', '!check/isolation*', '!check/measure*', '!check/lightness*', '!check/noise*', '!check/soak*', '!check/dark-sites*']
+    branches: ['rel/**', 'check/**', '!check/isolation*', '!check/measure*', '!check/lightness*', '!check/noise*', '!check/soak*', '!check/left*', '!check/dark-sites*']
 
 permissions:
   contents: read

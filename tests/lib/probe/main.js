@@ -117,12 +117,25 @@ const DO = {
     const { nativeTheme, powerMonitor, screen, session } = electron, count = o => o.eventNames().reduce((a, e) => a + o.listenerCount(e), 0);
     global.gc && global.gc();
     return { app: count(app), ipcMain: count(ipcMain), nativeTheme: count(nativeTheme), powerMonitor: count(powerMonitor), screen: count(screen), session: count(session.defaultSession), process: count(process),
-      contents: webContents.getAllWebContents().length, windows: BaseWindow.getAllWindows().length, heap: Math.round(v8.getHeapStatistics().used_heap_size / 104857.6) / 10 };
+      contents: webContents.getAllWebContents().length, windows: BaseWindow.getAllWindows().length, waiting: process.getActiveResourcesInfo().reduce((o, k) => (o[k] = (o[k] || 0) + 1, o), {}), memory: process.memoryUsage(), heap: Math.round(v8.getHeapStatistics().used_heap_size / 104857.6) / 10 };
   },
   // how long nobody has touched the computer, as the browser is told: s seconds ago, and counting (below 0: somebody is there)
   idle: q => { const from = Date.now() - 1000 * q.get('s'); electron.powerMonitor.getSystemIdleTime = () => Math.max(0, Math.floor((Date.now() - from) / 1000)); return {}; },
   // where the mouse is, as the browser is told
   cursor: q => { const p = { x: +q.get('x'), y: +q.get('y') }; electron.screen.getCursorScreenPoint = () => p; return { ...p, area: electron.screen.getDisplayNearestPoint(p).workArea, all: electron.screen.getDisplayNearestPoint(p).bounds }; },
+  // one way to give memory back, by itself (tests/left.mjs)
+  flush: async q => {
+    const { session } = electron, ses = [session.defaultSession, session.fromPartition('tzt-ui')], all = webContents.getAllWebContents(), cdp = async (wc, m, p) => { try { wc.debugger.attach('1.3'); try { await wc.debugger.sendCommand(m, p); } finally { wc.debugger.detach(); } return 'done'; } catch (e) { return e.message; } };
+    const how = q.get('how');
+    if (how === 'critical' || how === 'moderate') return { how, r: await cdp(all[0], 'Memory.simulatePressureNotification', { level: how }) };
+    if (how === 'connections') for (const s of ses) await s.closeAllConnections();
+    if (how === 'names') for (const s of ses) await s.clearHostResolverCache();
+    if (how === 'code') for (const s of ses) await s.clearCodeCaches({});
+    if (how === 'auth') for (const s of ses) await s.clearAuthCache();
+    if (how === 'pages') for (const wc of all) for (const f of wc.mainFrame.framesInSubtree) f.executeJavaScript('0');
+    if (how === 'js') for (const wc of all) await cdp(wc, 'HeapProfiler.collectGarbage');
+    return { how };
+  },
   heap: q => { global.gc && global.gc(); return { file: v8.writeHeapSnapshot(q.get('file')) }; },
   windows: () => ({ windows: BaseWindow.getAllWindows().map(w => ({ visible: w.isVisible(), bounds: w.getBounds(), title: w.getTitle() })), contents: webContents.getAllWebContents().map(w => ({ type: w.getType(), pid: w.getOSProcessId(), url: w.getURL().slice(0, 160) })) }),
   // the browser's window put away, or another one over all of it (on=0: gone again)
