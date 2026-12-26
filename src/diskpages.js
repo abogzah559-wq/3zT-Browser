@@ -57,6 +57,7 @@ async function serve(ses, q) {
       else if (/^image/.test(q.headers.get('accept'))) headers.set('sec-fetch-dest', 'image');
       return await ses.fetch(url, { method: q.method, headers, body: q.body, duplex: 'half', credentials: 'omit' });
     }
+    const [, kind] = /\.(png|jpe?g|gif|webp)$/i.exec(at) || []; if (kind) return new Response(await fs.promises.readFile(fileURLToPath(url.split(/[?#]/)[0])), { headers: { 'content-type': 'image/' + kind.toLowerCase().replace('jpg', 'jpeg') } });   // (twice as fast as by way of Chromium)
     const Range = q.headers.get('range'), [, a, b] = /^bytes=(\d+)-(\d*)$/.exec(Range || '') || [];
     const r = await ses.fetch(url.split(/[?#]/)[0] + '?' + SECRET, a ? { headers: { Range } } : {}); if (!a) return r;
     const { size } = await fs.promises.stat(fileURLToPath(url)), end = Math.min(b ? +b : size, size - 1);
