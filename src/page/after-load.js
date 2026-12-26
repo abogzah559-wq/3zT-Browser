@@ -46,13 +46,10 @@
         if (typeof AutoConsent !== 'function') return;
         let ac = null;
         const send = async msg => {
-          if (!msg || !ac) return;
-          if (msg.type === 'eval') {
-            let result = false;
-            const f = snippets[msg.snippetId];
-            if (typeof f === 'function') try { result = !!(await webFrame.executeJavaScript('(' + f.toString() + ')()')); } catch (e) {}
-            ac.receiveMessageCallback({ type: 'evalResp', id: msg.id, result });
-          } else if (msg.type === 'autoconsentDone' || (msg.type === 'optOutResult' && msg.result)) ipcRenderer.send('ac:done', msg.cmp);
+          if (!msg || !ac || msg.type !== 'eval') return;
+          let result = false; const f = snippets[msg.snippetId];
+          if (typeof f === 'function') try { result = !!(await webFrame.executeJavaScript('(' + f.toString() + ')()')); } catch (e) {}
+          ac.receiveMessageCallback({ type: 'evalResp', id: msg.id, result });
         };
         ac = new AutoConsent(send, { enabled: true, autoAction: 'optOut', enablePrehide: false, enableCosmeticRules: true, enableGeneratedRules: true, detectRetries: 20, isMainWorld: false, logs: { lifecycle: false, rulesteps: false, detectionsteps: false, evals: false, errors: false, messages: false, waits: false } },
           { autoconsent: Array.isArray(r.own) ? r.own : [], compact: r.rules });

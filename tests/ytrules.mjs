@@ -25,7 +25,7 @@ export function ytrulesUnit(ok) {
     '[$path=/tv]youtube.com#%#d()',
     ''
   ].join('\r\n');
-  const p = Y.parse(list);
+  const p = read(list);
   ok('YouTube rules: comments, other rule kinds and other sites are left out', p.rules.length === 3 && p.exceptions.length === 1
     && !p.rules.some(r => r.body === 'x()' || r.body === 'nothing()'), JSON.stringify(p.rules.map(r => r.body)));
   const www = Y.pick(p, 'www.youtube.com'), m = Y.pick(p, 'm.youtube.com');
@@ -47,13 +47,13 @@ export function ytrulesUnit(ok) {
   const body = '! Title: test\n! Version: 1\n\n\nyoutube.com#%#a()\n';
   const sum = crypto.createHash('md5').update(body.replace(/\n+/g, '\n'), 'utf8').digest('base64').replace(/=+$/, '');
   const good = body.replace('! Version: 1\n', '! Version: 1\n! Checksum: ' + sum + '\r\n'), bad = body.replace('! Version: 1\n', '! Version: 1\n! Checksum: AAAAAAAAAAAAAAAAAAAAAA\n');
-  ok('YouTube rules: the list checksum is checked', Y.checksum(good).ok && !Y.checksum(bad).ok && !Y.checksum(body).ok, JSON.stringify(Y.checksum(good)));
+  ok('YouTube rules: the list checksum is checked', read(good).checksum.ok && !read(bad).checksum.ok && !read(body).checksum.ok, JSON.stringify(read(good).checksum));
 
   // turning rules into code: a scriptlet gets (source, args), a broken rule is reported and the rest still built
   const lib = { version: 't', scriptlets: [{ names: ['set-constant', 'set.js'], scriptlet: 'function setConstant(source,args){window.__sc=[source.name,args]}' }] };
   const b = Y.build(["//scriptlet('set-constant', 'x', '1')", 'window.__raw=1;', "//scriptlet('no-such', 'x')", 'this is not ( javascript'], lib, { engine: '3zT', domainName: 'www.youtube.com' });
   const sandbox = {}; sandbox.window = sandbox;
-  createRequire(import.meta.url)('vm').runInNewContext(b.code, sandbox);
+  vm.runInNewContext(b.code, sandbox);
   ok('YouTube rules: rules become one script; bad ones are skipped, the rest run', b.ok === 2 && b.failed.length === 2
     && JSON.stringify(sandbox.__sc) === JSON.stringify(['set-constant', ['x', '1']]) && sandbox.__raw === 1, `ok ${b.ok}, failed ${b.failed.length}, ran ${JSON.stringify(sandbox.__sc)}`);
 }

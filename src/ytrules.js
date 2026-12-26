@@ -10,10 +10,10 @@
  *
  *   new List()                  reads a list as it arrives (some 8 MB): push(text) for each piece, then end() ->
  *                               { rules, exceptions, bracketed, version, checksum: { ok, expected, actual } }
- *   parse(text)                 every YouTube script rule and exception in the list, in file order
+ *                               (every YouTube script rule and exception in it, in file order; the checksum is the list's
+ *                               own "! Checksum:" line, over all the others, empty ones left out)
  *   pick(parsed, host)          the rule bodies that apply to one host
  *   parseScriptlet(body)        //scriptlet('name', 'a', 'b') -> ['name', 'a', 'b'], or null if malformed
- *   checksum(text)              checks the list's own "! Checksum:" line (over all the others, empty ones left out)
  *   build(bodies, lib, source)  turns the bodies into one page script (each rule on its own, a bad one cannot
  *                               stop the others); reports the rules that could not be used
  */
@@ -64,14 +64,10 @@ class List {
     (mark === '#%#' ? this.rules : this.exceptions).push({ pos, neg, body });
   }
 }
-const whole = text => { const l = new List(); l.push(String(text)); return l.end(); };
-const parse = text => { const { rules, exceptions, bracketed } = whole(text); return { rules, exceptions, bracketed }; };
-const checksum = text => whole(text).checksum;
 
 const appliesTo = (r, h) => r.pos.some(d => match(h, d)) && !r.neg.some(d => match(h, d));
 
 function pick(parsed, host) {
-  if (typeof parsed === 'string') parsed = parse(parsed);
   const off = new Set(parsed.exceptions.filter(x => appliesTo(x, host)).map(x => x.body));
   return parsed.rules.filter(r => appliesTo(r, host) && !off.has(r.body)).map(r => r.body);
 }
@@ -142,4 +138,4 @@ function markers(bodies) {
   };
 }
 
-module.exports = { List, match, parse, pick, parseScriptlet, checksum, build, markers };
+module.exports = { List, match, pick, parseScriptlet, build, markers };

@@ -1498,7 +1498,7 @@ async function ytRestricted(tab, url) {
    downloaded at run time, never shipped. A list is accepted only when its checksum matches and it carries the rules
    for YouTube's current ad-blocker checks (see checkList). The YouTube rules are compiled into one script per host
    (src/ytrules.js), cached on disk, refreshed every 12 hours and run in the page before YouTube's own scripts.
-   Until a valid list is available, the built-in blocking in preload-newtab.js is used. */
+   Until a valid list is available, the built-in blocking in page/youtube-ads.js is used. */
 const YTR = {
   // the second address is tried only when the first gives a list without the YouTube rules we need
   FILTERS: ['https://filters.adtidy.org/extension/chromium/filters/2.txt', 'https://filters.adtidy.org/extension/chromium-mv3/filters/2.txt'],
@@ -1518,17 +1518,16 @@ const YTR = {
     if (this.HOSTS.includes(h)) return h;
     return YTRULES.match(h, 'youtube-nocookie.com') ? 'www.youtube-nocookie.com' : 'youtube.com';
   },
-  // AdGuard's rules all run in the page itself; there is nothing to run beside it (the isolated world)
-  code(world = 'main', host = 'www.youtube.com') {
-    if (world !== 'main') return '';
+  // (they all run in the page itself; there is nothing to run beside it, in the isolated world)
+  code(host) {
     const k = this.hostFor(host);
     if (this._code[k] === undefined) { try { this._code[k] = fs.readFileSync(this.file(k), 'utf8'); } catch (e) { this._code[k] = ''; } }
     return this._code[k];
   },
-  ready() { return !!this.code('main', 'www.youtube.com'); },
+  ready() { return !!this.code('www.youtube.com'); },
   meta() { try { return JSON.parse(fs.readFileSync(path.join(this.dir(), 'meta.json'), 'utf8')); } catch (e) { return {}; } },
   writeMeta(m) { return put(path.join(this.dir(), 'meta.json'), JSON.stringify(m)); },
-  size() { let n = 0; for (const h of this.HOSTS) n += this.code('main', h).length; return n; },
+  size() { let n = 0; for (const h of this.HOSTS) n += this.code(h).length; return n; },
   // a list is used only if its checksum is right and www.youtube.com has enough rules, including the three
   // that answer YouTube's current ad-blocker checks
   // (null: a valid list, but without those rules - then the other address is tried)
@@ -1582,7 +1581,7 @@ const YTR = {
       let changed = false, size = 0;
       for (const h of this.HOSTS) {
         const code = out[h];
-        if (code !== this.code('main', h)) changed = true;   // (read before the file is replaced)
+        if (code !== this.code(h)) changed = true;   // (read before the file is replaced)
         await put(this.file(h), code);
         this._code[h] = code; size += code.length;
       }
@@ -1599,7 +1598,7 @@ const YTR = {
 /* everything a website's document gets of the browser: src/pageboot.js */
 const SITES = require('./pageboot')({
   wins, tabOfWc, fast: FAST, darkPages: DARK_PAGES, firefoxUA: REQ.FIREFOX_UA, signInHost: REQ.SIGNIN_HOST, pkMode, originOf: PERM.originOf, perms: () => perms,
-  ytRules: h => YTR.ready() && YTR.code('main', h),
+  ytRules: h => YTR.ready() && YTR.code(h),
   socialRules: () => (socialLayout ? socialLayout.rules : require('./sociallayout').merge(null))
 });
 ipcMain.handle('ac:get', e => {
@@ -1607,7 +1606,6 @@ ipcMain.handle('ac:get', e => {
   if (!tabOfWc(e.sender) || e.senderFrame !== e.sender.mainFrame || !/^https?:/i.test(url) || d.cookiePopups === false || SITES.allowed(host, SITES.winOf(e.sender))) return null;
   return AC.forPage(url);
 });
-ipcMain.on('ac:done', (e, cmp) => { if (process.env.TZT_TEST) console.log('[3zT] cookie popup answered:', String(cmp).slice(0, 60)); });
 /* "Thmanyah on every site": the installed Thmanyah font over each website's own text.
    Icons drawn with icon fonts (Material, Font Awesome and similar) and code keep their font. */
 const SITE_FONT_CSS = ['Light:300', 'Regular:400', 'Medium:500', 'Bold:600 700', 'Black:800 900']
