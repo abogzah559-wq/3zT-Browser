@@ -18,6 +18,7 @@ const { Tools, exe, ofWindows, DAY, HOUR } = require('./tools');
 
 const isWin = process.platform === 'win32';
 const QUALITIES = ['best', '2160', '1440', '1080', '720', '480', '360'];
+const away = dir => fs.rm(dir, { recursive: true, force: true }, () => {});
 const alive = pid => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 const clock = t => { t = Math.round(t); const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = t % 60; return (h ? h + 'h' : '') + (h || m ? m + 'm' : '') + s + 's'; };
 /* what the site wants with its video file (TikTok: its own page as Referer and the cookies of the moment the page was read) */
@@ -47,11 +48,12 @@ class MediaEngine {
     this.o = opts;
     this.tmp = path.join(os.tmpdir(), '3zt-media-' + process.pid);
     // left behind by a run that crashed: their programs are gone, so are their temp files
-    try { for (const d of fs.readdirSync(os.tmpdir())) { const m = /^3zt-media-(\d+)$/.exec(d); if (m && +m[1] !== process.pid && !alive(+m[1])) fs.rm(path.join(os.tmpdir(), d), { recursive: true, force: true }, () => {}); } } catch (e) {}
+    try { for (const d of fs.readdirSync(os.tmpdir())) { const m = /^3zt-media-(\d+)$/.exec(d); if (m && +m[1] !== process.pid && !alive(+m[1])) away(path.join(os.tmpdir(), d)); } } catch (e) {}
     this.jobs = new Map();
     this.infos = new Map();       // preview details kept for the download: id -> { file, dir, url, t, key }
     this.procs = new Set();
     this.asked = new Map();       // window -> its newest question about a link
+    this.infoProcs = new Map();   // window -> the program that answers it
     this.half = new Set();        // files in your own folders that are not whole yet: they go if the browser closes
     this.tools = new Tools({ dir: path.join(opts.dir, 'tools'), packedDir: opts.packedDir, from: opts.toolsFrom, fetch: opts.fetch, run: (bin, a) => this.run(bin, a),
       log: (...a) => this.log(...a), quiet: opts.quiet });
@@ -170,7 +172,7 @@ class MediaEngine {
   forgetPartition(part) {
     for (const j of [...this.jobs.values()]) if (j.partition === part) {
       if (j.state === 'running') { j.state = 'cancelled'; this.killTree(j.proc); }
-      this.jobs.delete(j.id); fs.rm(j.dir, { recursive: true, force: true }, () => {});
+      this.jobs.delete(j.id); away(j.dir);
     }
   }
   get(id) { const j = this.jobs.get(id); return j ? this.public(j) : null; }
@@ -339,60 +341,52 @@ class MediaEngine {
   }
   /* something of ours did not work (no room for the cookies, its folder is gone): said, not left "running" */
   broke(job, e) { if (job.state === 'running') { job.state = 'error'; job.error = String(e.message || e); } this.left(job); }
-  left(job) { fs.rm(job.dir, { recursive: true, force: true }, () => {}); this.changed(job); }
+  left(job) { away(job.dir); this.changed(job); }
   finished(job) { job.name = path.basename(job.file); job.state = 'done'; job.stage = ''; job.pct = 100; job.error = ''; this.left(job); }
 
-  /* seconds of picture before the file's start that players are told to skip (0 if none or unknown) */
-  hiddenStart(f) {
+  /* what one of FFmpeg's programs says; nothing when it could not be started or took too long */
+  said(tool, from, args) {
     return new Promise(res => {
-      let out = '';
-      let pr; try { pr = this.run(path.join(this.paths().ffmpegDir, exe('ffprobe')), ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pts_time', '-read_intervals', '%+#1', '-of', 'csv=p=0', f], ENV); } catch (e) { return res(0); }
-      const t = setTimeout(() => this.killTree(pr), 15000);
-      pr.stdout.setEncoding('utf8'); pr.stdout.on('data', d => { if (out.length < 2000) out += d; });
-      pr.on('error', () => { clearTimeout(t); res(0); });
-      pr.on('close', () => { clearTimeout(t); const v = parseFloat(String(out).trim().split(/\r?\n/)[0]); res(isFinite(v) && v < 0 ? -v : 0); });
+      let out = '', late = false, pr; try { pr = this.run(path.join(this.paths().ffmpegDir, exe(tool)), args, ENV); } catch (e) { return res(''); }
+      const t = setTimeout(() => { late = true; this.killTree(pr); }, 15000), done = () => { clearTimeout(t); res(late ? '' : out.trim()); };
+      pr[from].setEncoding('utf8'); pr[from].on('data', d => { if (out.length < 40000) out += d; });
+      pr.on('error', done); pr.on('close', done);
     });
+  }
+  /* seconds of picture before the file's start that players are told to skip (0 if none or unknown) */
+  async hiddenStart(f) {
+    const v = parseFloat(await this.said('ffprobe', 'stdout', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pts_time', '-read_intervals', '%+#1', '-of', 'csv=p=0', f]));
+    return v < 0 ? -v : 0;
   }
   /* what a media file holds, from ffmpeg's own report: { ok, dur, video: codec or null, audio }; dur is null when the file
      does not say it (one a browser recorded), ok is false when ffmpeg said nothing or took too long: the download is trusted then */
-  probeMedia(f) {
-    return new Promise(res => {
-      let out = '', late = false;
-      let pr; try { pr = this.run(path.join(this.paths().ffmpegDir, exe('ffmpeg')), ['-hide_banner', '-i', f], ENV); } catch (e) { return res({ ok: false }); }
-      const t = setTimeout(() => { late = true; this.killTree(pr); }, 15000);
-      pr.stderr.setEncoding('utf8'); pr.stderr.on('data', d => { if (out.length < 40000) out += d; });
-      pr.on('error', () => { clearTimeout(t); res({ ok: false }); });
-      pr.on('close', () => {
-        clearTimeout(t);
-        const d = /Duration: (\d+):(\d+):([\d.]+)/.exec(out);
-        // a cover picture inside a sound file is not a video
-        const vl = out.split(/\r?\n/).find(l => /Stream #.*: Video: /.test(l) && !/attached pic/.test(l));
-        const v = vl && /: Video: (\w+)/.exec(vl);
-        res({ ok: !late && !!out.trim(), dur: d ? +d[1] * 3600 + +d[2] * 60 + +d[3] : null, video: v ? v[1] : null, audio: /Stream #.*: Audio:/.test(out) });
-      });
-    });
+  async probeMedia(f) {
+    const out = await this.said('ffmpeg', 'stderr', ['-hide_banner', '-i', f]), d = /Duration: (\d+):(\d+):([\d.]+)/.exec(out);
+    // a cover picture inside a sound file is not a video
+    const vl = out.split(/\r?\n/).find(l => /Stream #.*: Video: /.test(l) && !/attached pic/.test(l));
+    const v = vl && /: Video: (\w+)/.exec(vl);
+    return { ok: !!out, dur: d ? +d[1] * 3600 + +d[2] * 60 + +d[3] : null, video: v ? v[1] : null, audio: /Stream #.*: Audio:/.test(out) };
   }
-
 
   /* ---------- the preview's details, reused by the download ---------- */
   infoFile(id, url) {
-    const x = id && this.infos && this.infos.get(String(id));
+    const x = id && this.infos.get(String(id));
     if (!x || Date.now() - x.t > 10 * 60 * 1000 || !fs.existsSync(x.file)) return null;   // stream addresses expire
     return x.url === url ? x.file : null;
   }
   pruneInfos() {
-    for (const [id, x] of this.infos) if (Date.now() - x.t > 15 * 60 * 1000 || this.infos.size > 30) { this.infos.delete(id); fs.rm(x.dir, { recursive: true, force: true }, () => {}); }
+    for (const [id, x] of this.infos) if (Date.now() - x.t > 15 * 60 * 1000 || this.infos.size > 30) { this.infos.delete(id); away(x.dir); }
   }
   /* the downloader window closed: everything of it stops and is forgotten (programs, temporary files, the list) */
   reset(part, key) {
     for (const j of [...this.jobs.values()]) if ((j.partition || null) === (part || null)) {
       j.state = 'cancelled';
       if (j.proc) this.killTree(j.proc);   // without waiting: closing the window must not freeze the browser
-      this.jobs.delete(j.id); fs.rm(j.dir, { recursive: true, force: true }, () => {});
+      this.jobs.delete(j.id); away(j.dir);
     }
     this.asked.delete(key);
-    if (this.infoProcs && key != null && this.infoProcs.has(key)) { this.killTree(this.infoProcs.get(key)); this.infoProcs.delete(key); }
-    for (const [id, x] of this.infos) if (key == null || x.key === key) { this.infos.delete(id); fs.rm(x.dir, { recursive: true, force: true }, () => {}); }
+    if (key != null && this.infoProcs.has(key)) { this.killTree(this.infoProcs.get(key)); this.infoProcs.delete(key); }
+    for (const [id, x] of this.infos) if (key == null || x.key === key) { this.infos.delete(id); away(x.dir); }
   }
   running(part) { return [...this.jobs.values()].some(j => (j.partition || null) === (part || null) && j.state === 'running'); }
 
@@ -413,7 +407,6 @@ class MediaEngine {
     }
   }
   read({ url, cookies, key, way }) {
-    if (!this.infoProcs) this.infoProcs = new Map();
     if (key != null && this.infoProcs.has(key)) this.killTree(this.infoProcs.get(key));   // a newer link replaces the one still loading
     const p = this.paths();
     const dir = path.join(this.tmp, 'info-' + crypto.randomBytes(4).toString('hex'));
@@ -434,8 +427,8 @@ class MediaEngine {
       pr.on('close', () => {
         let j = null; try { j = JSON.parse(out); while (j.entries && j.entries[0]) j = j.entries[0]; } catch (e) {}   // of several videos (a post, a list) the first: the one that is saved (-I 1)
         // the window was closed (or another link asked) meanwhile: nothing is kept
-        if (key != null && this.infoProcs.get(key) !== pr) { fs.rm(dir, { recursive: true, force: true }, () => {}); return done({ error: 'cancelled' }); }
-        if (!j) { fs.rm(dir, { recursive: true, force: true }, () => {}); return done({ error: this.cleanErr(err) || 'no-info' }); }
+        if (key != null && this.infoProcs.get(key) !== pr) { away(dir); return done({ error: 'cancelled' }); }
+        if (!j) { away(dir); return done({ error: this.cleanErr(err) || 'no-info' }); }
         // kept for the download (--load-info-json) for a few minutes
         const infoId = crypto.randomBytes(6).toString('hex');
         // kept as the tool wrote it: some sites (TikTok) only send the video with the cookies of the moment the page
@@ -443,7 +436,7 @@ class MediaEngine {
         try {
           fs.writeFileSync(path.join(dir, 'info.json'), out, { mode: 0o600 });
           this.infos.set(infoId, { file: path.join(dir, 'info.json'), dir, url, t: Date.now(), key, way, dur: +j.duration || 0 });
-          const gone = setTimeout(() => { const x = this.infos.get(infoId); if (x) { this.infos.delete(infoId); fs.rm(x.dir, { recursive: true, force: true }, () => {}); } }, 10 * 60000);
+          const gone = setTimeout(() => { if (this.infos.delete(infoId)) away(dir); }, 10 * 60000);
           if (gone.unref) gone.unref();
         } catch (e) {}
         this.pruneInfos();

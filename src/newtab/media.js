@@ -15,7 +15,7 @@ const isFeed = u => /tiktok\.com\/?([a-z]{2}(-[A-Z]{2})?)?\/?(\?.*)?$/i.test(u) 
 
 /* ---------- time ---------- */
 const fmt = s => { s = Math.round(Math.max(0, +s || 0) * 10) / 10; const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + x.toFixed(1).padStart(4, '0'); };
-const fmtShort = s => { s = Math.round(+s || 0); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
+const fmtShort = s => fmt(Math.round(+s || 0)).slice(0, -2);
 const dur = () => (info && info.duration > 0 && isFinite(info.duration) ? info.duration : 0);
 const end = () => (cut.e > 0 ? cut.e : dur());
 const isWhole = () => !dur() || (cut.s < 0.05 && Math.abs(end() - dur()) < 0.05);
