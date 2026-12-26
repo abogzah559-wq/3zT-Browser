@@ -16,11 +16,13 @@ const sleep = ms => new Promise(r => setTimeout(r, ms)), until = async (f, ms = 
 
 /* the server: what is behind each address is written beside it */
 const MB = 1 << 20, FILE = crypto.randomBytes(24 * MB), same = f => { try { return fs.readFileSync(f).equals(FILE); } catch (e) { return false; } };
-let open = 0, most = 0, sent = 0, refused = 0, through = 0, rate = 0, still = null; const seen = [];
+let open = 0, most = 0, sent = 0, refused = 0, through = 0, rate = 0, still = null, sign = 1; const seen = [];
 const site = http.createServer(async (q, r) => {
   const kind = q.url.split(/[/?]/)[1]; seen.push({ kind, cookie: q.headers.cookie, referer: q.headers.referer, range: q.headers.range });
   if (kind === 'moved') { r.writeHead(302, { Location: '/moved2' }); return r.end(); } if (kind === 'moved2') { r.writeHead(307, { Location: '/plain' }); return r.end(); }
   if (kind === 'asks' && !(q.headers.cookie === 'user=one' && q.headers.referer === 'http://page.test/')) { r.writeHead(403); return r.end(); }
+  if (kind === 'get') { r.writeHead(302, { Location: '/signed?' + sign }); return r.end(); }
+  if (kind === 'signed' && q.url !== '/signed?' + sign) { r.writeHead(403); return r.end(); }
   if (kind === 'few' && open >= 4) { refused++; r.writeHead(503); return r.end(); }
   open++; most = Math.max(most, open); let gone = false, wake = null; r.on('close', () => { open--; gone = true; if (wake) wake(); });
   const m = kind !== 'whole' && /^bytes=(\d+)-(\d*)$/.exec(q.headers.range || ''), from = m ? +m[1] : 0, to = m && m[2] ? +m[2] : FILE.length - 1;
@@ -45,12 +47,12 @@ const manager = () => {
   return new DownloadManager({ app: { getPath: () => dir }, settings: { data: { dlDir: dir, dlAsk: false }, save() {} }, notify: rec => watch && watch(rec), aria });
 };
 let dl = manager();
-/* a download Chromium has begun, given to aria2; `kept`: Chromium went on with it */
-const give = async (kind, name = kind + '.bin', url = SITE + kind) => {
+/* a download Chromium has begun, given to aria2; `kept`: Chromium went on with it. `had`: what Chromium has of it already */
+const give = async (kind, name = kind + '.bin', url = SITE + kind, { chain = [url], had = 0, page = 'http://page.test/' } = {}) => {
   const on = {}; let state = 'progressing', paused = false, save = path.resolve(dir, name), kept = false;
-  const i = { on: (k, f) => { on[k] = f; }, once: (k, f) => { on[k] = f; }, getURL: () => url, getURLChain: () => [url], getFilename: () => path.basename(name), getContentDisposition: () => '', getMimeType: () => '', getTotalBytes: () => FILE.length, getReceivedBytes: () => 0, getState: () => state, isPaused: () => paused,
-    canResume: () => true, getETag: () => '', getLastModifiedTime: () => '', getStartTime: () => 1, setSavePath: v => { save = v; }, getSavePath: () => save, cancel() { state = 'cancelled'; }, pause() { paused = true; }, resume() { paused = false; kept = true; } };
-  const rec = dl.handle(i); rec.path = save = path.resolve(dir, name); rec.total = FILE.length; await dl.handOff(i, rec, { ses, referrer: 'http://page.test/' }); return Object.assign(() => kept, { rec, id: rec.id });
+  const i = { on: (k, f) => { on[k] = f; }, once: (k, f) => { on[k] = f; }, getURL: () => chain.at(-1), getURLChain: () => chain, getFilename: () => path.basename(name), getContentDisposition: () => '', getMimeType: () => '', getTotalBytes: () => FILE.length, getReceivedBytes: () => had, getState: () => state, isPaused: () => paused,
+    canResume: () => true, getETag: () => '', getLastModifiedTime: () => '', getStartTime: () => 1, setSavePath: v => { save = v; }, getSavePath: () => save, cancel() { state = 'cancelled'; fs.rmSync(save, { force: true }); }, pause() { paused = true; }, resume() { paused = false; kept = true; } };
+  const rec = dl.handle(i); rec.path = save = path.resolve(dir, name); rec.total = FILE.length; if (had) fs.writeFileSync(save, FILE.subarray(0, had)); await dl.handOff(i, rec, { ses, referrer: page }); return Object.assign(() => kept, { rec, id: rec.id });
 };
 const ends = (d, ms) => until(() => { const r = dl.get(d.id); return r && r.state !== 'progressing' && r; }, ms), whole = async (d, ms) => { const r = await ends(d, ms); return !!r && r.engine === 'aria2' && r.state === 'completed' && same(r.path) && !fs.existsSync(r.part) && !fs.existsSync(r.part + '.aria2'); };
 const say = d => { const r = dl.get(d.id) || {}; return `${r.engine || 'chromium'}, ${r.state}${r.error ? ', ' + r.error : ''}`; };
@@ -95,6 +97,12 @@ way = 'SOCKS5 127.0.0.1:9'; before = seen.length; d = await give('plain', 'socks
 rate = 6 * MB; d = await give('plain', 'begun-before.bin'); await until(() => dl.get(d.id).received > 4 * MB); await dl.stopAll(); dl.store.save(); await sleep(300); dl = manager(); way = 'SOCKS5 127.0.0.1:9'; const half = dl.get(d.id).part;
 dl.action(d.id, 'resume', ses); await until(() => dl.get(d.id).error, 5000); r = dl.get(d.id); ok('begun without that proxy and gone on with behind it: it says so, and what is there stays', r.state === 'interrupted' && r.error === 'proxy' && fs.existsSync(half), say(d));
 way = 'DIRECT'; dl.action(d.id, 'resume', ses); await until(() => dl.get(d.id).state === 'progressing', 5000); await until(() => dl.get(d.id).received > 8 * MB); await dl.stopAll(); dl.store.save(); await sleep(300); dl = manager(); way = 'SOCKS5 127.0.0.1:9'; again.length = 0; dl.action(d.id, 'resume', ses); dl.action(d.id, 'cancel', ses); await sleep(800); ok('cancelled while the way is looked up: it stays cancelled', dl.get(d.id).state === 'cancelled' && !again.length && !fs.existsSync(half), say(d)); way = 'DIRECT'; rate = 0;
+
+/* an address that ends while the file is on its way: the first one leads to a new one (`first`: what Chromium finds there) */
+way = 'DIRECT'; rate = 6 * MB; const plainAgain = ses.downloadURL;
+ses.downloadURL = u => { again.push(u); dl.handle({ getURL: () => SITE + 'signed?' + sign, getURLChain: () => [u, SITE + 'signed?' + sign], getTotalBytes: () => FILE.length, getETag: () => '', getLastModifiedTime: () => '', getState: () => 'progressing', cancel() {} }, { ses }); };
+again.length = 0; d = await give('signed', 'signed.bin', SITE + 'get', { chain: [SITE + 'get', SITE + 'signed?1'] }); await until(() => dl.get(d.id).received > 8 * MB); await dl.stopAll(); dl.store.save(); await sleep(300); dl = manager(); sign = 2; r = await goOn(d);
+ok('its address has ended: it goes on from its place, with the one the first address leads to now', r.fine && r.twice < 3 && again.join() === SITE + 'get', `${r.how}, asked ${again.length}`); ses.downloadURL = plainAgain;
 
 if (process.env.SMALL_DISK) {
   const small = path.resolve(process.env.SMALL_DISK), fill = path.join(small, 'fill'); for (const f of ['fill', 'full.bin', 'full.bin.part', 'full.bin.part.aria2']) fs.rmSync(path.join(small, f), { force: true });   // (of a test before)

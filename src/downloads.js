@@ -17,6 +17,10 @@ const { pickName } = require('./dlnames');
 /* aria2 stopped because the disk was full or refused: its notes then count parts that never got there, so what it has is
    not gone on with (such a file would end "complete", with holes in it). Its numbers: 9 no room, 17 could not write */
 const UNWRITTEN = (code, text) => /^(9|17)$/.test(code) || /disk cache flush|write into the file|disk space/i.test(text);
+/* the site does not give the file at this address (any more): signed addresses end after a while */
+const REFUSED = (code, text) => /^(3|24)$/.test(code) || /status=4(0[134]|10)/.test(text);
+const firstOf = r => (r.urlChain || [])[0] || r.url, samePart = (r, part) => (r.partition || null) === (part || null);
+
 class DownloadManager {
   constructor({ app, settings, notify, aria = null, log = () => {}, headers = () => ({}) }) {
     this.app = app;
@@ -25,6 +29,7 @@ class DownloadManager {
     this.headers = headers;           // (address) => what a request for a file that no page asks for has to carry (requests.js)
     this.ariaLive = new Map();        // id -> { gid, rec } of a download aria2 is doing (rec kept: a private window's list may be gone)
     this.beginning = new Set();       // { id, part } of downloads aria2 is just being given: their files are not there yet
+    this.renews = new Map();          // first address -> the stopped download it is asked again for (askFirst)
     this.dropping = new Set();        // what is being taken out of aria2 and off the disk right now
     this.ariaTimer = null;
     // anything that was running when the browser closed can be resumed
@@ -60,7 +65,15 @@ class DownloadManager {
 
   // called from session 'will-download'
   handle(item, opts = {}) {
-    const chain = item.getURLChain(), total = item.getTotalBytes();
+    const chain = item.getURLChain(), total = item.getTotalBytes(), old = this.renews.get(chain[0]);
+    if (old && samePart(old, opts.partition)) {
+      this.renews.delete(chain[0]); item.cancel(); if (old.state !== 'progressing' || !this.get(old.id)) return null;
+      if (total === old.total && (item.getETag() || item.getLastModifiedTime()) === (old.etag || old.lastModified || '')) {
+        Object.assign(old, { url: item.getURL(), urlChain: chain, ariaUrl: item.getURL() });
+        if (old.engine === 'aria2') this.ariaRestart(old, opts.ses); else this.resumeLater(old, opts.ses, true);
+      } else { old.canResume = !total || /html/.test(item.getMimeType()); this.ended(old); }   // (refused, or a page to sign in: later. Another file by now: only from the start)
+      return null;
+    }
     // one that resumeLater() goes on with: Electron gives it stopped
     const halts = item.getState() === 'interrupted', resumed = halts && this.store.data.find(r => r.state === 'interrupted' && !this.live.has(r.id) && r.path === item.getSavePath());
     if (halts && !resumed) { item.cancel(); return null; }   // (cancelled or removed meanwhile)
@@ -187,7 +200,7 @@ class DownloadManager {
           // it works: Chromium's copy goes, aria2 goes on
           Object.assign(rec, { engine: 'aria2', handing: false, canResume: true });
           this.live.delete(rec.id);
-          this.ariaLive.set(rec.id, { gid, rec, leaving: Date.now() + 10000 });
+          this.ariaLive.set(rec.id, { gid, rec, ses: opts.ses, leaving: Date.now() + 10000 });
           try { item.cancel(); } catch (e) {}
           this.store.save();
           this.ariaWatch();
@@ -220,7 +233,7 @@ class DownloadManager {
       if (rec.torn || !rec.part) { this.dropPart(rec); rec.part = own.part = this.free(rec.path + '.part', rec.id); }   // (another one can have that name by now)
       const gid = await this.aria.call('addUri', [rec.ariaUrl || rec.url], { ...this.ariaOptions(rec, cookie, proxy), 'allow-overwrite': 'false', continue: 'true' });
       if (stopped()) return void await this.ariaDrop(gid, own);
-      this.ariaLive.set(rec.id, { gid, rec }); rec.torn = false;
+      this.ariaLive.set(rec.id, { gid, rec, ses }); rec.torn = false;
       this.notify(rec, 'update');
       this.ariaWatch();
     } catch (e) { if (!stopped()) { rec.error = e.message; this.ended(rec); } } finally { this.beginning.delete(own); this.ariaRest(); }
@@ -241,7 +254,7 @@ class DownloadManager {
             continue;
           }
           if (!this.ariaLive.has(id)) continue;   // cancelled while aria2 was answering
-          rec.total = +s.totalLength || rec.total; rec.received = +s.completedLength;
+          rec.total = +s.totalLength || rec.total; rec.received = +s.completedLength || rec.received;   // (0: it ended before it had read what is there)
           rec.paused = s.status === 'paused'; rec.speed = rec.paused ? 0 : +s.downloadSpeed;
           if (s.status === 'complete') {
             // Chromium deletes its own copy by name, a moment after it was stopped: the file gets the name after that
@@ -255,8 +268,10 @@ class DownloadManager {
             this.ended(rec, state);
           } else if (s.status === 'error' || s.status === 'removed') {
             this.ariaLive.delete(id);
-            const why = s.errorMessage || '';
-            if (s.status === 'error') {
+            const why = s.errorMessage || '', first = firstOf(rec);
+            if (s.status === 'removed') { /* asked for */ }
+            else if (REFUSED(s.errorCode, why) && first !== rec.ariaUrl && rec.asked !== rec.received && this.get(id)) { rec.asked = rec.received; this.askFirst(rec, x.ses); }   // (once, unless more of it came since)
+            else {
               Object.assign(rec, { canResume: true, error: why, torn: UNWRITTEN(s.errorCode, why) });
               if (rec.torn) this.dropPart(rec);   // (at once: the list may not fit on that disk either)
               this.ended(rec);
@@ -275,7 +290,7 @@ class DownloadManager {
       case 'pause': if (gid) { try { await this.aria.call('forcePause', gid); rec.paused = true; rec.speed = 0; } catch (e) {} } break;
       case 'resume':
         if (gid) { clearTimeout(this.resting); try { await this.aria.call('unpause', gid); rec.paused = false; this.ariaWatch(); } catch (e) { this.ariaRest(); } }
-        else if (rec.state === 'interrupted' || rec.paused) await this.ariaRestart(rec, ses);
+        else if (rec.state === 'interrupted' || rec.paused) { rec.asked = -1; await this.ariaRestart(rec, ses); }
         break;
       case 'cancel': case 'remove':
         if (gid) { this.ariaLive.delete(rec.id); await this.ariaDrop(gid, rec); }
@@ -326,12 +341,25 @@ class DownloadManager {
     this.store.save();
     return true;
   }
+  /* the address a link led to can have ended by now: is it still good? */
+  async good(rec, ses, from = 0) {
+    try { const r = await ses.fetch(rec.url, { credentials: 'include', headers: { Range: `bytes=${from}-` }, signal: AbortSignal.timeout(15000) }); r.body.cancel(); return !REFUSED(0, 'status=' + r.status); } catch (e) { return true; }
+  }
+  ask(url, ses) { ses.downloadURL(url, { headers: this.headers(url) }); }
   /* from the start */
-  again(rec, ses) { this.dropPart(rec); this.remove(rec.id); ses.downloadURL(rec.url, { headers: this.headers(rec.url) }); }
-  // continue a download of Chromium's that stopped before the browser was closed
-  resumeLater(rec, ses) {
+  async again(rec, ses) { this.dropPart(rec); this.remove(rec.id); this.ask(firstOf(rec) === rec.url || await this.good(rec, ses) ? rec.url : firstOf(rec), ses); }
+  /* it is not: the link itself leads to one that works (handle() goes on from there) */
+  askFirst(rec, ses) { rec.state = 'progressing'; this.renews.set(firstOf(rec), rec); this.ask(firstOf(rec), ses); }
+  // continue a download of Chromium's that stopped before the browser was closed (renewed: its address is a new one)
+  async resumeLater(rec, ses, renewed) {
     const offset = this.half(rec);
     if (!rec.inOrder || !rec.total || !offset || !rec.urlChain || !rec.urlChain.length) return this.again(rec, ses);
+    // (looked at first: Chromium throws away what is there when it is refused)
+    if (!renewed && firstOf(rec) !== rec.url) {
+      rec.state = 'progressing'; const good = await this.good(rec, ses, offset); if (rec.state !== 'progressing' || !this.get(rec.id)) return;
+      if (!good) return this.askFirst(rec, ses);
+    }
+    rec.state = 'interrupted';
     ses.createInterruptedDownload({
       path: rec.path, urlChain: rec.urlChain, mimeType: rec.mime || '', offset, length: rec.total,
       lastModified: rec.lastModified || '', eTag: rec.etag || '', startTime: rec.startTime || 0
