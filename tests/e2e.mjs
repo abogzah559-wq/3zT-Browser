@@ -162,7 +162,13 @@ async function asking() {
   const bar = () => t.ev(`$('perm').hidden ? '' : $('perm').innerText.replace(/\\s+/g, ' ')`), asked = (ms = 4000) => poll(bar, ms, 60), say = async a => { await t.ev(`permAnswer('${a}'), 1`); await sleep(500); };
   const open = async (u, from) => {
     if (!from) await go(at + u, true);
-    else { await from.ev(`document.body.insertAdjacentHTML('afterbegin', '<a href="${u}" style="position:fixed;left:0;top:0;width:90px;height:40px">x</a>'), 1`); for (const type of ['mousePressed', 'mouseReleased']) await from.send('Input.dispatchMouseEvent', { type, x: 20, y: 20, button: 'middle', clickCount: 1 }); }   // (the middle button: a tab in the background)
+    else {   // (the middle button: a tab in the background)
+      await from.ev(`document.body.insertAdjacentHTML('afterbegin', '<a href="${u}" style="position:fixed;left:0;top:0;width:90px;height:40px">x</a>'), 1`);
+      for (let i = 0, there = false; i < 3 && !there; i++) {   // (a press that comes before the link is drawn meets nothing)
+        await sleep(300); for (const type of ['mousePressed', 'mouseReleased']) await from.send('Input.dispatchMouseEvent', { type, x: 20, y: 20, button: 'middle', clickCount: 1 });
+        there = await poll(() => t.ev(`S.tabs.some(x => x.url === '${at + u}')`), 4000, 100);
+      }
+    }
     const c = await connect(await find(x => x === at + u, 30)); await poll(() => c.ev(`typeof files === 'function'`), 8000, 100); await sleep(500); return c;
   };
   const front = u => t.ev(`ui.send('tab', 'activate', S.tabs.find(x => x.url === '${at + u}').id), 1`), now = () => t.ev('S.url');
