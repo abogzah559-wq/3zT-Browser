@@ -35,11 +35,13 @@ await tabs(TABS); const made = await windows(WINDOWS); await sleep(6000);
 const after = await probe('listeners'); console.log('after ', JSON.stringify(after));
 ok(`${TABS} tabs and ${made} windows opened and closed: as many listeners as before`, made === WINDOWS && Object.keys(before).every(k => k === 'heap' || after[k] === before[k]), JSON.stringify({ before, after }));
 ok('and the main process has no more in memory', after.heap - before.heap < 5, `${before.heap} → ${after.heap} MB`);
-// thirty tabs at a time, four times over: they leave memory behind in the main process and in the bar, and that is given back
-// (on Windows the main process gives back 5 to 14 MB and the bar 5 or 6; without src/giveback.js the main process 2 or 3 and the bar none)
+// thirty tabs at a time, four times over: they leave memory behind in the main process, and that is given back; the bar is tidied
+// up in between and never takes it (on Windows the main process gives back 6 to 14 MB, without src/giveback.js 2 or 3; the bar has
+// 1 or 2 MB more than at first, and had 10 to 20 more when it was only tidied up at the end)
 // (after 20 s without anybody, not a minute: then the new tab page gives its video back too)
 for (let r = 0; r < 4; r++) { for (let i = 0; i < 30; i++) { await bar.ev(`ui.send('tab', 'go', { text: '${site.url}/${i % 10 === 4 ? 'news' : 'p' + i % 10}?${r}${i}', newTab: true }), 1`); await sleep(800); } await bar.ev(`S.tabs.slice(1).forEach(t => ui.send('tab', 'close', t.id)), 1`); await poll(() => bar.ev('S.tabs.length === 1'), 8000, 100); }
 await sleep(30000);
 const full = held(); await probe('idle&s=20'); await sleep(30000); const less = held();
-ok('nobody there for a moment: what they left in the main process and in the bar is given back', less[0] <= full[0] - 4 && less[1] <= full[1] - 3 && less[0] + less[1] <= full[0] + full[1] - 8, full.map((x, i) => `${first[i]} at first, ${x} → ${less[i]} MB`).join(', '));
+ok('nobody there for a moment: what they left in the main process is given back', less[0] <= full[0] - 4 && less[0] <= first[0], `${first[0]} at first, ${full[0]} → ${less[0]} MB`);
+ok('  and the bar has not grown with them', Math.max(full[1], less[1]) <= first[1] + 5, `${first[1]} at first, ${full[1]} → ${less[1]} MB`);
 await br.quit(); site.stop(); process.exit(report('leaks'));
