@@ -13,7 +13,7 @@ import { ok, report } from './lib/report.mjs';
 const { MediaEngine } = createRequire(import.meta.url)('../src/media/engine.js');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), '3zt-tools-')), says = path.join(root, 'says.jsonl'), sleep = ms => new Promise(r => setTimeout(r, ms));
 /* a yt-dlp that writes down how it was called and fails or works as told by the link: need=account (only with it),
-   need=2 (only the second version or a newer one), broken (never), slow */
+   need=2 (only the second version or a newer one), broken (never), slow. What it saves holds the link's file=…, for `shell` */
 const tool = v => `#!${process.execPath}
 const fs = require('fs'), path = require('path'), a = process.argv.slice(2), at = n => a[a.indexOf(n) + 1], url = a.includes('--') ? a.at(-1) : JSON.parse(fs.readFileSync(at('--load-info-json'))).asked;
 const cookies = a.includes('--cookies') ? fs.readFileSync(at('--cookies'), 'utf8') : '', q = new URL(url).searchParams;
@@ -22,9 +22,14 @@ const no = t => { console.error('ERROR: [test] ' + t); process.exit(1); };
 if (q.get('need') === 'account' && !cookies) no('Private video. Sign in if you have been granted access');
 if (+q.get('need') > ${v} || q.has('broken') || q.has('only') && !a.includes('-J')) no('Unable to download API page');
 if (a.includes('-J')) { console.log(JSON.stringify({ title: 'clip', duration: 5, asked: url, formats: [{ height: 720, vcodec: 'avc1', acodec: 'mp4a', url: 'https://x/', protocol: 'https' }] })); process.exit(0); }
-setTimeout(() => { const f = path.join(at('-P'), 'clip.mp4'); fs.writeFileSync(f, 'video ' + ${v}); console.log('3ZTF ' + f); }, q.has('slow') ? 2500 : 0);
+setTimeout(() => { const f = path.join(at('-P'), 'clip.mp4'); fs.writeFileSync(f, 'video ' + (q.get('file') || ${v})); console.log('3ZTF ' + f); }, q.has('slow') ? 2500 : 0);
 `;
-const shell = `#!${process.execPath}\nconsole.error('Duration: 00:00:05.00, start\\n Stream #0:0: Video: h264\\n Stream #0:1: Audio: aac'); process.exit(1);\n`;
+/* an FFmpeg that says of a file what is written in it */
+const shell = `#!${process.execPath}
+const a = process.argv, about = require('fs').readFileSync(a.includes('-i') ? a[a.indexOf('-i') + 1] : a.at(-1), 'utf8').split(' ')[1], video = 'Stream #0:0: Video: h264', sound = 'Stream #0:1: Audio: aac';
+if (about === 'stuck') return setTimeout(() => {}, 9e4);
+if (about !== 'silent') console.error((({ nolength: ['Duration: N/A, start', video, sound], page: ['clip.mp4: Invalid data found when processing input'], nothing: ['Duration: 00:00:00.00, start', video], sound: ['Duration: 00:00:05.00, start', sound] })[about] || ['Duration: 00:00:05.00, start', video, sound]).join('\\n ')); process.exit(1);
+`;
 const packed = path.join(root, 'packed'); fs.mkdirSync(path.join(packed, 'ffmpeg'), { recursive: true });
 const put = (f, t) => fs.writeFileSync(path.join(packed, f), t, { mode: 0o755 });
 put('yt-dlp', tool(1)); put('gallery-dl', '#!/bin/sh\nexit 1\n'); put('ffmpeg/ffmpeg', shell); put('ffmpeg/ffprobe', shell);
@@ -97,5 +102,10 @@ const day = d => { const f = path.join(packed, 'yt-dlp'), t = Date.now() / 1000 
 put('yt-dlp', tool(4) + '//'); day(-3); m = engine(dir); await get(m, YT); c = how(calls()); ok('a setup made before the newest one was fetched does not bring an older one back', c === 'get v6', c); m.close();
 put('yt-dlp', tool(4)); day(0); m = engine(dir); await get(m, YT); await look(m); m.close(); calls();
 web.yt = tool(5); old(2 * 3600e3); m = engine(dir); i = await m.info({ url: YT + '&need=2', cookies: [], key: 7 }); ok('the preview works with what is there', i.title === 'clip' && web.asked >= 1); m.close();
+/* ---------- what came is looked at ---------- */
+m = engine(dir); const kept = async (file, o) => { const j = await get(m, `${YT}&file=${file}`, o); return j.state === 'done' && fs.existsSync(j.file) ? 'kept' : j.error; };
+ok('a video that does not say how long it is is kept', await kept('nolength') === 'kept'); ok('so is one FFmpeg says nothing about: the download is trusted then', await kept('silent') === 'kept');
+{ const real = setTimeout; globalThis.setTimeout = (f, ms, ...a) => real(f, ms === 15000 ? 700 : ms, ...a); c = await kept('stuck'); globalThis.setTimeout = real; ok('and one FFmpeg does not get through in time', c === 'kept', c); }
+c = [await kept('nothing'), await kept('page'), await kept('sound'), await kept('sound', { mode: 'audio' })].join(); ok('an empty one, a page and one without a picture are not; sound is when it was asked for', c === 'empty,no-picture,no-picture,kept', c); calls(); m.close();
 srv.close(); fs.rmSync(root, { recursive: true, force: true });
 process.exit(report('media tools'));

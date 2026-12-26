@@ -271,7 +271,7 @@ class MediaEngine {
   async afterDownload(job, p, src, t) {
     const m = await this.probeMedia(src);
     if (job.state !== 'running') return this.left(job);
-    const empty = m.ok && (m.dur <= 0.2 || (job.mode === 'video' ? !m.video : !(m.audio || m.video)));
+    const empty = m.ok && ((m.dur !== null && m.dur <= 0.2) || (job.mode === 'video' ? !m.video : !(m.audio || m.video)));
     if (empty) {
       job.lastErr = job.mode === 'video' && m.ok && !m.video ? 'no-picture' : 'empty';
       if (job.tries.length) return this.nextTry(job, p);
@@ -343,21 +343,22 @@ class MediaEngine {
       pr.on('close', () => { clearTimeout(t); const v = parseFloat(String(out).trim().split(/\r?\n/)[0]); res(isFinite(v) && v < 0 ? -v : 0); });
     });
   }
-  /* what a media file holds, from ffmpeg's own report: { ok, dur, video: codec or null, audio } */
+  /* what a media file holds, from ffmpeg's own report: { ok, dur, video: codec or null, audio }; dur is null when the file
+     does not say it (one a browser recorded), ok is false when ffmpeg said nothing or took too long: the download is trusted then */
   probeMedia(f) {
     return new Promise(res => {
-      let out = '';
+      let out = '', late = false;
       let pr; try { pr = this.run(path.join(this.paths().ffmpegDir, exe('ffmpeg')), ['-hide_banner', '-i', f], ENV); } catch (e) { return res({ ok: false }); }
-      const t = setTimeout(() => this.killTree(pr), 15000);
+      const t = setTimeout(() => { late = true; this.killTree(pr); }, 15000);
       pr.stderr.setEncoding('utf8'); pr.stderr.on('data', d => { if (out.length < 40000) out += d; });
-      pr.on('error', () => { clearTimeout(t); res({ ok: false }); });   // can't check: trust the download
+      pr.on('error', () => { clearTimeout(t); res({ ok: false }); });
       pr.on('close', () => {
         clearTimeout(t);
         const d = /Duration: (\d+):(\d+):([\d.]+)/.exec(out);
         // a cover picture inside a sound file is not a video
         const vl = out.split(/\r?\n/).find(l => /Stream #.*: Video: /.test(l) && !/attached pic/.test(l));
         const v = vl && /: Video: (\w+)/.exec(vl);
-        res({ ok: true, dur: d ? +d[1] * 3600 + +d[2] * 60 + +d[3] : 0, video: v ? v[1] : null, audio: /Stream #.*: Audio:/.test(out) });
+        res({ ok: !late && !!out.trim(), dur: d ? +d[1] * 3600 + +d[2] * 60 + +d[3] : null, video: v ? v[1] : null, audio: /Stream #.*: Audio:/.test(out) });
       });
     });
   }
