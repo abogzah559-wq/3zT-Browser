@@ -14,6 +14,7 @@ const LISTS = [
   { name: 'easyprivacy', url: 'https://easylist.to/easylist/easyprivacy.txt' }
 ];
 const REFRESH_MS = 4 * 24 * 3600 * 1000;
+const READ = 6;   // raised when add() reads the lists in another way: the files hold only what it reads, so they are downloaded again too
 
 /* well-known ad / tracking hosts, used until the full lists are downloaded */
 const SEED = `doubleclick.net googlesyndication.com googleadservices.com adservice.google.com pagead2.googlesyndication.com
@@ -22,13 +23,16 @@ adnxs.com adsrvr.org rubiconproject.com pubmatic.com openx.net criteo.com criteo
 taboola.com outbrain.com revcontent.com mgid.com zemanta.com teads.tv smartadserver.com
 amazon-adsystem.com media.net adform.net yieldmo.com sharethrough.com triplelift.com indexww.com 3lift.com
 scorecardresearch.com quantserve.com quantcount.com hotjar.com mouseflow.com fullstory.com
-facebook.net connect.facebook.net ads-twitter.com static.ads-twitter.com ads.linkedin.com px.ads.linkedin.com
+ads-twitter.com static.ads-twitter.com ads.linkedin.com px.ads.linkedin.com
 analytics.tiktok.com ads.tiktok.com analytics.yahoo.com ads.yahoo.com advertising.com
 moatads.com doubleverify.com adsafeprotected.com serving-sys.com flashtalking.com
 popads.net popcash.net propellerads.com exoclick.com juicyads.com trafficjunky.net adcash.com
 onclickads.net hilltopads.net clickadu.com adsterra.com a-ads.com
 bat.bing.com clarity.ms adroll.com bidswitch.net contextweb.com sovrn.com lijit.com
 yandex.ru/ads mc.yandex.ru an.yandex.ru adfox.ru`.split(/\s+/).filter(x => x && !x.includes('/'));
+
+/* Facebook's tracking, by its address: the rest of that host is "Continue with Facebook" and its comments */
+const FACEBOOK = 'connect.facebook.net', FB_TRACKING = /^[^?]*\/(signals\/|fbevents\.js)/;
 
 /* EasyList resource-type options -> Electron's webRequest resourceType */
 const TYPES = {
@@ -62,8 +66,16 @@ const inTable = (t, keys) => keys.some(k => {
   while (lo <= hi) { const m = (lo + hi) >> 1; if (t[m] === k) return true; if (t[m] < k) lo = m + 1; else hi = m - 1; }
   return false;
 });
-const TABLES = ['block', 'block3p', 'allow', 'popup'];
-const HOST_RULE = /^(@@)?\|\|([a-z0-9][a-z0-9.-]*\.[a-z]{2,})\^(?:\$(.*))?$/i, HOST_RULES = new RegExp(`^[ \\t]*${HOST_RULE.source.slice(1, -1)}[ \\t]*$`, 'gim');
+/* is `f` true for a rule of this host, or of a domain above it? (map: host -> its rules) */
+function some(map, host, f) {
+  for (let h = host, i; h; h = i < 0 ? '' : h.slice(i + 1)) { const l = map.get(h); if (l && l.some(f)) return true; i = h.indexOf('.'); }
+  return false;
+}
+/* a list's way to write a path: * is anything, ^ the end of a word of the address, | at the end its end */
+const pathRule = p => new RegExp('^' + p.replace(/[.+?${}()|[\]\\]/g, '\\$&').replace(/\\\|$/, '$').replace(/\*/g, '.*').replace(/\^/g, '(?:[^\\w.%-]|$)'), 'i');
+const TABLES = ['block', 'block3p', 'allow', 'popup'], MAPS = ['typed', 'allowTyped', 'except'];
+// "||host^" or an exception (@@) for a host or for a path on it, and its options
+const HOST_RULE = /^(?:(@@)|(?=\|\|[a-z0-9.-]+\^(?:[\s$]|$)))\|\|([a-z0-9][a-z0-9.-]*\.[a-z]{2,})([/^:?*][^$\s]*)?(?:\$(.*))?$/i, HOST_RULES = new RegExp(`^[ \\t]*${HOST_RULE.source.slice(1, -1)}[ \\t]*$`, 'gim');
 const exists = f => fs.promises.stat(f).catch(() => null);
 
 class AdBlocker {
@@ -72,9 +84,10 @@ class AdBlocker {
     this.at = { url: '', host: '', site: '' };   // the page asked about last
     this.block = table(SEED.map(keyOf));   // block everywhere, every type
     this.block3p = table([]);         // block only when loaded by another site, every type
-    this.typed = new Map();           // host -> [{ types: Set|null, tp: bool }] rules limited to some resource types
+    this.typed = new Map();           // host -> [{ types, tp: only for another site }] rules limited to some resource types
     this.allow = table([]);           // exceptions from the lists (every type)
-    this.allowTyped = new Map();      // host -> [Set of types]
+    this.allowTyped = new Map();      // host -> [{ types }]
+    this.except = new Map();          // host -> [{ path, types (none: all), on: '|a.com|~b.com|' }] exceptions for some sites or addresses
     this.popup = table([]);           // hosts whose pages are ads when they open as a new tab ("||host^$popup")
     this.count();
     this.full = false;                // the lists are in use, not only the built-in names
@@ -82,42 +95,41 @@ class AdBlocker {
   file(name) { return path.join(this.dir, name); }
   count() { this.ruleCount = this.block.length + this.block3p.length + this.typed.size; }
 
-  /* one line of a list: "||host^" rules, with their resource types and third-party option. Site-specific and path
-     rules are skipped. */
+  /* one line of a list: "||host^" rules, with their resource types and third-party option, and every exception for a host.
+     Rules that block on some sites or some paths only are skipped. */
   add(out, line) {
     if (!line || line[0] === '!' || line[0] === '[' || line.includes('#')) return;
     const m = HOST_RULE.exec(line); if (!m) return;
     const host = m[2].toLowerCase();
-    const opts = (m[3] || '').toLowerCase().split(',').map(o => o.trim()).filter(Boolean);
+    const opts = (m[4] || '').toLowerCase().split(',').map(o => o.trim()).filter(Boolean);
     // "||host^$popup" (maybe with third-party): that host opening as a new tab is an ad. Site-specific ones: skipped.
     if (!m[1] && opts.includes('popup')) {
       if (opts.every(o => o === 'popup' || o === 'third-party' || o === '3p' || o === 'important')) out.popup.push(keyOf(host));
       return;
     }
-    let tp = false;
-    const yes = new Set(), no = new Set();
+    let tp = false, on = '';
+    const yes = [], no = [];
     for (const o of opts) {
-      const name = o.split('=')[0];
-      if (name === 'domain' || name === 'from') return;                        // site-specific
+      if (m[1] && /^(domain|from)=/.test(o)) { on = `|${o.slice(o.indexOf('=') + 1)}|`; continue; }
       if (o === 'third-party' || o === '3p') { tp = true; continue; }
       if (o === 'important' || o === 'match-case') continue;
-      if (TYPES[o]) { TYPES[o].forEach(t => yes.add(t)); continue; }
-      if (o[0] === '~' && TYPES[o.slice(1)]) { TYPES[o.slice(1)].forEach(t => no.add(t)); continue; }
+      if (TYPES[o]) { yes.push(...TYPES[o]); continue; }
+      if (o[0] === '~' && TYPES[o.slice(1)]) { no.push(...TYPES[o.slice(1)]); continue; }
       return;                                                                  // it does something else, or an option we don't understand: leave the rule out
     }
     let types = null;                                                          // null = every type
-    if (yes.size) types = yes;
-    else if (no.size) types = new Set(ALL_TYPES.filter(t => !no.has(t)));
+    if (yes.length) types = yes;
+    else if (no.length) types = ALL_TYPES.filter(t => !no.includes(t));
     const more = (map, v) => { const l = map.get(host) || []; l.push(v); map.set(host, l); };
     if (m[1]) {
-      if (tp) return;                                                          // a third-party-only exception: not applied (never allow too much)
-      if (!types) out.allow.push(keyOf(host)); else more(out.allowTyped, types);
+      if (on || tp || m[3] !== '^') more(out.except, { path: m[3] || '', types, on });
+      else if (!types) out.allow.push(keyOf(host)); else more(out.allowTyped, { types });
     } else if (!types) (tp ? out.block3p : out.block).push(keyOf(host));
     else more(out.typed, { types, tp });
   }
   /* the lists as text -> tables, a few milliseconds at a time so the browser never waits for it. false: no list here */
   async apply() {
-    const out = { block: SEED.map(keyOf), block3p: [], allow: [], popup: [], typed: new Map(), allowTyped: new Map() };
+    const out = { block: SEED.map(keyOf), block3p: [], allow: [], popup: [], ...Object.fromEntries(MAPS.map(k => [k, new Map()])) };
     let t = performance.now(), found = false;
     const rest = async () => { if (performance.now() - t > 5) { await new Promise(setImmediate); t = performance.now(); } };
     for (const l of LISTS) try {
@@ -141,16 +153,13 @@ class AdBlocker {
     await this.save().catch(() => {}); return true;   // (not saved: read from the text again at the next start)
   }
 
-  /* lists.bin: the tables as they are, after a short description { stamp, sizes, typed, allowTyped }
-     (the first part of its stamp: raised when the lists are read in another way. The files hold only what add() reads:
-     one that reads more has to download them again too) */
+  /* lists.bin: the tables as they are, after a short description { stamp, sizes, typed, allowTyped, except } */
   async stamp() {
     const st = await Promise.all(LISTS.map(l => exists(this.file(l.name + '.txt'))));
-    return ['5', keyOf(SEED.join(' ')), ...st.map(x => (x ? `${x.size}:${Math.round(x.mtimeMs)}` : '-'))].join('|');
+    return [READ, keyOf(SEED.join(' ')), ...st.map(x => (x ? `${x.size}:${Math.round(x.mtimeMs)}` : '-'))].join('|');
   }
   async save() {
-    const head = Buffer.from(JSON.stringify({ stamp: await this.stamp(), sizes: TABLES.map(k => this[k].length),
-      typed: [...this.typed].map(([h, l]) => [h, l.map(r => [[...r.types], r.tp ? 1 : 0])]), allowTyped: [...this.allowTyped].map(([h, l]) => [h, l.map(t => [...t])]) }));
+    const head = Buffer.from(JSON.stringify({ stamp: await this.stamp(), sizes: TABLES.map(k => this[k].length), ...Object.fromEntries(MAPS.map(k => [k, [...this[k]]])) }));
     const tmp = this.file('lists.bin.tmp');
     await fs.promises.writeFile(tmp, Buffer.concat([Buffer.from(String(head.length).padEnd(8)), head, Buffer.alloc((8 - head.length % 8) % 8), ...TABLES.map(k => Buffer.from(this[k].buffer, this[k].byteOffset, this[k].byteLength))]));
     await fs.promises.rename(tmp, this.file('lists.bin'));
@@ -161,8 +170,7 @@ class AdBlocker {
     const all = new Float64Array(new Uint8Array(b.subarray(8 + Math.ceil(n / 8) * 8)).buffer); let at = 0;
     if (all.length !== d.sizes.reduce((x, y) => x + y)) return false;
     TABLES.forEach((k, i) => { this[k] = all.subarray(at, at += d.sizes[i]); });
-    this.typed = new Map(d.typed.map(([h, l]) => [h, l.map(([t, tp]) => ({ types: new Set(t), tp: !!tp }))]));
-    this.allowTyped = new Map(d.allowTyped.map(([h, l]) => [h, l.map(t => new Set(t))]));
+    for (const k of MAPS) this[k] = new Map(d[k]);
     this.full = true; this.count(); return true;
   }
   /* the lists already on this computer. Until then the built-in names are used */
@@ -175,17 +183,18 @@ class AdBlocker {
   /* download fresh lists in the background (fetchFn = Electron net.fetch) */
   async refresh(fetchFn, force) {
     const stamp = this.file('updated.json');
-    let last = 0; try { last = JSON.parse(await fs.promises.readFile(stamp, 'utf8')).t || 0; } catch (e) {}
-    if (!force && Date.now() - last < REFRESH_MS && this.full) return false;
+    let last = {}; try { last = JSON.parse(await fs.promises.readFile(stamp, 'utf8')); } catch (e) {}
+    if (!force && last.read === READ && Date.now() - last.t < REFRESH_MS && this.full) return false;
+    let got = 0;
     for (const l of LISTS) try {
       const r = await fetchFn(l.url);
       if (!r.ok) throw new Error('HTTP ' + r.status);
       const t = ((await r.text()).match(HOST_RULES) || []).join('\n');   // (only what add() reads: a third of the lists is about hiding pieces of pages)
       if (t.length < 10000) throw new Error('bad list');
       const f = this.file(l.name + '.txt');
-      await fs.promises.writeFile(f + '.tmp', t); await fs.promises.rename(f + '.tmp', f);
-    } catch (e) {}   // (the copy from before stays)
-    if (await this.apply()) await fs.promises.writeFile(stamp, JSON.stringify({ t: Date.now() }));
+      await fs.promises.writeFile(f + '.tmp', t); await fs.promises.rename(f + '.tmp', f); got++;
+    } catch (e) {}   // (the copy from before stays, and the next time asks again)
+    if (got && await this.apply() && got === LISTS.length) await fs.promises.writeFile(stamp, JSON.stringify({ t: Date.now(), read: READ }));
     return true;
   }
 
@@ -223,26 +232,18 @@ class AdBlocker {
     const host = AdBlocker.hostOf(url); if (!host) return false;
     const keys = keysOf(host);
     if (inTable(this.allow, keys)) return false;
-    if (type && this.allowTyped.size) {
-      for (let h = host; h;) {
-        const l = this.allowTyped.get(h); if (l && l.some(s => s.has(type))) return false;
-        const i = h.indexOf('.'); h = i < 0 ? '' : h.slice(i + 1);
-      }
-    }
+    if (some(this.allowTyped, host, r => r.types.includes(type))) return false;
     const { host: page, site: pageSite } = this.page(pageUrl);
-    const thirdParty = !!page && pageSite !== AdBlocker.site(host);
-    // never block a site's own resources (e.g. visiting doubleclick.net itself)
-    if (inTable(this.block, keys)) return !page || thirdParty;
-    if (inTable(this.block3p, keys)) return thirdParty;
-    if (thirdParty && AdBlocker.isRotatingAd(url, type)) return true;
-    if (type && this.typed.size) {
-      for (let h = host; h;) {
-        const l = this.typed.get(h);
-        if (l && l.some(r => r.types.has(type) && (!r.tp || thirdParty) && (!page || thirdParty))) return true;
-        const i = h.indexOf('.'); h = i < 0 ? '' : h.slice(i + 1);
-      }
-    }
-    return false;
+    if (page && pageSite === AdBlocker.site(host)) return false;   // never block a site's own resources (e.g. visiting doubleclick.net itself)
+    const ad = inTable(this.block, keys) || page && (inTable(this.block3p, keys) || AdBlocker.isRotatingAd(url, type) || host === FACEBOOK && FB_TRACKING.test(url))
+      || some(this.typed, host, r => r.types.includes(type) && (!r.tp || page));
+    return !!ad && !this.excepted(url, host, page, type);
+  }
+  /* what the lists let through where it is needed (most of these repair a website). Asked only for what would be blocked */
+  excepted(url, host, page, type) {
+    const at = url.slice(url.indexOf('/', url.indexOf('//') + 2)), names = page.split('.').map((x, i, all) => all.slice(i).join('.'));
+    return some(this.except, host, ({ path: p, types, on }) => (!types || types.includes(type)) && pathRule(p).test(at)
+      && !names.some(n => on.includes(`|~${n}|`)) && (!/\|[^~]/.test(on) || names.some(n => on.includes(`|${n}|`))));
   }
 }
 
