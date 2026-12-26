@@ -357,8 +357,8 @@ src/
   history.js           the history (history.ndjson: a line for each visit)
   kept.js              a list with a limit, for everything that is remembered while the browser runs
   startlog.js          how long each start took (logs/startup.jsonl)
-  extensions.js        extensions from Chrome, the Web Store and folders (ext-import.js adapts them to Electron,
-                       crx.js opens a downloaded package)
+  extensions.js        extensions from Chrome, the Web Store and folders (ext-import.js adapts them to Electron)
+  webstore.js          the Chrome Web Store: installs, updates (crx.js checks and opens a downloaded package)
   darkmode.js          which websites are dark by themselves (found out in preload-newtab.js)
   striptint.js         the current site's colour for the toolbar
   menus.js             the right-click menus and the browser's questions, drawn by the toolbar (ui/ask.js)
@@ -396,10 +396,10 @@ src/
   newtab/              internal pages (new tab, settings, history, downloads, passwords, task manager,
                        downloader window, reader view)
   inject/              scripts injected into Twitch (third-party) and TikTok / Instagram
-  vendor/              Readability, tldts, Chrome Web Store support; Autoconsent (added at build time)
+  vendor/              Readability, tldts; Autoconsent (added at build time)
 scripts/               build_win.py, fetch_tools.mjs, fetch_autoconsent.mjs, make_app_bundle.py, sign-update.mjs, latest-json.mjs, check-commits.mjs
 tests/                 e2e.mjs, songid.mjs, social.mjs, social-layout.mjs, history.mjs, ytrules.mjs, update-test.mjs, upgrade.mjs, contract.mjs, startup.mjs, adblock.mjs, crx.mjs, dark.mjs, looks.mjs,
-                       style.mjs, faces.mjs, menus.mjs, frames.mjs, engine.mjs, downloads.mjs,
+                       style.mjs, faces.mjs, menus.mjs, frames.mjs, engine.mjs, downloads.mjs, extensions.mjs, webstore.mjs,
                        kill.mjs, leaks.mjs, dragging.mjs, rest.mjs, soak.mjs, media-tools.mjs, media-real.mjs, bench.mjs, speed.mjs, resources.mjs, dark-sites.mjs, site-check.mjs, site-report.mjs, fp-check.mjs; lib/ starts and stops browsers for them
 installer/             Inno Setup script, wizard images, in-app release notes (Arabic)
 ```
@@ -596,6 +596,8 @@ node tests/e2e.mjs node_modules\electron\dist\electron.exe .
 
 [`tests/adblock.mjs`](tests/adblock.mjs) checks the ad blocker's decisions on 200,000 addresses against a plain reading
 of the same lists, and [`tests/crx.mjs`](tests/crx.mjs) opens extension packages, damaged and hostile ones too.
+[`tests/extensions.mjs`](tests/extensions.mjs) and [`tests/webstore.mjs`](tests/webstore.mjs) install, update and remove extensions, with
+stand-ins for the Chrome Web Store and Google's update server.
 [`tests/downloads.mjs`](tests/downloads.mjs) starts downloads of the same name in every order.
 [`tests/style.mjs`](tests/style.mjs) finds any colour, corner, shadow, text size or time that does not come from
 [`src/ui/tokens.css`](src/ui/tokens.css) (stylelint).
@@ -726,7 +728,7 @@ full texts are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 | [TwitchAdSolutions](https://github.com/pixeltris/TwitchAdSolutions) `vaft` | pixeltris | MIT | Bundled |
 | [Mozilla Readability](https://github.com/mozilla/readability) 0.6.0 | Mozilla | Apache-2.0 | Bundled, reader view |
 | [Autoconsent](https://github.com/duckduckgo/autoconsent) 18.2.0 | DuckDuckGo | MPL-2.0 | Fetched at build time, cookie popups |
-| [electron-chrome-web-store](https://github.com/samuelmaddock/electron-browser-shell) | Samuel Maddock | MIT | Bundled |
+| [electron-chrome-web-store](https://github.com/samuelmaddock/electron-browser-shell) | Samuel Maddock | MIT | `webstore.js` is derived from it |
 | [tldts](https://github.com/remusao/tldts) with the [Public Suffix List](https://publicsuffix.org) | Rémi Berson / Mozilla | MIT / MPL-2.0 | Bundled |
 | [yt-dlp](https://github.com/yt-dlp/yt-dlp), [gallery-dl](https://github.com/mikf/gallery-dl), [FFmpeg](https://ffmpeg.org), [aria2](https://github.com/aria2/aria2) | their authors | Unlicense / GPL-2.0 / GPL / GPL-2.0 | Shipped unmodified, run as separate programs |
 | [SponsorBlock](https://sponsor.ajay.app) data | SponsorBlock community | CC BY-NC-SA 4.0 | Public API |

@@ -6,13 +6,13 @@
  *   all     for the page itself: passkeys, fingerprinting protection, what it reads about the browser. Frames of the same
  *           site in it take theirs from it (preload-newtab.js), and ask nothing
  *   own     for this page and not for frames in it: its site's own parts
- *   beside  for the preload script's side (it sees the page's elements, not its scripts): YouTube's features
+ *   beside  for the preload script's side (it sees the page's elements, not its scripts): YouTube's features, the store's
  *   css     style sheets
  * What a page needs later or perhaps never (passwords, translation, empty ad slots, reader view, cookie popups) is asked
  * for then (`page:part`), and nothing waits for it.
  *   host: what it needs of the browser (main.js)
  */
-const { ipcMain, session, powerMonitor } = require('electron');
+const { app, ipcMain, session, powerMonitor } = require('electron');
 const crypto = require('crypto');
 const Kept = require('./kept');
 const fs = require('fs');
@@ -22,6 +22,7 @@ const { site: siteOf } = require('./domains');
 const FEAT = require('./features');
 const DARK = require('./darkmode');
 const EXT = require('./extensions');
+const { STORE } = require('./ext-import');
 
 module.exports = host => {
 /* the files of src/page/, kept in memory; the comment at their top stays here */
@@ -115,6 +116,7 @@ function boot(e, named) {
   if (mode !== 'nofix' || ua) all += code('passkeys', mode, ua);
   out.all.push(all);
   if (tab && top) own += siteParts(h, out);
+  if (top && 'https://' + h === STORE && e.sender.session === session.defaultSession) out.beside = { code: file('webstore.js'), cfg: { app: app.getName(), chrome: process.versions.chrome } };
   if (own) out.own.unshift(own);
   if (!top) out.dark = !host.darkPages ? '' : DARK.chosen(page, win && win.darkSites) ? 'light' : 'new';
   else { out.dark = darkOf(win, h); if (tab) tab.dark = { state: out.dark, sure: false }; }

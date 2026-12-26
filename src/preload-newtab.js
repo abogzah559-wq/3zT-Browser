@@ -19,7 +19,7 @@ if (location.protocol === 'chrome-extension:' && window === top) try { contextBr
 const inMainWorld = code => { try { contextBridge.executeInMainWorld({ func: new Function(code) }); } catch (e) { try { webFrame.executeJavaScript(code); } catch (x) {} } };
 const SOCIAL_WORLD = 1202;   // the TikTok / Instagram layout has a world of its own: it sees the page's elements, and has none of this script's powers
 /* a part from src/page/: a function that is given what it needs of here, and what the browser says about this page */
-const run = (code, ...values) => { try { new Function('return (' + code + '\n)')()({ ipcRenderer, webFrame }, ...values); } catch (e) {} };
+const run = (code, ...values) => { try { new Function('return (' + code + '\n)')()({ contextBridge, ipcRenderer, webFrame }, ...values); } catch (e) {} };
 /* a part that is only wanted now: asked for the first time it is called */
 const need = name => { let p = null; return (...values) => { p ||= ipcRenderer.invoke('page:part', name).then(r => { if (r) run(r.code, r.cfg, ...values); }, () => {}); }; };
 
