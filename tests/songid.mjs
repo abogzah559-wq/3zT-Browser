@@ -26,6 +26,12 @@ ok('an answer that is not Shazam\'s is an error (not "no song")', threw);
 threw = false; try { S.parseAnswer(null); } catch (e) { threw = true; }
 ok('an empty answer is an error', threw);
 
+// ... to a recording that gets longer: a busy service is asked again with the next one
+{ const none = { matches: [] }, song = { matches: [{}], track: { title: 'Song', subtitle: 'Artist' } }, quiet = new Int16Array(S.RATE * 4), said = [];
+  const listen = async (answers, heard = tone) => { let n = 0; const r = await S.recognize(async () => heard, async () => { const a = answers[n++]; if (a === 0) throw new Error('no connection'); return typeof a === 'number' ? new Response('', { status: a }) : Response.json(a); }).then(r => r.status + (r.title || ''), e => e.message); said.push(`${r} ${n}`); };
+  await listen([429, song]); await listen([0, 503, song]); await listen([429, 429, 429]); await listen([none, 429, 429]); await listen([none, none, none]); await listen([song]); await listen([], quiet); await listen([], null);
+  ok('busy, then an answer: the song is found; only busy: it says so; nothing heard: nothing is asked', said.join() === 'foundSong 2,foundSong 3,recognition: HTTP 429 3,none 3,none 3,foundSong 1,silent 0,silent 0', said.join()); }
+
 // 2. loudness and music sites
 ok('silence is silent', S.peak(new Int16Array(16000)) === 0);
 ok('the tone is loud', S.peak(tone) > 0.3, S.peak(tone).toFixed(2));

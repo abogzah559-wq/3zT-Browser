@@ -1485,7 +1485,6 @@ function applySiteFont(tab) {
 // for up to 11 seconds (src/ui/songid.html); at 4, 7.5 and 11 seconds what it heard so far is fingerprinted and
 // the fingerprint sent to Shazam, until a song is found. Nothing runs before the button is pressed.
 const SONG_FILE = path.join(SRC, 'ui', 'songid.html');
-const SONG_TRIES = [4, 7.5, 11];      // seconds heard when a fingerprint is sent
 const songRec = new Map();            // hidden listener webContents id -> { target: the tab webContents it may hear, shown }
 let songId = null, songBusy = false;
 const songid = () => require('./songid');
@@ -1540,24 +1539,19 @@ async function songListen(t) {
     if (st !== 'ok') throw new Error('listening: ' + st);
     await lib;
     const tz = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch (e) { return 'UTC'; } })();
-    const started = Date.now();
-    for (const sec of SONG_TRIES) {
+    const started = Date.now(), heard = async sec => {
       // wait until that much was heard (a tab that stopped or closed: at most a little longer)
       while (!rec.isDestroyed() && Date.now() - started < (sec + 2) * 1000 && (await run('rec.seconds()')) < sec) await new Promise(r => setTimeout(r, 200));
       if (rec.isDestroyed()) throw new Error('listener closed');
       const pcm = new Int16Array(new Uint8Array(Buffer.from(await run('rec.take()'), 'base64')).buffer);
-      if (pcm.length < songid().RATE * 2) { if (target.isDestroyed()) return { status: 'silent' }; continue; }
-      // nothing heard yet (digital silence, not a quiet passage): keep listening; still nothing at the end: say so
-      if (songid().peak(pcm) < 0.0015) { if (sec === SONG_TRIES[SONG_TRIES.length - 1]) return { status: 'silent' }; continue; }
+      return pcm.length < songid().RATE * 2 && target.isDestroyed() ? null : pcm;
+    };
+    return await songid().recognize(heard, async pcm => {
       const req = await sid.request(pcm, tz);
       const headers = {};
       for (const [k, v] of Object.entries(req.headers || {})) if (!/^(accept-encoding|content-length|host)$/i.test(k)) headers[k] = String(v);
-      const r = await target.session.fetch(req.url, { method: 'POST', headers, body: req.body, cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(10000) });
-      if (!r.ok) throw new Error('recognition: HTTP ' + r.status);
-      const found = songid().parseAnswer(await r.json());
-      if (found) return Object.assign({ status: 'found', secs: sec }, found);
-    }
-    return { status: 'none' };
+      return target.session.fetch(req.url, { method: 'POST', headers, body: req.body, cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(10000) });
+    });
   } finally {
     songRec.delete(rid);
     try { await run('rec.stop()'); } catch (e) {}
