@@ -8,29 +8,55 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
 - Ctrl and the mouse wheel make a page larger or smaller, in the same steps and between the same ends as Ctrl with + and −,
   on websites, on 3zT's own pages and on PDF files; the number in the bar goes with it. A website that uses the wheel
   itself keeps it. The size is remembered for each website, as before.
-- Chrome's shortcuts for Windows that were missing and have something to do here.
+- Chrome's shortcuts for Windows that were missing and have something to do here, 42 of them. A page that uses one itself is
+  asked first, as in Chrome, except for those of tabs and windows.
+- A page with something unsaved asks before it is left, closed or restarted. A closed window comes back with Ctrl+Shift+T.
+- Servers and proxies that want a name and a password ask for them.
+- A right-click menu where text is typed in the bar and in small windows.
+- New tab page: folders can be deleted, "Reset" can be taken back, and the search box takes an address for one.
 
 ### Changed
 - The first picture of a new tab page has the bookmarks in it, with their names and icons: they came a moment later.
-- After the last website is closed, 3zT gives back memory it no longer needs.
+- Less memory: after the last website is closed 3zT gives back what it no longer needs, the bar and the new tab page hold
+  less, and lists of an ad blocker from the Chrome Web Store are no longer kept in memory where nothing asks for them
+  (3zT's own blocker decides about requests).
+- What is typed is an address when its ending exists; everything else is searched for.
+- The address stays as it was typed while you correct it, look at another program or go to another tab. Arabic addresses are
+  shown in Arabic. The pages you were on are suggested without waiting for Google.
 - What the blocking lists let through because a website breaks without it is let through.
 - A link you click opens even when its address is on the list of pop-ups; "Off for this site" is for what the site opens, too.
+- A mail link opens the mail program when it was pressed, and asks otherwise. A site asks before it changes files it was given.
+- Pages opened from the disk have the rights they have in Chrome.
+- Chrome Web Store: packages are checked before they are installed, every install and removal asks, updates arrive, and the
+  new version works at once. Extensions have a `storage.sync` of their own, and those that follow where pages go run.
+- A website that was allowed a USB, HID or serial device is asked to pick it once more.
 
 ### Fixed
-- Settings, tabs and bookmarks that another program holds or that are damaged at the start are never written over: what can
-  not be read is kept beside the new file, and a note says so.
+- Settings, tabs, bookmarks and passwords that another program holds or that are damaged at the start are never written
+  over: what can not be read is kept beside the new file, and a note says so.
 - A setup that is cut off (no power, Windows switched off) is finished at the next sign-in.
 - What was opened or changed just before Windows shuts down is saved, and an update that was waiting goes in at the next start.
+- The tabs of last time come back also after only a private window, or the downloader, was left open.
 - Downloads: one that is stopped goes on from its place after a restart, small ones too; "Retry" does what it says; one the
   website refuses stays in the list with the reason; a file that was put together wrongly is never called finished; the next
-  download never lands in the file of the one before it.
+  download never lands in the file of the one before it; "Replace" in the save window replaces the old file.
 - Downloads of a private window stay in that window.
 - What a private window asks 3zT's own services for (suggestions, translation, ratings) goes out without your sign-ins.
 - Downloader: a video that does not say its length is kept; of a link with several videos the first is taken; a connection
   that is gone for a while is waited for; saving to another disk does not hold the browser up; "Cancel" takes at the first
   press; "Paste" works; a failure is explained by its own reason.
+- Saved passwords: the list of accounts opens on every site, has all accounts and goes with its field; another password for a
+  saved account is offered once the site has taken it.
 - A question of yours on YouTube is no longer answered by 3zT, and chats and forms are not taken for empty ad slots.
+- TikTok: the layout and the eye button are there in both designs of its page of one video.
+- A tab with typed text, a file on its way, notifications or a camera in use does not go to sleep, also when they are in a frame.
+- Many tabs: the ✕ of the next one comes to where the last one was, the row stays where it was turned to, and a double click
+  on a small tab no longer closes it.
+- Narrow windows: the address keeps its room beside pinned extensions.
+- Menus and lists are not drawn anew under the mouse while a page works. The history, the downloads and the passwords that are
+  open show what came since.
 - Bookmarks brought over from Chrome a second time do not come twice.
+- The music button sends a longer recording when Shazam answers that it is busy.
 
 ## 0.25.1
 

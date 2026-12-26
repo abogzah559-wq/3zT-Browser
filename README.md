@@ -335,7 +335,8 @@ Chrome extension APIs; 3zT adds what is missing where it can (`storage.sync`, `w
 `runtime.onInstalled`, badge text). Other parts of Chrome that Electron does not have are there but do nothing, so that an
 extension that also uses them still runs: `contextMenus`, `commands`, `notifications`, `cookies`, `downloads`, `bookmarks`,
 `history`, `sidePanel` and a few more. Rules about requests (`declarativeNetRequest`, `webRequest`) have no effect: the
-browser looks at every request itself, with its own ad blocker, and says so before such an extension is installed.
+browser looks at every request itself, with its own ad blocker, and says so before such an extension is installed. The
+extension finds its rules as it left them, but they are not loaded into memory ([`tests/extrules.mjs`](tests/extrules.mjs)).
 `nativeMessaging` is not supported.
 
 ## Architecture
@@ -401,7 +402,7 @@ src/
   inject/              scripts injected into Twitch (third-party) and TikTok / Instagram
   vendor/              Readability, tldts; Autoconsent (added at build time)
 scripts/               build_win.py, fetch_tools.mjs, fetch_autoconsent.mjs, make_app_bundle.py, sign-update.mjs, latest-json.mjs, check-commits.mjs
-tests/                 e2e.mjs, bar.mjs, newtab.mjs, asks.mjs, windows.mjs, tabs.mjs, addresses.mjs, shortcuts.mjs, firsttiles.mjs, songid.mjs, social.mjs, social-layout.mjs, history.mjs, stores.mjs, extensions.mjs, webstore.mjs, known-extensions.mjs, real.mjs, passwords.mjs, permissions.mjs, ending.mjs, controls.mjs, disk.mjs, pages.mjs, ytrules.mjs, updater.mjs, update-test.mjs, setup-cut.mjs, upgrade.mjs, contract.mjs, startup.mjs, adblock.mjs, crx.mjs, dark.mjs, looks.mjs,
+tests/                 e2e.mjs, bar.mjs, newtab.mjs, asks.mjs, windows.mjs, tabs.mjs, addresses.mjs, shortcuts.mjs, firsttiles.mjs, songid.mjs, social.mjs, social-layout.mjs, history.mjs, stores.mjs, extensions.mjs, webstore.mjs, extrules.mjs, known-extensions.mjs, real.mjs, passwords.mjs, permissions.mjs, ending.mjs, controls.mjs, disk.mjs, pages.mjs, ytrules.mjs, updater.mjs, update-test.mjs, setup-cut.mjs, upgrade.mjs, contract.mjs, startup.mjs, adblock.mjs, crx.mjs, dark.mjs, looks.mjs,
                        style.mjs, faces.mjs, blocking.mjs, menus.mjs, frames.mjs, engine.mjs, downloads.mjs, savewindow.mjs,
                        kill.mjs, leaks.mjs, dragging.mjs, rest.mjs, soak.mjs, media-tools.mjs, media-real.mjs, bench.mjs, speed.mjs, resources.mjs, dark-sites.mjs, site-check.mjs, site-report.mjs, fp-check.mjs; lib/ starts and stops browsers for them
 installer/             Inno Setup script, wizard images, in-app release notes (Arabic)
