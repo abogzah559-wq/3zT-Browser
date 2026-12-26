@@ -150,9 +150,56 @@ window.askNotif = () => Notification.requestPermission().then(r => log('notif:' 
 window.askGeo = () => navigator.geolocation.getCurrentPosition(() => log('geo:ok'), e => log('geo:err' + e.code), { timeout: 30000 });
 window.askWin = () => window.getScreenDetails().then(() => log('win:ok'), e => log('win:' + e.name));
 window.askScreen = () => navigator.mediaDevices.getDisplayMedia({ video: true }).then(st => { log('screen:ok'); st.getTracks().forEach(t => t.stop()); }, e => log('screen:' + e.name));
-</script>`;
+window.changed = () => [navigator.credentials.get, navigator.permissions.query, PublicKeyCredential.isConditionalMediationAvailable].map(x => x.toString()).join(' | ');
+window.fonts = () => queryLocalFonts().then(l => 'fonts:' + (l.length > 0), e => 'fonts:' + e.name);
+let given = []; ondragover = e => e.preventDefault(); ondrop = async e => { e.preventDefault(); given = await Promise.all([...e.dataTransfer.items].map(i => i.getAsFileSystemHandle())); };
+const each = async (h, f) => { if (h.kind === 'file') return [await f(h)]; const r = []; for await (const x of h.values()) r.push(...await each(x, f)); return r; };
+window.files = write => Promise.all(given.map(h => each(h, async f => { try { if (!write) return (await (await f.getFile()).text()); const w = await f.createWritable(); await w.write(write); await w.close(); return 'saved'; } catch (e) { return e.name; } }))).then(l => l.flat().sort().join());
+</script><style>body{margin:0;height:100vh}</style>`;
+/* who is asked about what, and when */
+async function asking() {
+  const at = 'http://localhost:8790', dir = path.join(OUT, 'given'), t = await toolbar();
+  const bar = () => t.ev(`$('perm').hidden ? '' : $('perm').innerText.replace(/\\s+/g, ' ')`), asked = (ms = 4000) => poll(bar, ms, 60), say = async a => { await t.ev(`permAnswer('${a}'), 1`); await sleep(500); };
+  const open = async (u, from) => {
+    if (!from) await go(at + u, true);
+    else { await from.ev(`document.body.insertAdjacentHTML('afterbegin', '<a href="${u}" style="position:fixed;left:0;top:0;width:90px;height:40px">x</a>'), 1`); for (const type of ['mousePressed', 'mouseReleased']) await from.send('Input.dispatchMouseEvent', { type, x: 20, y: 20, button: 'middle', clickCount: 1 }); }   // (the middle button: a tab in the background)
+    const c = await connect(await find(x => x === at + u, 30)); await poll(() => c.ev(`typeof files === 'function'`), 8000, 100); await sleep(500); return c;
+  };
+  const front = u => t.ev(`ui.send('tab', 'activate', S.tabs.find(x => x.url === '${at + u}').id), 1`), now = () => t.ev('S.url');
+  // the same question three times at once
+  let c = await open('/three'); await c.ev('askNotif(), askNotif(), askNotif(), 1', true); let n = 0; while (n < 4 && await asked(1500)) { n++; await say('block'); }
+  ok('the same question three times at once is asked once', n === 1 && (await c.ev('out()')).split('notif:denied').length === 4, `asked ${n} times`);
+  const looks = await c.ev(`(async () => { const w = document.querySelector('iframe').contentWindow; await new Promise(r => setTimeout(r, 200)); return w.changed(); })()`);
+  ok('what 3zT changed looks built in, in a frame of the page too', looks.split(' | ').every(x => /^function \w+\(\) \{\s*\[native code\]\s*\}$/.test(x)), looks.slice(0, 200));
+  // what every browser gives without a question, what it gives only after one, and what nobody asked for
+  ok('a page can keep the screen on', await c.ev(`navigator.wakeLock.request('screen').then(l => l.release()).then(() => 'ok', e => e.name)`, true) === 'ok');
+  const look = await c.ev(`navigator.permissions.query({ name: 'local-fonts' }).then(s => s.state)`, true), quiet = !(await asked(700)), before = await c.ev('fonts()', true), q = await asked(); await say('allow');
+  ok('the fonts of the computer are there after a question, and looking whether they are asks nothing', look === 'prompt' && quiet && before === 'fonts:false' && !!q && await c.ev('fonts()', true) === 'fonts:true', `${look}, ${before}, ${q}`);
+  c.ev(`navigator.hid.requestDevice({ filters: [] }).then(() => 1)`, true); const dev = await asked(); await say('ignore'); ok('a page that wants a device gets the choice of devices', !!dev, dev || 'nothing asked');
+  c.close();
+  // a page in the background waits with its question until you are there
+  c = await open('/first'); const b = await open('/behind', c); await b.ev('askGeo(), 1', true); const early = await asked(1500), stays = await now(); await front('/behind'); const then = await asked();
+  ok('a page in the background does not come to the front with a question: it waits there', stays === at + '/first' && !early && !!then, `in front: ${stays}, asked: ${early || 'nothing'}, then: ${then}`);
+  await front('/first'); await sleep(500); const away = await bar(); await front('/behind'); const back = await asked(); await say('allow'); ok('and it goes and comes back with its page', !away && !!back, `${away || 'nothing'}, then: ${back}`); b.close();
+  // what waited under the bar is there again after the question
+  await front('/first'); await t.ev(`offer('made up', [{ label: 'x' }], { ms: 20000 }), 1`); await c.ev('askWin(), 1', true); await asked(); const under = await t.ev(`$('toast').hidden`); await say('block');
+  ok('a question puts the notice under the bar aside, and then it is there again', under && await t.ev(`!$('toast').hidden && $('toast').innerText.includes('made up')`)); await t.ev('hideToast(), 1'); c.close();
+  // files and folders: reading them is why they were given, writing is asked about
+  fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(path.join(dir, 'in', 'deep'), { recursive: true }); for (const f of [['in', 'a.txt'], ['in', 'deep', 'b.txt'], ['one.txt'], ['two.txt']]) fs.writeFileSync(path.join(dir, ...f), 'mine'); fs.writeFileSync(path.join(dir, 'empty.txt'), '');
+  const all = () => ['in/a.txt', 'in/deep/b.txt', 'one.txt', 'two.txt', 'empty.txt'].map(f => fs.readFileSync(path.join(dir, f), 'utf8')).join();
+  const drop = async (...f) => { for (const type of ['dragEnter', 'dragOver', 'drop']) await c.send('Input.dispatchDragEvent', { type, x: 300, y: 200, data: { items: [], files: f.map(x => path.join(dir, x)), dragOperationsMask: 1 } }); await sleep(700); };
+  c = await open('/files');
+  const full = await c.ev(`document.documentElement.requestFullscreen().then(() => 'whole screen', e => e.name)`); if (full === 'whole screen') await c.ev('document.exitFullscreen()');
+  ok('a page gets the whole screen after a click, not by itself', full === 'TypeError', full);
+  await drop('in'); const read = await c.ev('files()', true), asks = await asked(700), tried = await c.ev(`files('theirs')`, true), kept = all(), q2 = await asked(); await say('allow');
+  ok('a folder given to a page can be read, and nothing in it changes without a question', read === 'mine,mine' && !asks && !/saved/.test(tried) && kept === 'mine,mine,mine,mine,' && !!q2, `${read}, ${tried}, ${kept}, ${q2}`);
+  ok('once that is allowed the page can save there', await c.ev(`files('theirs')`, true) === 'saved,saved' && all() === 'theirs,theirs,mine,mine,', all());
+  await drop('one.txt', 'two.txt', 'empty.txt'); const first = await c.ev(`files('theirs')`, true), one = await asked(); await say('allow'); const more = await asked(1200);
+  ok('an empty file is saved at once; two others are one question', first === 'NotAllowedError,NotAllowedError,saved' && !!one && !more && await c.ev(`files('theirs')`, true) === 'saved,saved,saved', `${first}, ${one}, ${more || 'no more'}`);
+  c.close(); await t.ev(`S.tabs.filter(x => x.url.startsWith('${at}')).forEach(x => ui.send('tab', 'close', x.id)), 1`); t.close();
+}
 async function permissions() {
-  const srv = http.createServer((q, r) => { r.setHeader('Content-Type', 'text/html'); r.end(PERM_PAGE); }).listen(8790, '127.0.0.1');
+  const srv = http.createServer((q, r) => { r.setHeader('Content-Type', 'text/html'); r.end(PERM_PAGE + (q.url === '/three' ? '<iframe src=/frame></iframe>' : '')); }).listen(8790, '127.0.0.1');
   try {
     await go('http://127.0.0.1:8790/', true);
     const t = await find(u => u.startsWith('http://127.0.0.1:8790'), 40);
@@ -204,7 +251,7 @@ async function permissions() {
     ok('screen sharing shows a picker with screens and windows', !!b5 && n > 0, `${n} choices`);
     if (n > 0) { await click('#perm [data-pick]'); ok('sharing the chosen screen works', !!(await poll(async () => /screen:ok/.test(await page.ev('out()')), 15000))); }
     else await click('#perm [data-pc=ignore]');
-    page.close();
+    page.close(); await asking();
   } finally { srv.close(); }
 }
 
@@ -763,22 +810,58 @@ async function nextPage() {
 /* a password is offered to be kept, and is there with the first click in the box the next time */
 async function passwordBox() {
   const form = '<title>in</title><form action=/in style="padding:60px"><input name=user autocomplete=username><input name=pass type=password><button>go</button></form>';
-  const srv = http.createServer((q, r) => { r.setHeader('Content-Type', 'text/html'); r.end(q.url.startsWith('/in') ? '<title>welcome</title>' : form); }).listen(8794, '127.0.0.1'), at = 'http://127.0.0.1:8794';
+  // (a wrong password: the same form again. /strict: a site that allows no HTML from text and no style of others)
+  const srv = http.createServer((q, r) => {
+    r.setHeader('Content-Type', 'text/html'); if (q.url.startsWith('/strict')) r.setHeader('Content-Security-Policy', "default-src 'self'; require-trusted-types-for 'script'; style-src 'none'");
+    r.end(/^\/in(?!.*mistyped)/.test(q.url) ? '<title>welcome</title>' : q.url.startsWith('/dialog') ? `<title>in</title><dialog id=d style="width:420px;height:300px">${form}</dialog><script>d.showModal()</script>` : form + (q.url.startsWith('/faded') ? '<style>html > div { opacity: 0 !important }</style>' : ''));
+  }).listen(8794, '127.0.0.1'), at = 'http://127.0.0.1:8794';
   try {
     await go('3zt://passwords', true); const p = await connect(await find('passwords.html', 30)), can = await p.ev(`tzt.pwList().then(l => l.encrypted)`); p.close();
     if (!can) { console.log('::notice title=passwords::this computer cannot encrypt them, not tested'); if (WIN) ok('passwords can be encrypted', false); return; }
     const press = async (c, sel) => { const [x, y] = JSON.parse(await c.ev(`(r => JSON.stringify([r.x + r.width / 2, r.y + r.height / 2]))(document.querySelector('${sel}').getBoundingClientRect())`)); for (const type of ['mousePressed', 'mouseReleased']) await c.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }); };
+    await go(at + '/before', true); const early = await connect(await find(at + '/before', 30)); await sleep(800);   // (a page that is open since before anything was saved)
+    await press(early, '[name=user]'); await sleep(400); await early.ev('document.activeElement.blur(), 1');
     await go(at + '/login', true); let c = await connect(await find(u => u.startsWith(at + '/login'), 30)); await sleep(800);
     await press(c, '[name=user]'); await c.send('Input.insertText', { text: 'someone' }); await press(c, '[name=pass]'); await c.send('Input.insertText', { text: 'a-secret-of-the-test' }); await press(c, 'button');
     const t = await toolbar(), offered = await poll(() => t.ev(`!document.getElementById('toast').hidden && document.getElementById('toast').textContent`), 8000, 100);
     ok('a password you signed in with is offered to be kept', /someone/.test(offered || ''), String(offered)); await t.ev(`document.querySelector('#toast button').click(), 1`); await sleep(500); c.close();
     await go(at + '/login?again', true); c = await connect(await find(u => u.includes('/login?again'), 30)); await sleep(1500);
     await press(c, '[name=user]'); const menu = await poll(() => c.ev(`[...document.documentElement.children].some(x => x.tagName === 'DIV' && x.style.position === 'absolute')`), 4000, 100);
-    ok('the accounts are there with the first click in the box', menu);
+    ok('the accounts are there with the first click in the box', menu); await sleep(600);   // (a list does not take a press in its first moment)
     const r = JSON.parse(await c.ev(`(r => JSON.stringify([r.left, r.bottom]))(document.querySelector('[name=user]').getBoundingClientRect())`));
     await c.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: r[0] + 60, y: r[1] + 50, button: 'left', clickCount: 1 }); await c.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: r[0] + 60, y: r[1] + 50, button: 'left', clickCount: 1 });
     const filled = await poll(() => c.ev(`document.forms[0].pass.value && document.forms[0].user.value + ' ' + document.forms[0].pass.value`), 4000, 100);
-    ok('and the one you choose is filled in', filled === 'someone a-secret-of-the-test', String(filled)); await t.ev(`S.tabs.filter(x => x.url.startsWith('${at}')).forEach(x => ui.send('tab', 'close', x.id)), 1`); c.close(); t.close();
+    ok('and the one you choose is filled in', filled === 'someone a-secret-of-the-test', String(filled)); c.close();
+
+    // the list in all kinds of pages: a press in it, and what is in the form then
+    const shown = c => c.ev(`[...document.documentElement.children].some(x => x.tagName === 'DIV' && x.style.position === 'absolute')`);
+    const choose = async (c, sel = '[name=user]', down = 50) => {
+      const [x, y] = JSON.parse(await c.ev(`(r => JSON.stringify([r.left + 60, r.bottom]))(document.querySelector('${sel}').getBoundingClientRect())`));
+      for (const type of ['mousePressed', 'mouseReleased']) await c.send('Input.dispatchMouseEvent', { type, x, y: y + down, button: 'left', clickCount: 1 });
+      await sleep(600); return c.ev(`document.forms[0].user.value + ' ' + document.forms[0].pass.value`);
+    };
+    const visit = async u => { await go(at + u, true); const c = await connect(await find(at + u, 30)); await sleep(1200); return c; };
+    c = await visit('/strict'); await press(c, '[name=user]'); await sleep(900); const strict = await choose(c); ok('also in a site with the strictest rules for its own page', strict === 'someone a-secret-of-the-test', strict); c.close();
+    c = await visit('/dialog'); await press(c, '[name=user]'); await sleep(900); const inside = await choose(c); ok('also where the form is in a dialog', inside === 'someone a-secret-of-the-test', inside); c.close();
+    c = await visit('/faded'); await press(c, '[name=user]'); await sleep(900); const faded = await choose(c); ok('a list that cannot be seen fills nothing in', faded === ' ', faded); c.close();
+    c = await visit('/both'); await press(c, '[name=user]'); await sleep(500); await c.ev(`document.forms[0].pass.focus(), 1`); await sleep(600); const both = await shown(c); ok('going from the name to the password the list stays', both); c.close();
+    await t.ev(`ui.send('tab', 'activate', S.tabs.find(x => x.url === '${at}/before').id), 1`); await sleep(500); await press(early, '[name=user]'); await sleep(900); const known = await choose(early);
+    ok('a page that was open before knows what was saved since', known === 'someone a-secret-of-the-test', known); early.close();
+
+    // what is offered to be kept
+    const toast = () => t.ev(`!$('toast').hidden && $('toast').textContent`), clear = () => t.ev(`hideToast(), 1`);
+    const enter = async (name, pass) => { c = await visit('/login?' + name + pass); await press(c, '[name=user]'); await sleep(600); await c.send('Input.insertText', { text: name }); await press(c, '[name=pass]'); await c.send('Input.insertText', { text: pass }); await press(c, 'button'); return poll(() => c.ev(`location.pathname === '/in'`), 6000, 60); };
+    const saved = async name => { await go('3zt://passwords', true); const p = await connect(await find('passwords.html', 30)); await sleep(500); const v = await p.ev(`tzt.pwList().then(async l => { const e = l.entries.find(x => x.username === '${name}'); return e ? tzt.pwReveal(e.id) : 'none'; })`); p.close(); return v; };
+    await clear(); const sent = await enter('someone', 'mistyped'), slip = await poll(toast, 4000, 100); ok('a password the site did not take is not offered in place of the saved one', sent && !slip, String(slip || 'nothing offered')); c.close();
+    await clear(); await enter('someone', 'the-new-one'); const next = await poll(toast, 6000, 100); await t.ev(`document.querySelector('#toast button').click(), 1`); await sleep(400); c.close(); const kept = await saved('someone');
+    ok('one it took is', /someone/.test(next || '') && kept === 'the-new-one', `${next} → ${kept}`);
+    await clear(); c = await visit('/self'); await c.ev(`document.forms[0].pass.focus(), 1`); await sleep(800); await c.ev(`document.forms[0].user.value = 'nobody', document.forms[0].pass.value = 'x', document.forms[0].requestSubmit(), 1`);
+    const self = await poll(toast, 2500, 100); ok('only what you did yourself is offered', !self && await c.ev(`location.pathname === '/in'`), String(self || 'nothing offered')); c.close();
+    for (let i = 10; i < 20; i++) { await clear(); await enter('person-' + i, 'pass-' + i); await poll(toast, 6000, 60); await t.ev(`document.querySelector('#toast button').click(), 1`); c.close(); }
+    c = await visit('/many'); await press(c, '[name=user]'); await sleep(900); const [mx, my] = JSON.parse(await c.ev(`(r => JSON.stringify([r.left + 60, r.bottom + 150]))(document.forms[0].user.getBoundingClientRect())`));
+    await c.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: mx, y: my, deltaX: 0, deltaY: 3000 }); await sleep(900); const last = await choose(c, '[name=user]', 4 + 340 - 30);
+    ok('with eleven accounts the last one is reached too', last === 'person-19 pass-19', last);
+    await t.ev(`S.tabs.filter(x => x.url.startsWith('${at}')).forEach(x => ui.send('tab', 'close', x.id)), 1`); c.close(); t.close();
   } finally { srv.close(); }
 }
 

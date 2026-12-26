@@ -43,7 +43,8 @@ const YT_CLEAN = [
 const PNAME = {
   camera: ['الكاميرا', 'Camera'], microphone: ['المايك', 'Microphone'], geolocation: ['الموقع', 'Location'], notifications: ['الإشعارات', 'Notifications'],
   'clipboard-read': ['قراءة الحافظة', 'Clipboard'], midi: ['MIDI', 'MIDI'], 'window-management': ['أماكن النوافذ', 'Window placement'],
-  'idle-detection': ['الخمول', 'Idle detection'], usb: ['USB', 'USB'], hid: ['HID', 'HID'], serial: ['المنافذ التسلسلية', 'Serial'], screen: ['مشاركة الشاشة', 'Screen sharing']
+  'idle-detection': ['الخمول', 'Idle detection'], usb: ['USB', 'USB'], hid: ['HID', 'HID'], serial: ['المنافذ التسلسلية', 'Serial'], screen: ['مشاركة الشاشة', 'Screen sharing'],
+  'local-fonts': ['خطوط الجهاز', 'Fonts'], files: ['تعديل الملفات', 'Changing files']
 };
 const SB = [
   ['sponsor', 'إعلانات داخل الفيديو (رعاية)', 'Sponsors'], ['selfpromo', 'ترويج صاحب القناة لنفسه', 'Self-promotion'],

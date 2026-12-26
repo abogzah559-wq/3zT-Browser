@@ -10,8 +10,7 @@
    behave like built-in ones toward the page (toString shows the original source, no prototype, can't be "new"ed). */
 (function (MODE, UA) {
   'use strict';
-  const fts0 = Function.prototype.toString;
-  const src = f => { try { return fts0.call(f); } catch (e) { return 'function () { [native code] }'; } };
+  const src = f => { try { return Object.getPrototypeOf(f).toString.call(f); } catch (e) { return 'function () { [native code] }'; } };
   const native = new WeakMap();      // our function -> the source text of the one it replaced
   const done = new WeakSet(), foreign = new WeakSet();
   const same = (f, orig, name) => { native.set(f, src(orig)); try { Object.defineProperty(f, 'name', { value: name || orig.name, configurable: true }); } catch (e) {} try { Object.defineProperty(f, 'length', { value: orig.length, configurable: true }); } catch (e) {} return f; };

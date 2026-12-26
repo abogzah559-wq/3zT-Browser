@@ -124,6 +124,10 @@ jobs:
           node tests/icons.mjs
       - name: The files of the profile (held by another program, damaged, in the middle of being written)
         run: node tests/stores.mjs
+      - name: Passwords and what websites may use
+        run: |
+          node tests/passwords.mjs
+          node tests/permissions.mjs
       - name: Updates (what is downloaded, when it goes in, what happens when it can't)
         run: node tests/updater.mjs
       - name: One look for every interface (colours, corners, times and sizes of text from tokens.css alone)

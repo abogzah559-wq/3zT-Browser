@@ -46,6 +46,8 @@ jobs:
       - run: node tests/history.mjs
       - run: node tests/stores.mjs
       - run: node tests/updater.mjs
+      - run: node tests/passwords.mjs
+      - run: node tests/permissions.mjs
       - run: node tests/icons.mjs
       - run: node tests/media-tools.mjs
       - name: One look for every interface (colours, corners, times and sizes of text from tokens.css alone)

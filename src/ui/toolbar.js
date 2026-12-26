@@ -761,16 +761,17 @@ $('findClose').onclick = () => { closeFind(); ui.send('tab', 'focusPage'); };
 ui.on('found', r => { $('findCount').textContent = fq.value ? `${r.active || 0}/${r.matches || 0}` : ''; });
 
 /* ---------- what waits under the bar: a password to be kept, what an update has changed (small notes: note.js) ---------- */
-let toastOn = false, toastT = 0;
+let toastOn = false, toastT = 0, toastMs = 0;
+/* it is there for its time; a question of a site goes first, and then it has its time again */
+function keepToast() { $('toast').hidden = permOn; clearTimeout(toastT); if (!permOn) toastT = setTimeout(hideToast, toastMs); }
 function offer(text, btns, opts = {}) {
   const t = $('toast');
   t.innerHTML = (opts.sub ? `<span class="t2"><span>${esc(text)}</span><small>${esc(opts.sub)}</small></span>` : `<span>${esc(text)}</span>`)
     + btns.map((b, i) => `<button class="${b.alt ? '' : 'main'}" data-i="${i}">${esc(b.label)}</button>`).join('');
   t.querySelectorAll('button').forEach(b => { b.onclick = () => { const x = btns[+b.dataset.i]; hideToast(); x.fn && x.fn(); }; });
   t.classList.toggle('ok', !!opts.ok);
-  t.hidden = false; toastOn = true;
+  toastOn = true; toastMs = opts.ms; keepToast();
   if (!openKind && !permOn) ui.send('ui:expand', stripH + 80);
-  clearTimeout(toastT); toastT = setTimeout(hideToast, opts.ms);
 }
 ui.on('pw-offer', o => {
   const answer = choice => ui.send('pw:answer', { id: o.id, choice });
@@ -823,34 +824,36 @@ const PK = {
   usb: ['جهاز USB', 'a USB device', '<path d="M12 3v13M10 6l2-3 2 3M8 9v3l4 3 4-3V9"/><circle cx="12" cy="19" r="2"/>'],
   hid: ['جهاز HID', 'an HID device', '<rect x="3" y="7" width="18" height="10" rx="2"/><path d="M7 11h2M11 11h2M15 11h2M8 14h8"/>'],
   serial: ['منفذ تسلسلي', 'a serial port', '<path d="M5 8h14l-2 8H7z"/><path d="M9 12h.01M12 12h.01M15 12h.01"/>'],
+  'local-fonts': ['الخطوط اللي في جهازك', 'the fonts of your computer', '<path d="M4 19l5.5-14L15 19M6 14h7"/><circle cx="18" cy="16" r="3"/><path d="M21 12.5V19"/>'],
+  files: ['يعدّل ملفات عندك', 'to change files of yours', '<path d="M13 3H6v18h12v-8M13 3l5 5M13 3v5h5"/><path d="M9 17l1-3 7-7"/>'],
   screen: ['مشاركة الشاشة', 'to share your screen', '<rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M9 20h6M12 16.5V20"/>']
 };
 const pName = k => (PK[k] ? L(PK[k][0], PK[k][1]) : k);
 // on a line of its own, not in the middle of a question
-const pTitle = k => (en() ? pName(k).replace(/^(your|an?|to) /, '').replace(/^./, c => c.toUpperCase()) : pName(k).replace(/^يعرف/, 'معرفة'));
+const pTitle = k => (en() ? pName(k).replace(/^(your|an?|to) /, '').replace(/^./, c => c.toUpperCase()) : pName(k).replace(/^يعرف/, 'معرفة').replace(/^يعدّل/, 'تعديل'));
 const pIco = (k, off) => `<svg viewBox="0 0 24 24">${PK[k] ? PK[k][2] : ''}${off ? '<path d="M4 4l16 16"/>' : ''}</svg>`;
 var permQ = null, permOn = false, permT = 0, permChanged = false;   // var: used by expand() above
 const PERM_MS = 6000;               // long enough to read, short enough not to get in the way
 function permHeight() { const e = $('perm'); return Math.ceil(e.getBoundingClientRect().bottom + 14); }
-function permFit() { if (openKind) return; ui.send('ui:expand', permOn ? (permQ && permQ.type !== 'ask' ? true : permHeight()) : (toastOn ? stripH + 64 : false)); }
+function permFit() { if (openKind) return; ui.send('ui:expand', permOn ? (permQ && permQ.type !== 'ask' ? true : permHeight()) : (toastOn ? stripH + 80 : false)); }
 function permAnswer(choice, pick) {
   if (!permQ) return;
   ui.send('perm:answer', { id: permQ.id, choice, pick });
   hidePerm();
 }
-function hidePerm() { clearTimeout(permT); permQ = null; permOn = false; $('perm').hidden = true; $('perm').className = ''; permFit(); }
+function hidePerm() { clearTimeout(permT); permQ = null; permOn = false; $('perm').hidden = true; $('perm').className = ''; if (toastOn) keepToast(); permFit(); }
 function armPerm(ms) { clearTimeout(permT); permT = setTimeout(() => permAnswer('ignore'), ms); }
 ui.on('perm-cancel', id => { if (permQ && permQ.id === id) hidePerm(); });
 ui.on('perm-ask', askPerm);
 function askPerm(q) {
   permQ = q; permOn = true;
-  if (toastOn) { clearTimeout(toastT); $('toast').hidden = true; toastOn = false; }
+  if (toastOn) keepToast();
   const el = $('perm'); el.className = q.type;
   if (q.type === 'ask') {
     const what = q.kinds.map(pName);
     const list = what.length > 1 ? what.slice(0, -1).join(L('، ', ', ')) + L(' و', ' and ') + what[what.length - 1] : what[0];
     el.innerHTML = `<span class="pi">${q.kinds.slice(0, 2).map(k => pIco(k)).join('')}</span>
-      <span class="pt"><b>${esc(q.host)}</b> ${L('يبي يستخدم', 'wants to use')} ${esc(list)}</span>
+      <span class="pt"><b>${esc(q.host)}</b> ${/^(ي|to )/.test(list) ? L('يبي', 'wants') : L('يبي يستخدم', 'wants to use')} ${esc(list)}${what[0] === pName('files') ? L('. بعد السماح احفظ مرة ثانية', '. Save again after allowing it') : ''}</span>
       <button class="pa" data-pc="allow">${L('سماح', 'Allow')}</button><button data-pc="block">${L('رفض', 'Block')}</button>
       <i class="pbar"></i>`;
     armPerm(PERM_MS);

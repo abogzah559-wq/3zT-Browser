@@ -6,10 +6,8 @@
    Applied to the page and to same-origin frames; replaced functions keep their native appearance. */
 (function (BLOCKED) {
   'use strict';
-  const KIND = { notifications: 'notifications', push: 'notifications', geolocation: 'geolocation', camera: 'camera', microphone: 'microphone',
-    'clipboard-read': 'clipboard-read', midi: 'midi', 'window-management': 'window-management', 'idle-detection': 'idle-detection' };
-  const fts0 = Function.prototype.toString;
-  const src = f => { try { return fts0.call(f); } catch (e) { return 'function () { [native code] }'; } };
+  const ASKED = ['notifications', 'push', 'geolocation', 'camera', 'microphone', 'clipboard-read', 'midi', 'window-management', 'idle-detection', 'local-fonts', 'persistent-storage', 'captured-surface-control'];
+  const src = f => { try { return Object.getPrototypeOf(f).toString.call(f); } catch (e) { return 'function () { [native code] }'; } };
   const native = new WeakMap(), done = new WeakSet(), asked = new WeakSet();
   const nat = (f, name, len, text) => {
     native.set(f, text || 'function ' + name + '() { [native code] }');
@@ -66,8 +64,8 @@
         const sg = sd.get;
         Object.defineProperty(PP, 'query', { value: nat(({ query(desc) {
           const r = q.apply(this, arguments);
-          const k = KIND[desc && desc.name];
-          if (!k || BLOCKED.includes(k) || !r || typeof r.then !== 'function') return r;
+          const k = desc && desc.name;
+          if (!ASKED.includes(k) || BLOCKED.includes(k === 'push' ? 'notifications' : k) || !r || typeof r.then !== 'function') return r;
           return r.then(st => { try { asked.add(st); } catch (e) {} return st; });
         } }).query, 'query', 1, src(q)), configurable: true, writable: true, enumerable: true });
         Object.defineProperty(SP, 'state', Object.assign({}, sd, { get: nat(({ get state() { const v = sg.call(this); return v === 'denied' && asked.has(this) ? 'prompt' : v; } }).__lookupGetter__('state'), 'get state', 0, src(sg)) }));
