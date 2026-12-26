@@ -596,8 +596,9 @@ node tests/e2e.mjs node_modules\electron\dist\electron.exe .
 ```
 
 [`tests/adblock.mjs`](tests/adblock.mjs) checks the ad blocker's decisions on 200,000 addresses against a plain reading
-of the same lists, [`tests/blocking.mjs`](tests/blocking.mjs) what the browser then opens and refuses, and [`tests/crx.mjs`](tests/crx.mjs) opens extension packages, damaged and hostile ones too.
+of the same lists, and [`tests/crx.mjs`](tests/crx.mjs) opens extension packages, damaged and hostile ones too.
 [`tests/downloads.mjs`](tests/downloads.mjs) starts downloads of the same name in every order.
+[`tests/blocking.mjs`](tests/blocking.mjs) clicks links and pop-ups, with small lists of its own, also in a private window.
 [`tests/style.mjs`](tests/style.mjs) finds any colour, corner, shadow, text size or time that does not come from
 [`src/ui/tokens.css`](src/ui/tokens.css) (stylelint).
 
