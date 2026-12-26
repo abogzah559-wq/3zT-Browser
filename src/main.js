@@ -1410,7 +1410,7 @@ function setupPasswordIpc() {
   };
   ipcMain.handle('pw:query', async e => {
     const o = pageOrigin(e); if (!o) return [];
-    return (await passwords()).forOrigin(o).slice(0, 8).map(x => ({ id: x.id, username: x.username, host: hostOf(x.origin) }));
+    return (await passwords()).forOrigin(o).map(x => ({ id: x.id, username: x.username, host: hostOf(x.origin) }));
   });
   ipcMain.handle('pw:get', async (e, id) => {
     const o = pageOrigin(e); if (!o) return null;

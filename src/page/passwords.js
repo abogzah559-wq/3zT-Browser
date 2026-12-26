@@ -23,52 +23,60 @@
     el.dispatchEvent(new Event('change', { bubbles: true }));
   }
 
-  /* the account picker under the field (closed shadow DOM: the page can't read or restyle it) */
-  let host = null, shadow = null, accounts = null;
+  /* the account picker under the field, over everything of the page. Its inside is out of the page's reach (closed shadow
+     DOM), and it is built in ways that every site's rules allow (no HTML from text, no <style>).
+     A press counts once the list has been in plain sight for a moment: `since` */
+  let host = null, going = 0, filling = false;
   function hideMenu() { if (host) { host.remove(); host = null; } }
   function showMenu(field, list) {
-    hideMenu();
-    host = document.createElement('div');
-    host.style.cssText = 'position:absolute;z-index:2147483647;top:0;left:0;';
-    shadow = host.attachShadow({ mode: 'closed' });
-    const r = field.getBoundingClientRect();
-    const rtl = getComputedStyle(field).direction === 'rtl';
-    shadow.innerHTML = `<style>
-      .m{${look}position:fixed;min-width:240px;max-width:360px;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:var(--r3);
+    clearTimeout(going); hideMenu();
+    host = document.createElement('div'); host.popover = 'manual';
+    host.style.cssText = 'position:absolute;inset:0 auto auto 0;margin:0;padding:0;border:0;overflow:visible';
+    const shadow = host.attachShadow({ mode: 'closed' }), sheet = new CSSStyleSheet();
+    sheet.replaceSync(`
+      .m{${look}position:fixed;box-sizing:border-box;min-width:240px;max-width:360px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--press) transparent;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:var(--r3);
         box-shadow:var(--s3);padding:6px;font:var(--f2)/1.5 var(--face)}
       .h{padding:4px 10px 6px;font-size:var(--f1);color:var(--dim)}
       .i{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:var(--r2);cursor:pointer}
       .i:hover{background:var(--hover)}.i:active{background:var(--press)}
       .k{width:28px;height:28px;border-radius:var(--round);background:var(--soft);display:grid;place-items:center;font-size:var(--f1);flex:none}
-      .u{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.d{font-size:var(--f1);color:var(--dim)}</style>
-      <div class="m" dir="auto" style="top:${Math.round(r.bottom + 4)}px;${rtl ? 'right:' + Math.round(innerWidth - r.right) : 'left:' + Math.round(r.left)}px">
-        <div class="h">3zT · ${en ? 'Saved passwords' : 'كلمات السر المحفوظة'}</div>
-        ${list.map(a => `<div class="i" data-id="${a.id}"><span class="k">🔑</span><span><div class="u"></div><div class="d"></div></span></div>`).join('')}
-      </div>`;
-    shadow.querySelectorAll('.i').forEach((el, n) => {
-      el.querySelector('.u').textContent = list[n].username || (en ? '(no user name)' : '(بدون اسم مستخدم)');
-      el.querySelector('.d').textContent = list[n].host + ' · ••••••••';
-      el.addEventListener('mousedown', async ev => {
-        ev.preventDefault(); ev.stopPropagation();
-        const c = await ipcRenderer.invoke('pw:get', el.dataset.id);
+      .u{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.d{font-size:var(--f1);color:var(--dim)}`);
+    shadow.adoptedStyleSheets = [sheet];
+    const add = (to, cls, text) => { const e = to.appendChild(document.createElement('div')); e.className = cls; e.textContent = text || ''; return e; };
+    const r = field.getBoundingClientRect(), rtl = getComputedStyle(field).direction === 'rtl', box = add(shadow, 'm');
+    const below = innerHeight - r.bottom - 12, up = below < 150 && r.top - 12 > below;   // (no room under the field: over it)
+    box.dir = 'auto'; box.style.maxHeight = Math.min(340, up ? r.top - 12 : below) + 'px';
+    box.style[up ? 'bottom' : 'top'] = Math.round(up ? innerHeight - r.top + 4 : r.bottom + 4) + 'px';
+    box.style[rtl ? 'right' : 'left'] = `max(0px, min(${Math.round(rtl ? innerWidth - r.right : r.left)}px, 100vw - 260px))`;
+    add(box, 'h', '3zT · ' + (en ? 'Saved passwords' : 'كلمات السر المحفوظة'));
+    box.addEventListener('mousedown', e => { e.preventDefault(); e.stopPropagation(); });   // (the box you are in keeps the keyboard)
+    let since = 0;
+    for (const a of list) {
+      const row = add(box, 'i'); add(row, 'k', '🔑'); const two = add(row, ''); two.style.minWidth = 0;
+      add(two, 'u', a.username || (en ? '(no user name)' : '(بدون اسم مستخدم)')); add(two, 'd', a.host + ' · ••••••••');
+      row.addEventListener('mousedown', async ev => {
+        if (!ev.isTrusted || !since || performance.now() - since < 300) return;
+        const c = await ipcRenderer.invoke('pw:get', a.id);
         hideMenu(); if (!c) return;
-        const pw = isPw(field) ? field : pwFieldAfter(field);
-        const user = isPw(field) ? userFieldBefore(field) : field;
+        const pw = isPw(field) ? field : pwFieldAfter(field), user = isPw(field) ? userFieldBefore(field) : field;
+        filling = true;
         if (user && c.username) setVal(user, c.username);
         if (pw) setVal(pw, c.password);
+        filling = false;
       });
-    });
-    document.documentElement.appendChild(host);
+    }
+    new IntersectionObserver(l => { since = l.at(-1).isVisible ? since || performance.now() : 0; }, { threshold: 1, trackVisibility: true, delay: 100 }).observe(box);
+    (field.closest('dialog') || document.documentElement).appendChild(host); host.showPopover();   // (beside an open dialog nothing can be pressed)
   }
   const into = async el => {
-    if (!(el instanceof HTMLInputElement) || !visible(el)) return;
+    if (filling || !(el instanceof HTMLInputElement) || !visible(el)) return;
     if (!isPw(el) && !(isUserish(el) && (pwFieldAfter(el) || looksLikeLogin(el)))) return;
-    if (accounts === null) { try { accounts = await ipcRenderer.invoke('pw:query'); } catch (x) { accounts = []; } }
-    if (accounts.length && document.activeElement === el) showMenu(el, accounts);
+    const list = await ipcRenderer.invoke('pw:query').catch(() => []);
+    if (list.length && document.activeElement === el) showMenu(el, list);
   };
   document.addEventListener('focusin', e => into(e.target), true);
   into(document.activeElement);   // (the box you were in when this came)
-  document.addEventListener('focusout', () => setTimeout(hideMenu, 150), true);
+  document.addEventListener('focusout', () => { clearTimeout(going); going = setTimeout(hideMenu, 150); }, true);
   document.addEventListener('keydown', e => { if (e.key === 'Escape') hideMenu(); }, true);
   addEventListener('scroll', hideMenu, true);
 
