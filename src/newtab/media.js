@@ -14,7 +14,7 @@ const isPhotoLink = u => /tiktok\.com\/.*\/photo\//i.test(u);
 const isFeed = u => /tiktok\.com\/?([a-z]{2}(-[A-Z]{2})?)?\/?(\?.*)?$/i.test(u) || /tiktok\.com\/(foryou|following|explore)/i.test(u);
 
 /* ---------- time ---------- */
-const fmt = s => { s = Math.max(0, +s || 0); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + x.toFixed(1).padStart(4, '0'); };
+const fmt = s => { s = Math.round(Math.max(0, +s || 0) * 10) / 10; const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + x.toFixed(1).padStart(4, '0'); };
 const fmtShort = s => { s = Math.round(+s || 0); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
 const dur = () => (info && info.duration > 0 && isFinite(info.duration) ? info.duration : 0);
 const end = () => (cut.e > 0 ? cut.e : dur());
@@ -98,7 +98,6 @@ function drawCut() {
   $('selLen').textContent = whole ? fmtShort(d) : fmt(e - cut.s);
   $('cutFull').hidden = whole;
   $('cutModes').hidden = whole;
-  $('cutFull').textContent = L('المقطع كامل', 'Whole video');
 }
 function draw() {
   drawTexts();
@@ -257,7 +256,6 @@ try { const v = +localStorage.getItem('3zt-media-vol'); if (localStorage.getItem
 const setVol = (v, save) => {
   vol = Math.max(0, Math.min(100, Math.round(v)));
   pv.volume = vol / 100; pv.muted = vol === 0; $('pvolR').value = vol;
-  $('pvolR').style.background = '';
   if (save) try { localStorage.setItem('3zt-media-vol', String(vol)); } catch (e) {}
   drawTexts();
 };
@@ -332,7 +330,7 @@ $('mjobs').addEventListener('click', async e => {
   const c = b.dataset.m;
   if (c === 'cancel') { await tzt.mediaCancel(j.id); return load(); }
   if (c === 'show') return tzt.mediaShow(j.file);
-  if (c === 'retry') { const m0 = meta.get(j.id) || {}; return start(j.url, j.kind === 'images' ? 'images' : j.mode || 'video', m0.o ? { mode: m0.o.mode, q: m0.o.q, start: m0.o.start, end: m0.o.end, exact: m0.o.exact } : null); }
+  if (c === 'retry') { const m0 = meta.get(j.id) || {}; return start(j.url, j.kind === 'images' ? 'images' : 'video', m0.o ? { mode: m0.o.mode, q: m0.o.q, start: m0.o.start, end: m0.o.end, exact: m0.o.exact } : null); }
   if (c === 'all') { msel.set(j.id, new Set(j.items.map(x => x.i))); return drawJobs(); }
   if (c === 'none') { msel.set(j.id, new Set()); return drawJobs(); }
   if (c === 'save') {
