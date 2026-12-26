@@ -1,13 +1,14 @@
 // The computer goes off while a full update is being put in (Windows, GitHub Actions only).
 //   node tests/setup-cut.mjs <older setup.exe> <newer setup.exe>      (older: with another Chromium)
 //
-// The older version is installed, and the newer setup runs the way the browser starts it when it closes. One, two and four
-// seconds after it began to copy it is killed, with everything it started. Then: which files are new, does 3zT open, what
-// does Windows find to do at the next sign-in, and is 3zT whole after that. At the end: what a setup that finished, and an
+// The older version is installed, and the newer setup runs the way the browser starts it when it closes. When the first
+// file is new, when half of them are and shortly before the last it is killed, with everything it started. Then: does 3zT
+// open, what does Windows find to do at the next sign-in, and is 3zT whole after that. At the end: what a setup that finished, and an
 // uninstall after one that did not, leave for the next sign-in.
 import { spawn, execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { sleep, poll } from './lib/browser.mjs';
 import { ok, report, results } from './lib/report.mjs';
@@ -30,12 +31,15 @@ async function begin(v) {
   const child = spawn(file, ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/NOCANCEL'], { stdio: 'ignore' });
   const began = await poll(() => { try { return fs.readFileSync(lock, 'utf8') === ''; } catch (e) { return false; } }, 60000, 20); return { child, began };
 }
+/* how many of these files are other ones than `at` says (time and size: looking at what is in them takes too long) */
+const stamp = f => { try { const s = fs.statSync(path.join(DIR, f)); return s.size + ' ' + s.mtimeMs; } catch (e) { return ''; } }, moved = at => Object.keys(at).filter(f => { const s = stamp(f); return s && s !== at[f]; }).length;
 const cut = child => { try { execFileSync('taskkill', ['/T', '/F', '/PID', String(child.pid)], { stdio: 'ignore' }); } catch (e) {} };
 /* does it open, and show a page? */
+const site = http.createServer((q, r) => { r.setHeader('Content-Type', 'text/html'); r.end('<title>it works</title>'); }); await new Promise(r => site.listen(0, '127.0.0.1', r)); const PAGE = `127.0.0.1:${site.address().port}/works`;
 async function opens(port) {
   fs.rmSync(updateFile('installing.lock'), { force: true });   // (three minutes later)
   start(port); const bar = await opened(port, 45000); let page = null;
-  if (bar) { await ev(port, 'ui/toolbar.html', `ui.send('tab', 'go', { text: 'data:text/html,<title>it works</title>', newTab: true }), 1`); page = await poll(() => ev(port, 'data:text/html', 'document.title'), 20000, 300); }
+  if (bar) { await ev(port, 'ui/toolbar.html', `ui.send('tab', 'go', { text: 'http://${PAGE}', newTab: true }), 1`); page = await poll(() => ev(port, PAGE, 'document.title'), 20000, 300); }
   const chromium = bar && await fetch(`http://127.0.0.1:${port}/json/version`).then(r => r.json()).then(v => v.Browser, () => ''); await stopAll();
   return [page === 'it works', bar ? `${chromium}, 3zT ${version()}, page: ${page}` : 'no window; ' + appLog(4)];
 }
@@ -44,9 +48,9 @@ const same = (a, b) => { const all = [...new Set([...Object.keys(a), ...Object.k
 async function run() {
   setup(newer); const want = files(), NEW = version(); ok('a setup that finished leaves nothing for the sign-in', !!NEW && !waiting().length, `${NEW}; ${JSON.stringify(waiting())}`);
   await uninstall(); setup(older); const had = files(), OLD = version(), change = same(had, want).filter(f => want[f] && !f.startsWith('resources\\app\\')); ok('the two have different files outside the app folder', OLD !== NEW && change.length > 5, `${OLD}, ${NEW}: ${change.length} files`);
-  for (const [i, after] of [1, 2, 4].entries()) {
-    const name = `cut after ${after} s`; if (i) { await uninstall(); fs.rmSync(UPDATE, { recursive: true, force: true }); setup(older); }
-    const { child, began } = await begin(NEW); await sleep(after * 1000); const done = child.exitCode !== null; cut(child); await sleep(1500);
+  for (const [i, n] of [1, Math.ceil(change.length / 2), change.length - 2].entries()) {
+    const name = `cut at ${n} of ${change.length} files`; if (i) { await uninstall(); fs.rmSync(UPDATE, { recursive: true, force: true }); setup(older); }
+    const at = Object.fromEntries(change.map(f => [f, stamp(f)])), { child, began } = await begin(NEW); await poll(() => moved(at) >= n || child.exitCode !== null, 120000, 5); const done = child.exitCode !== null; cut(child); await sleep(1500);
     const is = files(), put = change.filter(f => is[f] === want[f]), odd = change.filter(f => is[f] !== want[f] && is[f] !== had[f]);
     console.log(`${name}: ${done ? 'it had finished' : `${put.length} of ${change.length} files are new${odd.length ? `, neither old nor new: ${odd.slice(0, 8).join(', ')}` : ''}; the app folder is ${version()}`}; for the sign-in: ${JSON.stringify(waiting())}`);
     ok(`${name}: the setup was at work`, began, `began ${began}`); if (done) { ok(`${name}: it had finished, and nothing waits`, !waiting().length); continue; }
@@ -56,7 +60,7 @@ async function run() {
     const [then, what] = await opens(9351); ok(`${name}: and 3zT opens`, then, what); ok(`${name}: nothing waits any more`, !waiting().length, JSON.stringify(waiting()));
   }
   /* uninstalled before that sign-in */
-  fs.rmSync(UPDATE, { recursive: true, force: true }); await uninstall(); setup(older); const { child } = await begin(NEW); await sleep(1000); cut(child); await sleep(1500);
+  fs.rmSync(UPDATE, { recursive: true, force: true }); await uninstall(); setup(older); const at = Object.fromEntries(change.map(f => [f, stamp(f)])), { child } = await begin(NEW); await poll(() => moved(at) > 0, 60000, 5); cut(child); await sleep(1500);
   fs.rmSync(updateFile('installing.lock'), { force: true }); await uninstall(); const ran = await signIn(); await sleep(3000);
   ok('uninstalled after it was cut: the sign-in does not bring it back', !fs.existsSync(EXE) && !waiting().length, ran);
 }

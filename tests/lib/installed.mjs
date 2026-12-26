@@ -21,7 +21,7 @@ const quiet = ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'];
 export function setup(file, ...more) { execFileSync(file, [...quiet, '/TASKS=desktopicon', `/LOG=${path.join(OUT, 'setup.log')}`, ...more], { timeout: 5 * 60000 }); }
 export async function uninstall() {
   execFileSync(path.join(DIR, 'unins000.exe'), quiet, { timeout: 5 * 60000 });
-  await poll(() => !fs.existsSync(EXE), 30000);   // (the uninstaller goes on from a copy of itself)
+  await poll(() => !fs.existsSync(EXE) && !fs.existsSync(path.join(DIR, 'unins000.exe')), 30000); await sleep(1000);   // (the uninstaller goes on from a copy of itself, and takes itself away last)
 }
 
 /* ---------- running ---------- */
