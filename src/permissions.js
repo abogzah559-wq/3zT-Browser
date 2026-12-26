@@ -98,7 +98,7 @@ class Permissions {
     if (was) { clearTimeout(was.timer); if (!ui.isDestroyed()) ui.send('perm-cancel', was.id); }
     w.permUp = item; if (!item) return;
     const said = ui.isDestroyed() ? 'ignore' : item.known && item.known(); if (said) return this.finish(item, said);
-    ui.send('perm-ask', { id: item.id, ...item.q }); if (item.q.over) ui.focus();   // (one over the page has the keyboard)
+    ui.send('perm-ask', { id: item.id, ...item.q }); if (item.q.over) { const take = () => { if (w.permUp === item && !ui.isDestroyed()) ui.focus(); }; if (item.q.show || w.win.isFocused()) take(); else w.win.once('focus', take); }   // (one over the page has the keyboard, once its window is in front)
     // a question nobody answers never hangs the page (the bar itself closes much sooner)
     item.timer = setTimeout(() => this.finish(item, 'ignore'), item.q.type === 'ask' ? 60000 : 10 * 60000);
   }
@@ -111,8 +111,8 @@ class Permissions {
     if (item.q.over && item.tab.view && item.tab.id === w.activeId && ui.isFocused()) item.tab.view.webContents.focus();
     if (q.length) setTimeout(() => this.show(w), 250);
   }
-  /* a page went away (closed or left): drop its questions */
-  cancel(tab) { for (const x of (tab.permQueue || []).slice()) this.finish(x, 'ignore'); }
+  /* a page went away (closed or left): drop its questions. begun: it is on its way, and whether it may leave stands until it did */
+  cancel(tab, begun) { for (const x of (tab.permQueue || []).slice()) if (!begun || !x.q.leave) this.finish(x, 'ignore'); }
   note(tab, origin, kinds) {   // refused this time: the bar shows a small icon to change it
     if (!tab.permDenied || tab.permOrigin !== origin) { tab.permOrigin = origin; tab.permDenied = new Set(); }
     for (const k of kinds) tab.permDenied.add(k);
@@ -140,10 +140,12 @@ class Permissions {
      stands beside a "no", and the site's next try goes through. One question at a time for a site: `what` is added to it */
   askBeside(tab, origin, kind, part, what, then) {
     const key = [part, origin, kind].join(' '), more = this.beside.get(key); if (more) { more.add(what); return; }
-    const all = tab ? [tab] : this.tabs().filter(x => this.partOf(x) === part && originOf(x.url) === origin), t = all.find(x => x.id === x.win.activeId) || all[0]; if (!t) return;
+    const all = tab ? [tab] : this.tabs().filter(x => this.partOf(x) === part && originOf(x.url) === origin), t = all.find(x => x.id === x.win.activeId) || all[0] || this.small(origin, part); if (!t) return;
     const list = new Set([what]); this.beside.set(key, list);
     this.mayUse(t, origin, [kind], part).then(yes => { this.beside.delete(key); if (yes && then) for (const x of list) then(x); });
   }
+  /* the tab a small window of this site asks in */
+  small(origin, part) { return webContents.getAllWebContents().filter(w => originOf(w.getURL()) === origin).map(w => this.tabOf(w)).find(t => t && this.partOf(t) === part); }
   /* may a site write to a file, or in a folder, it was given? A new or empty file: yes, there is nothing to lose. Else
      what you allowed it since the start, and what is in there */
   mayWrite(origin, part, { filePath: file, isDirectory }) {

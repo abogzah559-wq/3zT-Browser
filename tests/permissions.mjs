@@ -9,8 +9,8 @@ import { sleep } from './lib/browser.mjs';
 import { ok, report } from './lib/report.mjs';
 
 const require = createRequire(import.meta.url), load = Module._load, normal = {};
-Module._load = (name, ...a) => (name === 'electron' ? { session: { defaultSession: normal }, webContents: { fromFrame: f => f.wc } } : load(name, ...a));
-const { Permissions } = require('../src/permissions.js'), A = 'https://a.example', B = 'https://b.example';
+Module._load = (name, ...a) => (name === 'electron' ? { session: { defaultSession: normal }, webContents: { fromFrame: f => f.wc, getAllWebContents: () => small } } : load(name, ...a));
+const { Permissions } = require('../src/permissions.js'), A = 'https://a.example', B = 'https://b.example', small = [];   // (small: windows of websites)
 
 /* a browser with nothing in it but one window: its tabs, and what its bar was told */
 function browser(perms = {}) {
@@ -77,6 +77,7 @@ function browser(perms = {}) {
   ok('a new and an empty file can be written, also once something is in them', write('new') && write('empty') && !b.asked() && (fs.writeFileSync(at('empty'), 'x'), write('empty')));
   const no = [write('one'), write('two')], q = b.asked(); await b.say('allow'); ok('one with something in it only after a question; two at once are one question', !no.includes(true) && q === 'files' && write('one') && write('two') && !b.asked(), q);
   const other = write('in', true); await b.say('allow'); ok('an answer is for what was asked about; one for a folder is for what is in it', !other && write('in', true) && write('in/a') && !write('one', false, B)); b.P.cancel(b.w.tabs[0]);
+  small.push({ getURL: () => B + '/pay', tab: b.w.tabs[0] }); const first = write('one', false, B), here = b.asked(); await b.say('allow'); ok('a site that is only in a small window asks in the tab that opened it', !first && here === 'files' && write('one', false, B), here);
   fs.writeFileSync(at('three'), 'mine'); write('three'); await b.say('block'); ok('"Block" stays', !write('three') && !write('one') && !write('new') && !b.asked()); fs.rmSync(dir, { recursive: true, force: true });
 }
 process.exit(report('permissions'));
