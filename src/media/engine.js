@@ -129,7 +129,7 @@ class MediaEngine {
     const job = Object.assign({ id, kind, url, state: 'running', pct: 0, stage: '', error: '', dir, proc: null, created: Date.now() }, extra);
     this.jobs.set(id, job);
     // only the last few finished jobs are kept
-    const done = [...this.jobs.values()].filter(j => j.state !== 'running' && j.state !== 'trim');
+    const done = [...this.jobs.values()].filter(j => j.state !== 'running');
     for (const j of done.slice(0, Math.max(0, done.length - 20))) { this.jobs.delete(j.id); fs.rm(j.dir, { recursive: true, force: true }, () => {}); }
     return job;
   }
@@ -155,7 +155,6 @@ class MediaEngine {
   public(job) {
     const j = { id: job.id, kind: job.kind, url: job.url, state: job.state, pct: Math.round(job.pct || 0), stage: job.stage, error: job.error, name: job.name || '', file: job.file || null, title: job.title || '' };
     if (job.kind === 'images') j.items = (job.items || []).map((x, i) => ({ i, name: x.name, type: x.type, size: x.size, file: x.path }));
-    if (job.state === 'trim') j.temp = job.temp;
     return j;
   }
   /* jobs of normal browsing (part = null) or of one private session */
@@ -172,9 +171,9 @@ class MediaEngine {
   /* ---------- video / audio (yt-dlp) ---------- */
   /* start/end (seconds): only that part is downloaded (yt-dlp --download-sections); exact: cut on the exact frame.
      infoId: the link's details from the preview, so yt-dlp starts downloading at once instead of reading the page again */
-  async startVideo({ url, mode, q, trim, cookies, partition, winId, start, end, exact, infoId }) {
+  async startVideo({ url, mode, q, cookies, partition, winId, start, end, exact, infoId }) {
     if ([...this.jobs.values()].filter(j => j.kind === 'video' && j.state === 'running').length >= MAX_JOBS) throw new Error('busy');
-    const job = this.newJob('video', url, { mode: mode === 'audio' ? 'audio' : 'video', trim: !!trim && mode !== 'audio', stage: 'tools', partition: partition || null, winId });
+    const job = this.newJob('video', url, { mode: mode === 'audio' ? 'audio' : 'video', stage: 'tools', partition: partition || null, winId });
     const cut = isFinite(+start) && isFinite(+end) && +end - +start > 0.2 ? { s: Math.max(0, +start), e: +end } : null;
     const cached = this.infoFile(infoId, url);
     const known = infoId && this.infos.get(String(infoId));
@@ -293,11 +292,6 @@ class MediaEngine {
     if (hidden > 0.3) this.log('part has', hidden.toFixed(2), 's hidden before its start: encoded again');
     if (job.cut && !needCut && t.part) this.log('part ok', m.dur);
     let file = src;
-    if (job.trim && !job.cut && VID.test(src)) {   // the old "trim after download" flow: waits for the part to keep
-      job.pct = 100; job.name = path.basename(src); job.state = 'trim'; job.temp = src;
-      try { fs.rmSync(path.join(job.dir, 'cookies.txt'), { force: true }); } catch (e) {}
-      return this.changed(job);
-    }
     const needClean = hidden > 0.3;
     if (needCut || needConvert || needClean) {
       const ext = job.mode === 'video' ? '.mp4' : path.extname(src);
@@ -507,7 +501,6 @@ class MediaEngine {
   cancel(id) {
     const job = this.jobs.get(id); if (!job) return false;
     if (job.state === 'running') { job.state = 'cancelled'; this.killTree(job.proc); }
-    else if (job.state === 'trim') { job.state = 'cancelled'; fs.rm(job.dir, { recursive: true, force: true }, () => {}); }
     this.changed(job);
     return true;
   }
@@ -535,32 +528,6 @@ class MediaEngine {
       pr.on('error', rej);
       pr.on('close', code => (code === 0 && fs.existsSync(dest) && fs.statSync(dest).size > 0 ? res(dest) : rej(new Error(this.cleanErr(err) || 'ffmpeg failed'))));
     });
-  }
-  /* a job waiting for "pick the part to keep" -> trimmed file in the output folder */
-  async finishTrim(id, { start, end, exact, whole }) {
-    const job = this.jobs.get(id);
-    if (!job || job.state !== 'trim' || !job.temp || !fs.existsSync(job.temp)) throw new Error('expired');
-    const name = path.basename(job.temp);
-    if (whole) {
-      job.file = this.moveFile(job.temp, this.outDir(), name);
-    } else {
-      job.state = 'running'; job.stage = 'trimming'; job.pct = 0; this.changed(job);
-      const ext = exact && !AUD.test(name) ? '.mp4' : path.extname(name) || '.mp4';
-      const outName = this.freeName(this.outDir(), name.slice(0, name.length - path.extname(name).length) + ' (clip)' + ext);
-      const dest = path.join(this.outDir(), outName);
-      let failed = null;
-      try { await this.trimFile(job.temp, +start, +end, !!exact, dest, pc => { job.pct = pc; this.changed(job); }, job); }
-      catch (e) { failed = e; }
-      job.proc = null;
-      if (job.state === 'cancelled' || failed) {
-        try { fs.rmSync(dest, { force: true }); } catch (x) {}
-        if (job.state === 'cancelled') { fs.rm(job.dir, { recursive: true, force: true }, () => {}); this.changed(job); return this.public(job); }
-        job.state = 'trim'; job.stage = ''; job.error = String(failed.message || failed); this.changed(job); throw failed;
-      }
-      job.file = dest;
-    }
-    this.finished(job);
-    return this.public(job);
   }
   /* trim any video already on disk (from the downloads list): a new file next to it */
   async trimExisting(src, { start, end, exact }, onPct, owner) {

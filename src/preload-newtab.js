@@ -229,7 +229,6 @@ if (WEB && !(SUB && CAPTCHA_FRAME)) {
     mediaStart: o => ipcRenderer.invoke('media:start', o),
     mediaCancel: id => ipcRenderer.invoke('media:cancel', id),
     mediaSave: (id, idx) => ipcRenderer.invoke('media:save', id, idx),
-    mediaTrim: (id, o) => ipcRenderer.invoke('media:trim', id, o),
     mediaTrimFile: (id, o) => ipcRenderer.invoke('media:trimFile', id, o),
     mediaTrimCancel: id => ipcRenderer.invoke('media:trimCancel', id),
     mediaUpdate: () => ipcRenderer.invoke('media:update'),

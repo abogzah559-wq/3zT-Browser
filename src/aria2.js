@@ -29,6 +29,7 @@ class Aria2 {
       this.port = await freePort();
       this.secret = crypto.randomBytes(18).toString('hex');
       const args = [
+        '--no-conf=true',   // (not the settings of an aria2 the user has too)
         '--enable-rpc=true', '--rpc-listen-all=false', '--rpc-allow-origin-all=false',
         '--rpc-listen-port=' + this.port, '--rpc-secret=' + this.secret,
         '--stop-with-process=' + process.pid,

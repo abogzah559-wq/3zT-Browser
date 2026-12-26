@@ -211,22 +211,22 @@ async function permissions() {
 
 /* ================= downloads: the ways real sites start them ================= */
 const AR_NAME = 'ملف عربي.zip';
-const BIG = Buffer.alloc(3 * 1024 * 1024, 7);
+const BIG = Buffer.alloc(3 * 1024 * 1024); for (let i = 0; i < BIG.length; i += 4) BIG.writeUInt32LE(i ^ 0x3c3c3c3c, i);
 // big files (aria2): different bytes everywhere, so a part written in the wrong place shows
 const HUGE = Buffer.alloc(12 * 1024 * 1024); for (let i = 0; i < HUGE.length; i += 4) HUGE.writeUInt32LE(i, i);
 const SLOWBIG = Buffer.alloc(24 * 1024 * 1024); for (let i = 0; i < SLOWBIG.length; i += 4) SLOWBIG.writeUInt32LE(i ^ 0x5a5a5a5a, i);
 // sends `buf` (from `from`) in pieces, `rate` bytes a second, honouring Range
-function trickle(q, r, buf, name, rate) {
+function trickle(q, r, buf, name, rate, every = 20) {
   const m = /bytes=(\d+)-(\d*)/.exec(q.headers.range || '');
   const from = m ? +m[1] : 0, to = m && m[2] ? Math.min(+m[2], buf.length - 1) : buf.length - 1;
   const head = { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename="${name}"`, 'Accept-Ranges': 'bytes', ETag: '"' + name + '"', 'Content-Length': to - from + 1 };
   if (m) head['Content-Range'] = `bytes ${from}-${to}/${buf.length}`;
   r.writeHead(m ? 206 : 200, head);
   let at = from; const step = Math.max(16384, Math.round(rate / 50));
-  const t = setInterval(() => { if (at > to) { clearInterval(t); return r.end(); } const n = Math.min(step, to - at + 1); r.write(buf.subarray(at, at + n)); at += n; }, 20);
+  const t = setInterval(() => { if (at > to) { clearInterval(t); return r.end(); } const n = Math.min(step, to - at + 1); r.write(buf.subarray(at, at + n)); at += n; }, every);
   r.on('close', () => clearInterval(t));
 }
-const dlHits = {};
+const dlHits = {}; let dlSign = 1;
 function dlServer() {
   let cut = true;
   const att = n => `attachment; filename="file.bin"; filename*=UTF-8''${encodeURIComponent(n)}`;
@@ -248,7 +248,7 @@ window.manyDl = () => { for (let i = 1; i <= 3; i++) { const a = document.create
 window.cutDl = () => { location.href = '/cut'; };
 window.slowDl = () => { location.href = '/slow'; };
 window.bigDl = p => { location.href = p; };
-window.bigPost = () => { const f = document.createElement('form'); f.method = 'post'; f.action = '/bigpost'; f.innerHTML = '<input name=a value=1>'; document.body.appendChild(f); f.submit(); };
+window.bigPost = (to = '/bigpost') => { const f = document.createElement('form'); f.method = 'post'; f.action = to; f.innerHTML = '<input name=a value=1>'; document.body.appendChild(f); f.submit(); };
 </script>`);
       }
       // a form POST in a new tab: only the real POST with its data and Referer gets the file
@@ -272,6 +272,11 @@ window.bigPost = () => { const f = document.createElement('form'); f.method = 'p
       if (u.pathname === '/big') return trickle(q, r, HUGE, 'big.bin', 3 * 1024 * 1024);
       if (u.pathname === '/bigslow') return trickle(q, r, SLOWBIG, 'bigslow.bin', 1024 * 1024);
       if (u.pathname === '/twice') return trickle(q, r, SLOWBIG, 'twice.bin', 512 * 1024);
+      if (u.pathname === '/hers') return trickle(q, r, BIG, 'hers.bin', 0);
+      if (u.pathname === '/link') { r.writeHead(302, { Location: '/smallslow?sign=' + dlSign }); return r.end(); }
+      if (u.pathname === '/smallslow' && u.search && u.search !== '?sign=' + dlSign) { r.writeHead(403); return r.end(); }
+      if (u.pathname === '/smallslow') return trickle(q, r, BIG, 'smallslow.bin', 0, 80);
+      if (u.pathname === '/slowpost') return q.method === 'POST' ? trickle(q, r, HUGE, 'slowpost.bin', 0, 80) : (r.writeHead(405), r.end());
       if (u.pathname === '/bigpost') return q.method === 'POST' ? trickle(q, r, HUGE, 'bigpost.bin', 3 * 1024 * 1024) : (r.writeHead(405), r.end());
       // a one-time link: the first request gets the file, any other is refused (no Range support either)
       if (u.pathname === '/once') {
@@ -302,6 +307,7 @@ async function downloads() {
     await page.ev('formDl(), 1', true);
     const a = await done(AR_NAME);
     ok('download from a form in a new tab (POST data + Referer kept), Arabic file name', !!a, a ? a.path : JSON.stringify(await list()).slice(0, 300));
+    ok('and the list knows the page the form is on', !!a && await dp.ev(`tzt.dlList().then(d => d.items.find(x => x.id === ${JSON.stringify(a.id)}).page)`) === 'http://127.0.0.1:8791/');
     await page.ev('openDl(), 1', true);
     ok('download from window.open + address set by the page (opener kept)', !!(await done('opened.bin')));
     await page.ev('linkDl(), 1', true);
@@ -370,6 +376,17 @@ async function downloads() {
       if (p1) await dp.ev(`tzt.dlAct(${JSON.stringify(p1.id)}, 'resume')`);
       const end = p1 && await poll(async () => { const f = await full(p1.id); return f && !f.paused && f.state !== 'progressing' ? f : null; }, 60000);
       ok('a paused big download: its engine ends, and going on later the file is whole', before === 1 && gone && p2.paused && p2.received > 0 && end && end.state === 'completed' && sameFile(end, SLOWBIG) && noParts(end), JSON.stringify([before, !!gone, p2 && [p2.paused, p2.received], end && [end.state, end.error]])); }
+    // the rows while a download runs: only what changed is drawn, so a button that is being pressed stays under the mouse
+    { await page.ev(`bigDl('/smallslow'), 1`, true);
+      const runs = await poll(async () => (await list()).find(x => x.name === 'smallslow.bin' && x.received > 0), 15000), tb = await toolbar();
+      await tb.ev(`$('dlBtn').click(), 1`); await poll(() => tb.ev(`!!document.querySelector('#drop .dli .ab')`), 5000);
+      const watch = (box, row) => `(async () => { const b = document.querySelector('${row} button'), t = () => document.querySelector('${row} :is(.st, .ds)').textContent, said = new Set(); for (const end = Date.now() + 6000; Date.now() < end && said.size < 4;) { said.add(t()); await new Promise(r => setTimeout(r, 100)); } return JSON.stringify({ stays: !!b && b.isConnected, said: said.size, part: +getComputedStyle(document.querySelector('${row} .pb i')).getPropertyValue('--p') }); })()`;
+      const [onPage, inBar] = (await Promise.all([dp.val(watch('#list', `.it[data-id="${runs && runs.id}"]`)), tb.val(watch('#drop', `.dli[data-dlid="${runs && runs.id}"]`))])).map(x => (typeof x === 'string' ? JSON.parse(x) : x || {}));
+      ok('the rows of a running download move on, and their buttons stay the same ones', [onPage, inBar].every(x => x.stays && x.said > 2 && x.part > 0 && x.part < 1), JSON.stringify({ onPage, inBar }));
+      await tb.ev('closeDrop(), 1'); tb.close(); if (runs) await dp.ev(`tzt.dlAct(${JSON.stringify(runs.id)}, 'cancel')`); }
+    // a file the site does not have
+    await page.ev(`(() => { const a = document.createElement('a'); a.href = '/not-there.zip'; a.download = ''; document.body.appendChild(a); a.click(); return 1; })()`, true);
+    const none = await poll(async () => (await list()).find(x => x.name === 'not-there.zip' && x.state === 'interrupted'), 10000); ok('a download the site refuses says so in the list', !!none, JSON.stringify((await list()).slice(0, 2).map(x => [x.name, x.state])));
     await page.ev('slowDl(), 1', true);
     const slow = await poll(async () => (await list()).find(x => x.name === 'slow.bin' && x.state === 'progressing'), 15000);
     if (slow) await dp.ev(`tzt.dlAct(${JSON.stringify(slow.id)}, 'cancel')`);
@@ -381,7 +398,7 @@ async function downloads() {
     // private window: its download is saved but not listed in normal windows
     { const tb = await toolbar(); await tb.ev(`ui.send('tab','incognito'),1`); tb.close(); }
     await sleep(2500);
-    const priv = await poll(async () => { for (const x of (await targets()).filter(x => x.url.includes('ui/toolbar.html'))) { const c = await connect(x); if (await c.ev('S.private')) return c; c.close(); } return null; }, 15000);
+    const barOf = own => poll(async () => { for (const x of (await targets()).filter(x => x.url.includes('ui/toolbar.html'))) { const c = await connect(x); if (await c.ev('!!S.private') === own) return c; c.close(); } return null; }, 15000), priv = await barOf(true);
     if (priv) {
       await priv.ev(`ui.send('tab','go',{text:'http://127.0.0.1:8791/?private',newTab:false}),1`);
       const pp = await connect(await find(u => u.includes('8791/?private'), 30));
@@ -391,11 +408,20 @@ async function downloads() {
       const inNormal = (await list()).some(x => x.name === 'خاص.txt');
       const inPrivate = await priv.ev(`ui.invoke('dl:session').then(l => l.some(x => x.name === 'خاص.txt'))`);
       ok('a private window\'s download stays out of normal windows\' lists', !inNormal && inPrivate === true, `normal ${inNormal}, private ${inPrivate}`);
-      pp.close();
-      await priv.ev(`ui.send('win','close'),1`); priv.close(); await sleep(1500);
+      // each kind of window has a list, a page and a count of its own
+      const has = (await list()).length, nb = await barOf(false), inBars = [await priv.ev('S.dl.session'), await nb.ev('S.dl.session')], full = await nb.ev(`ui.invoke('dl:session').then(l => l.length)`); nb.close();
+      await priv.ev(`ui.send('misc','downloads'),1`); const own = await poll(async () => { for (const x of (await targets()).filter(x => /newtab\/downloads\.html/.test(x.url))) { const c = await connect(x), l = await c.ev(`tzt.dlList().then(d => d.items.map(x => x.name).join())`); if (l === 'خاص.txt') return c; c.close(); } return null; }, 8000);
+      if (own) { await own.ev(`tzt.dlClear()`); await sleep(500); } const left = [(await list()).length, await priv.ev(`ui.invoke('dl:session').then(l => l.length)`)]; if (own) own.close();
+      ok('a private window opens a downloads page of its own, counts its own, and clears only that', !!own && inBars[0] === 1 && inBars[1] === full && left[0] === has && left[1] === 0, JSON.stringify({ own: !!own, inBars, full, has, left }));
+      // it closes while a download of its own still comes: that ends without a word in the other windows
+      await priv.ev(`ui.send('tab','go',{text:'http://127.0.0.1:8791/hers',newTab:false}),1`); await poll(() => priv.ev(`ui.invoke('dl:session').then(l => l.some(x => x.name === 'hers.bin' && x.received > 0))`), 8000);
+      const nb2 = await barOf(false); await nb2.ev(`window.told = [], ui.on('download', d => told.push(d.name)), 1`); pp.close();
+      await priv.ev(`ui.send('win','close'),1`); priv.close(); const hers = path.join((await dp.ev(`tzt.dlList()`)).folder, 'hers.bin'), whole = await poll(() => sameFile({ path: hers }, BIG), 15000); await sleep(800); const told = await nb2.ev('told.join()'); nb2.close();
+      ok('what a private window was downloading ends without a word in the others', !!whole && told === '', JSON.stringify({ whole: !!whole, told }));
     } else ok('a private window\'s download stays out of normal windows\' lists', false, 'no private window');
     // the browser is closed while a big download runs, and it goes on after the next start
     const item = (c, id) => c.ev(`tzt.dlList().then(d => d.items.find(x => ${id ? `x.id === ${JSON.stringify(id)}` : `/^bigslow/.test(x.name) && x.state === 'progressing'`}))`);
+    await page.ev(`bigDl('/link'), 1`, true); const small = await poll(async () => (await list()).find(x => /^smallslow/.test(x.name) && x.state === 'progressing' && x.received > 0), 15000);
     await page.ev(`bigDl('/bigslow'), 1`, true);
     const run = await poll(async () => { const f = await item(dp); return f && f.engine === 'aria2' && f.received > 4e6 ? f : null; }, 30000, 100), from = Date.now(), clean = await br.quit(), ms = Date.now() - from;
     page.close(); dp.close(); await start(); await sleep(2500); await go('3zt://downloads', true);
@@ -407,7 +433,21 @@ async function downloads() {
     }
     ok('closing during a big download: it goes on from its place after the next start, and is whole', clean && at && at.state === 'interrupted' && low >= run.received && end && end.state === 'completed' && sameFile(end, SLOWBIG) && noParts(end),
       JSON.stringify({ closed: clean, ms, had: run && run.received, then: at && at.state, from: low, end: end && [end.state, end.error] }));
-    await d2.ev(`tzt.set('dlAsk', true), 1`); d2.close();
+    dlSign++;   // (the address the link led to has ended by now)
+    { const was = small && await item(d2, small.id); if (small) await d2.ev(`tzt.dlAct(${JSON.stringify(small.id)}, 'resume')`);
+      const went = small && await poll(async () => { const f = await item(d2, small.id); return f && f.state === 'progressing' && f.received > 0 ? f.received : null; }, 10000, 50), whole = small && await poll(async () => { const f = await item(d2, small.id); return f && f.state !== 'progressing' ? f : null; }, 40000);
+      ok('and a small one, which Chromium has: the same, though the address its link led to has ended by now', was && was.state === 'interrupted' && was.received >= small.received && went >= was.received && whole && whole.state === 'completed' && sameFile(whole, BIG) && noParts(whole), JSON.stringify({ had: small && small.received, then: was && [was.state, was.received], from: went, end: whole && [whole.state, whole.name] })); }
+    // what cannot go on later is asked about first: the file a form sends
+    await go('http://127.0.0.1:8791/', true); const p2 = await connect(await find(u => u.startsWith('http://127.0.0.1:8791/'), 30)); await poll(() => p2.ev('typeof bigPost === "function"'), 15000); await p2.ev(`bigPost('/slowpost'), 1`, true);
+    const form = await poll(async () => (await d2.ev(`tzt.dlList().then(d => d.items.find(x => x.name === 'slowpost.bin' && x.received > 0))`)), 15000), bar = await toolbar();
+    const question = () => bar.ev(`(d => d && JSON.stringify([d.querySelector('h2').textContent, d.querySelector('p').textContent, document.activeElement.textContent]))(document.querySelector('dialog.ask'))`), close = () => bar.ev(`ui.send('win','close'),1`);
+    await close(); await sleep(300); await close(); const q1 = await poll(question, 5000); await shot(bar, 'download-question'); const n1 = await bar.ev(`document.querySelectorAll('dialog.ask').length`); await bar.ev(`document.activeElement.click(), 1`); await sleep(1500);
+    const on = form && await item(d2, form.id); ok('closing the browser while a form\'s file comes asks first, and "keep downloading" is the answer it starts on', n1 === 1 && q1 && /slowpost\.bin/.test(q1) && !(await question()) && on && on.state === 'progressing' && on.received > form.received, JSON.stringify({ q1, n1, on: on && [on.state, on.received] }));
+    await close(); await poll(question, 5000); p2.close(); d2.close(); await bar.ev(`document.querySelector('dialog.ask .risky').click(), 1`); const ended = await poll(() => !!br.ended, 20000); bar.close();
+    await br.quit(); await start(); await sleep(2000); await go('3zt://downloads', true); const d3 = await connect(await find('downloads.html', 30)), row = `document.querySelector('.it[data-id="${form && form.id}"]')`;
+    const offers = await poll(() => d3.ev(`${row} && [...${row}.querySelectorAll('.acts button')].map(b => b.dataset.c).join()`), 10000), there = u => u === 'http://127.0.0.1:8791/', tabs = (await targets()).filter(t => there(t.url)).length; await d3.ev(`${row}.querySelector('[data-c=page]').click(), 1`);
+    ok('"stop and close" closes it, and the row then offers the page of the form instead of trying again', ended && offers === 'page,remove' && await poll(async () => (await targets()).filter(t => there(t.url)).length > tabs, 10000), JSON.stringify({ ended, offers, tabs }));
+    await d3.ev(`tzt.set('dlAsk', true), 1`); d3.close();
   } finally { srv.close(); }
 }
 
@@ -475,12 +515,12 @@ async function mediaTest() {
     ok('the link is shown before downloading (title)', !!(inf && !inf.error && inf.title), JSON.stringify(inf).slice(0, 200));
     const lv = await job({ url: 'http://127.0.0.1:8792/clip.mp4', mode: 'video', q: 'best' }, 120000);
     ok('media download of a video link', !!(lv && lv.state === 'done' && lv.file && fs.existsSync(lv.file)), lv && (lv.error || lv.file));
-    const tj = await job({ url: 'http://127.0.0.1:8792/clip.mp4', mode: 'video', q: 'best', trim: true }, 120000);
-    ok('"pick a part before saving" waits with a preview file', !!(tj && tj.state === 'trim' && tj.temp && fs.existsSync(tj.temp)));
-    if (tj && tj.state === 'trim') {
-      const r = await mp.ev(`tzt.mediaTrim(${JSON.stringify(tj.id)}, { start: 5.3, end: 9.1, exact: true })`);
+    // cut later, on the page of the downloads
+    if (lv && lv.file) {
+      await go('3zt://downloads', true); const dp = await connect(await find('downloads.html', 30));
+      const r = await dp.ev(`tzt.dlList().then(d => tzt.mediaTrimFile(d.items.find(x => x.path === ${JSON.stringify(lv.file)}).id, { start: 5.3, end: 9.1, exact: true }))`); dp.close();
       const d = r && r.file ? probe(r.file) : 0;
-      ok('frame-exact trim keeps exactly the chosen part', Math.abs(d - 3.8) < 0.15, `${d} s`);
+      ok('frame-exact trim keeps exactly the chosen part', Math.abs(d - 3.8) < 0.15, `${d} s ${r && r.error || ''}`);
     }
     // the window itself: the link's preview and timeline come first, then only the chosen part is downloaded
     const cutUi = async (page, s0, e0, how) => {
@@ -493,7 +533,7 @@ async function mediaTest() {
       const had = await mp.ev('tzt.mediaList().then(d => d.jobs.map(j => j.id))') || [];
       await mp.ev('mgo.click(), 1');
       await sleep(800);
-      const j = await poll(async () => { const x = await mp.ev(`tzt.mediaList().then(d => d.jobs.find(j => !${JSON.stringify(had)}.includes(j.id) && j.url === ${JSON.stringify(page)} && j.state !== 'running' && j.state !== 'trim'))`); return x || null; }, 120000, 700);
+      const j = await poll(async () => { const x = await mp.ev(`tzt.mediaList().then(d => d.jobs.find(j => !${JSON.stringify(had)}.includes(j.id) && j.url === ${JSON.stringify(page)} && j.state !== 'running'))`); return x || null; }, 120000, 700);
       return { ready, j, d: j && j.file ? probe(j.file) : 0, secs: ((Date.now() - t0) / 1000).toFixed(1), label: await mp.ev('mgoT.textContent') };
     };
     const c1 = await cutUi('http://127.0.0.1:8792/watch', 5.3, 9.1, 'exact');

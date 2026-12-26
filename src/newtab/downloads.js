@@ -3,12 +3,6 @@
 let D = { items: [], folder: '', ask: true };
 const icons = new Map();
 
-function size(b) {
-  if (!b && b !== 0) return '';
-  const u = lang === 'en' ? ['B', 'KB', 'MB', 'GB'] : ['بايت', 'ك.ب', 'م.ب', 'ج.ب'];
-  let i = 0; while (b >= 1024 && i < 3) { b /= 1024; i++; }
-  return (i ? b.toFixed(b < 10 ? 1 : 0) : b) + ' ' + u[i];
-}
 function left(sec) {
   if (!isFinite(sec) || sec <= 0) return '';
   if (sec < 60) return L('باقي ' + count(Math.ceil(sec), 'ثانية', 'ثانيتين', 'ثواني', 'ثانية'), `${Math.ceil(sec)} s left`);
@@ -23,23 +17,16 @@ function dayOf(t) {
   return d.toLocaleDateString(lang === 'en' ? 'en-GB' : 'ar', { weekday: 'long', day: 'numeric', month: 'long' });
 }
 function status(r) {
-  if (r.state === 'progressing') {
-    const pct = r.total ? Math.floor(r.received / r.total * 100) + '% · ' : '';
-    const of = r.total ? `${size(r.received)} ${L('من', 'of')} ${size(r.total)}` : size(r.received);
-    if (r.paused) return [`${L('متوقف مؤقتاً', 'Paused')} · ${of}`, ''];
-    return [`${pct}${of}${r.speed ? ' · ' + size(r.speed) + L('/ث', '/s') : ''}${r.total && r.speed ? ' · ' + left((r.total - r.received) / r.speed) : ''}`, ''];
-  }
+  if (r.state === 'progressing') return [r.paused ? `${L('متوقف مؤقتاً', 'Paused')} · ${dlPart(r)}` : dlRuns(r) + (r.total && r.speed ? ' · ' + left((r.total - r.received) / r.speed) : ''), ''];
   if (r.state === 'completed') return [size(r.total || r.received), 'ok'];
-  if (r.state === 'cancelled') return [L('انلغى', 'Cancelled'), 'bad'];
-  if (r.state === 'interrupted') return [(r.error === 'proxy' ? L('ما يكمل مع هذا البروكسي، يبدأ من الصفر', 'Cannot resume with this proxy, start over') : L('توقف التنزيل', 'Download stopped')) + (r.received ? ` · ${size(r.received)}${r.total ? ' ' + L('من', 'of') + ' ' + size(r.total) : ''}` : ''), 'bad'];
-  return ['', ''];
+  return [dlWhy(r) + (r.state === 'interrupted' && r.received ? ' · ' + dlPart(r) : ''), 'bad'];
 }
 function buttons(r) {
   const b = (cmd, t, cls = '') => `<button data-c="${cmd}" class="${cls}">${t}</button>`;
   if (r.state === 'progressing') return (r.paused ? b('resume', L('استئناف', 'Resume')) : b('pause', L('إيقاف مؤقت', 'Pause'))) + b('cancel', L('إلغاء', 'Cancel'));
   if (r.state === 'completed') return (r.exists !== false && /\.(mp4|webm|mov|m4v|mkv)$/i.test(r.name || '') ? b('trim', L('قص', 'Trim')) : '') + b('show', L('عرض في المجلد', 'Show in folder')) + b('remove', '✕', 'bare');
-  if (r.state === 'interrupted') return (r.canResume !== false && r.received ? b('resume', L('استئناف', 'Resume')) : '') + b('retry', L('إعادة المحاولة', 'Retry')) + b('remove', '✕', 'bare');
-  return b('retry', L('إعادة المحاولة', 'Retry')) + b('remove', '✕', 'bare');
+  const next = dlNext(r), cmds = next === 'resume' ? ['resume', 'retry'] : next ? [next] : [];
+  return cmds.map(c => b(c, DL_SAY[c]())).join('') + b('remove', '✕', 'bare');
 }
 function draw() {
   document.title = $('h').textContent = L('التنزيلات', 'Downloads');
@@ -52,22 +39,22 @@ function draw() {
   $('ask').textContent = D.ask ? L('✓ يسألني وين أحفظ كل ملف', '✓ Asks where to save each file') : L('يحفظ مباشرة بدون سؤال', 'Saves without asking');
   const q = $('q').value.trim().toLowerCase();
   const rows = D.items.filter(r => !q || (r.name || '').toLowerCase().includes(q) || (r.url || '').toLowerCase().includes(q));
-  let h = '', lastDay = '';
+  let h = '', lastDay = ''; const now = [];
   for (const r of rows) {
     const day = dayOf(r.added || Date.now());
     if (day !== lastDay) { h += `<div class="day">${esc(day)}</div>`; lastDay = day; }
     const [st, cls] = status(r);
-    const pct = r.total ? Math.min(100, r.received / r.total * 100) : 0;
+    now.push([st, r.total ? Math.min(1, r.received / r.total) : 0]);
     const ext = ((r.name || '').split('.').pop() || '').slice(0, 4).toUpperCase();
     h += `<div class="it box${r.state === 'completed' && r.exists === false ? ' gone' : ''}" data-id="${esc(r.id)}"${r.state === 'completed' && r.exists !== false ? ` draggable="true" title="${esc(L('اسحبه إلى موقع أو مجلد', 'Drag it onto a website or a folder'))}"` : ''}>
       <div class="ic">${icons.get(r.id) ? `<img src="${icons.get(r.id)}" alt="">` : `<span class="ph">${esc(ext)}</span>`}</div>
       <div class="tx"><div class="nm">${r.state === 'completed' ? `<a data-c="open">${esc(r.name)}</a>` : esc(r.name)}</div>
         <div class="src" title="${esc(r.url)}">${esc(r.url)}</div>
-        <div class="st ${cls}">${esc(st)}</div>
-        ${r.state === 'progressing' ? `<div class="pb${r.paused ? ' paused' : ''}${r.total ? '' : ' ind'}"><i style="--p:${pct / 100}"></i></div>` : ''}</div>
+        <div class="st ${cls}" data-now></div>
+        ${r.state === 'progressing' ? `<div class="pb${r.paused ? ' paused' : ''}${r.total ? '' : ' ind'}"><i></i></div>` : ''}</div>
       <div class="acts">${buttons(r)}</div></div>`;
   }
-  $('list').innerHTML = h;
+  dlDraw($('list'), h, now);
   $('empty').hidden = !!rows.length;
   $('empty').innerHTML = D.items.length ? L('ما فيه نتائج', 'No matches') : L('ما فيه تنزيلات للحين.<br>أي ملف تنزّله يطلع هنا، وتقدر توقفه وتكمله بعدين.', 'No downloads yet.<br>Files you download show up here; you can pause and resume them.');
   for (const r of rows) if (r.state === 'completed' && !icons.has(r.id)) {
@@ -97,4 +84,3 @@ $('list').addEventListener('dragstart', e => {
 
 /* the video downloader has its own window */
 $('openMedia').onclick = () => tzt.mediaWindow();
-window.trimHooks = { done: () => load(), err: e => (e === 'cancelled' ? L('انلغى', 'Cancelled') : String(e || '')) };

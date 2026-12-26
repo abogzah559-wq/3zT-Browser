@@ -77,12 +77,15 @@ function previewLink(wc, url, headers) {
   previewLinks.set(tok, { url, headers, wc: wc.id, t: Date.now(), ses });
   return 'ztpv://p/' + tok;
 }
+/* where the files go: the chosen folder, or Downloads\3zT when that one can't be had any more (a USB stick that was taken out) */
+const ownFolder = () => path.join(app.getPath('downloads'), '3zT'), mediaFolder = () => settings.data.mediaDir || ownFolder();
+const mediaDir = () => { const d = mediaFolder(); try { fs.mkdirSync(d, { recursive: true }); return d; } catch (e) { return ownFolder(); } };
 function mediaEngine() {
   if (media) return media;
   const { MediaEngine } = require('./media/engine');
   media = new MediaEngine({
     dir: path.join(app.getPath('userData'), 'media'),
-    outDir: () => settings.data.mediaDir || path.join(app.getPath('downloads'), '3zT'),
+    outDir: mediaDir,
     fetch: (u, o) => net.fetch(u, o),
     jsRuntime: process.execPath,
     packedDir: app.isPackaged ? path.join(process.resourcesPath, 'tools') : path.join(__dirname, '..', 'tools-cache'),
@@ -144,7 +147,7 @@ async function mediaCookies(url, ses) {
 }
 function setup() {
   const okPage = e => { try { return mediaWinPart.has(e.sender.id) && e.senderFrame.url.split(/[?#]/)[0] === pathToFileURL(MEDIA_FILE).href; } catch (x) { return false; } };
-  const okList = e => okPage(e) || (() => { try { return host.isDownloads(e.senderFrame.url); } catch (x) { return false; } })();   // trimming list files
+  const okList = e => { try { return host.isDownloads(e.senderFrame.url); } catch (x) { return false; } };   // trimming list files
   // the downloader window of a private session uses that session's cookies; the normal one uses yours
   const sesFor = e => {
     const part = mediaWinPart.get(e.sender.id) || null;
@@ -171,7 +174,7 @@ function setup() {
   });
   // the link from the address-bar button, given once (a reload of the page does not fill it again)
   ipcMain.handle('media:take', e => { if (!okPage(e)) return null; const p = mediaPending.get(e.sender.id); if (!p || p.taken) return null; p.taken = true; return p.url; });
-  ipcMain.handle('media:list', e => (okPage(e) ? { jobs: media ? media.list(mediaWinPart.get(e.sender.id) || null) : [], tools: mediaEngine().toolsInfo(), folder: settings.data.mediaDir || path.join(app.getPath('downloads'), '3zT') } : null));
+  ipcMain.handle('media:list', e => (okPage(e) ? { jobs: media ? media.list(mediaWinPart.get(e.sender.id) || null) : [], tools: mediaEngine().toolsInfo(), folder: mediaFolder() } : null));
   ipcMain.handle('media:start', async (e, o) => {
     if (!okPage(e) || !o) return { error: 'denied' };
     const url = cleanUrl(o.url); if (!url) return { error: 'bad-url' };
@@ -180,7 +183,7 @@ function setup() {
     try {
       const m = mediaEngine();
       const winId = (() => { const w = host.wins.find(x => (x.private ? x.partition : null) === partition); return w ? w.id : null; })();
-      return o.mode === 'images' ? await m.startImages({ url, cookies, partition, winId }) : await m.startVideo({ url, mode: o.mode, q: o.q, trim: !!o.trim, cookies, partition, winId, start: o.start, end: o.end, exact: !!o.exact, infoId: o.infoId });
+      return o.mode === 'images' ? await m.startImages({ url, cookies, partition, winId }) : await m.startVideo({ url, mode: o.mode, q: o.q, cookies, partition, winId, start: o.start, end: o.end, exact: !!o.exact, infoId: o.infoId });
     } catch (x) { return { error: String(x.message || x) }; }
   });
   ipcMain.handle('media:cancel', (e, id) => (okPage(e) && media ? media.cancel(String(id)) : false));
@@ -192,11 +195,6 @@ function setup() {
       for (const f of files) { const r = host.dl().addFile({ name: path.basename(f), path: f, url: j && j.url, partition: j && j.partition }); host.dlNotify(r, 'refresh'); }
       return { saved: files.length, files };
     } catch (x) { return { error: String(x.message || x) }; }
-  });
-  ipcMain.handle('media:trim', async (e, id, o) => {
-    if (!okPage(e) || !media || !o) return { error: 'expired' };
-    try { return await media.finishTrim(String(id), { start: +o.start || 0, end: +o.end || 0, exact: !!o.exact, whole: !!o.whole }); }
-    catch (x) { return { error: String(x.message || x) }; }
   });
   // trim a finished download from the list: a new "(clip)" file next to it
   ipcMain.handle('media:trimFile', async (e, id, o) => {
@@ -226,11 +224,11 @@ function setup() {
   });
   ipcMain.handle('media:folder', async (e, choose) => {
     if (!okPage(e)) return null;
-    const cur = settings.data.mediaDir || path.join(app.getPath('downloads'), '3zT');
+    const cur = mediaDir();
     if (!choose) { fs.mkdirSync(cur, { recursive: true }); shell.openPath(cur); return cur; }
     const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender) || undefined, { title: T('اختر مجلد الحفظ', 'Choose a folder'), defaultPath: cur, properties: ['openDirectory', 'createDirectory'] });
     if (!r.canceled && r.filePaths[0]) { settings.data.mediaDir = r.filePaths[0]; settings.save(); }
-    return settings.data.mediaDir || cur;
+    return mediaFolder();
   });
 }
 

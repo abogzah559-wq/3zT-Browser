@@ -108,7 +108,7 @@ function draw() {
 function jobText(j) {
   if (j.state === 'running' && j.kind === 'images') return L('أجيب الصور… ', 'Getting the photos… ') + ((j.items || []).length || '');
   if (j.state === 'running' && (j.stage === 'tools' || j.stage === 'preparing')) return L('جاري التجهيز…', 'Getting ready…');
-  if ((j.state === 'running' && j.stage === 'trimming') || j.state === 'trim') return L('أقص الجزء اللي اخترته… ', 'Cutting your part… ') + (j.pct ? j.pct + '%' : '');
+  if (j.state === 'running' && j.stage === 'trimming') return L('أقص الجزء اللي اخترته… ', 'Cutting your part… ') + (j.pct ? j.pct + '%' : '');
   if (j.state === 'running' && j.stage === 'converting') return L('أحوّله لصيغة تشتغل في كل مكان… ', 'Converting so it plays everywhere… ') + (j.pct ? j.pct + '%' : '');
   if (j.state === 'running' && j.stage === 'finishing') return L('أجهّز الملف…', 'Finishing the file…');
   if (j.state === 'running') return L('جاري التحميل ', 'Downloading ') + j.pct + '%';
@@ -135,8 +135,8 @@ function drawJobs() {
       <div class="th"${m.thumb ? ` style="background-image:url(&quot;${esc(cssUrl(m.thumb))}&quot;)"` : ''}></div>
       <div class="tx"><div class="nm" title="${esc(j.url)}">${esc(m.title || j.title || j.name || j.url)}</div>
         <div class="st${bad ? ' bad' : j.state === 'done' ? ' ok' : ''}">${esc(jobText(j))}</div>
-        ${j.state === 'running' || j.state === 'trim' ? `<div class="pb${ind ? ' ind' : ''}"><i style="--p:${j.pct / 100}"></i></div>` : ''}</div>
-      <div class="acts">${j.state === 'running' || j.state === 'trim' ? `<button data-m="cancel" title="${L('إلغاء', 'Cancel')}">${ICON.x}</button>` : ''}
+        ${j.state === 'running' ? `<div class="pb${ind ? ' ind' : ''}"><i style="--p:${j.pct / 100}"></i></div>` : ''}</div>
+      <div class="acts">${j.state === 'running' ? `<button data-m="cancel" title="${L('إلغاء', 'Cancel')}">${ICON.x}</button>` : ''}
         ${j.state === 'done' && j.file ? `<button data-m="show">${ICON.folder}${L('عرض في المجلد', 'Show in folder')}</button>` : ''}
         ${bad || j.state === 'cancelled' ? `<button data-m="retry">${ICON.retry}${L('إعادة المحاولة', 'Retry')}</button>` : ''}</div>
       ${gal ? gallery(j) : ''}</div>`;

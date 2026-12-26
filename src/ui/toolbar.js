@@ -535,32 +535,30 @@ async function fillMenu(kind, d) {
   } else if (kind === 'dl') {
     const items = await ui.invoke('dl:session') || [];
     if (openKind !== 'dl') return;
-    const size = b => { if (!b) return '0 ' + L('ك.ب', 'KB'); const u = en() ? ['B', 'KB', 'MB', 'GB'] : ['بايت', 'ك.ب', 'م.ب', 'ج.ب']; let i = 0; while (b >= 1024 && i < 3) { b /= 1024; i++; } return (i ? b.toFixed(b < 10 ? 1 : 0) : b) + ' ' + u[i]; };
-    let h = `<div class="hd">${L('التنزيلات', 'Downloads')}</div>`;
+    let h = `<div class="hd">${L('التنزيلات', 'Downloads')}</div>`; const now = [];
     if (!items.length) h += `<div class="note">${L('ما فيه تنزيلات من فتحت المتصفح.', 'Nothing downloaded since the browser opened.')}</div>`;
     for (const x of items) {
       const ext = ((x.name || '').split('.').pop() || '').slice(0, 4).toUpperCase();
       const ico = x.icon ? `<img class="fi" src="${esc(x.icon)}" alt="">` : `<span class="fi ph">${esc(ext)}</span>`;
       let st = '', bar = '', acts = '';
       if (x.state === 'progressing') {
-        const pct = x.total ? Math.min(100, x.received / x.total * 100) : 0;
-        st = x.paused ? L('متوقف مؤقتاً', 'Paused') + ' · ' + size(x.received) : (x.total ? Math.floor(pct) + '% · ' : '') + size(x.received) + (x.total ? ' ' + L('من', 'of') + ' ' + size(x.total) : '') + (x.speed ? ' · ' + size(x.speed) + L('/ث', '/s') : '');
-        bar = `<span class="pb${x.paused ? ' paused' : ''}${x.total ? '' : ' ind'}"><i style="--p:${pct / 100}"></i></span>`;
+        st = x.paused ? L('متوقف مؤقتاً', 'Paused') + ' · ' + size(x.received) : dlRuns(x);
+        bar = `<span class="pb${x.paused ? ' paused' : ''}${x.total ? '' : ' ind'}"><i></i></span>`;
         acts = `<button class="ab" data-dla="${x.paused ? 'resume' : 'pause'}" title="${x.paused ? L('استئناف', 'Resume') : L('إيقاف مؤقت', 'Pause')}">${x.paused ? ICO.play : ICO.pause}</button><button class="ab" data-dla="cancel" title="${L('إلغاء', 'Cancel')}">${ICO.x}</button>`;
       } else if (x.state === 'completed') {
         st = x.exists ? size(x.total || x.received) : L('الملف انحذف أو انتقل', 'File moved or deleted');
         if (x.exists) acts = `<button class="ab" data-dla="show" title="${L('عرض في المجلد', 'Show in folder')}">${ICO.folder}</button>`;
       } else {
-        st = x.state === 'cancelled' ? L('انلغى', 'Cancelled') : x.error ? L('ما يكمل مع هذا البروكسي، يبدأ من الصفر', 'Cannot resume with this proxy, start over') : L('توقف التنزيل', 'Download stopped');
+        st = dlWhy(x); const next = dlNext(x);
         // (going on or starting over is asked on the page of the downloads: one of them deletes what is there)
-        acts = x.error ? `<button class="ab" data-a="downloads" title="${L('كل التنزيلات', 'All downloads')}">${ICO.retry}</button>` : `<button class="ab" data-dla="${x.state === 'interrupted' && x.canResume && x.received ? 'resume' : 'retry'}" title="${L('إعادة المحاولة', 'Retry')}">${ICO.retry}</button>`;
+        acts = x.error ? `<button class="ab" data-a="downloads" title="${L('كل التنزيلات', 'All downloads')}">${ICO.retry}</button>` : next && `<button class="ab" data-dla="${next}" title="${DL_SAY[next === 'page' ? next : 'retry']()}">${next === 'page' ? ICO.globe : ICO.retry}</button>`;
       }
-      const openable = x.state === 'completed' && x.exists;
+      const openable = x.state === 'completed' && x.exists; now.push([st, x.total ? Math.min(1, x.received / x.total) : 0]);
       h += `<div ${openable ? 'tabindex="-1" ' : ''}class="mi dli${openable ? ' ok' : ''}${x.state === 'completed' && !x.exists ? ' gone' : ''}" data-dlid="${esc(x.id)}"${openable ? ` draggable="true" title="${L('اضغط للفتح، أو اسحبه إلى موقع أو مجلد', 'Click to open, or drag it onto a website or a folder')}"` : ''}>
-        ${ico}<span class="dt"><span class="t">${esc(x.name)}</span><span class="ds${x.state === 'cancelled' || x.state === 'interrupted' ? ' bad' : ''}">${esc(st)}</span>${bar}</span>${acts}</div>`;
+        ${ico}<span class="dt"><span class="t">${esc(x.name)}</span><span class="ds${x.state === 'cancelled' || x.state === 'interrupted' ? ' bad' : ''}" data-now></span>${bar}</span>${acts}</div>`;
     }
     h += `<div class="sep"></div><button class="mi" data-a="downloads">${ICO.dl}<span class="t">${L('كل التنزيلات', 'All downloads')}</span><span class="sub">Ctrl+J</span></button>`;
-    d.innerHTML = h;
+    dlDraw(d, h, now);
   } else if (kind === 'notes') {
     const u = updateInfo || { to: '', notes: [] };
     d.innerHTML = `<div class="hd">${L('وش الجديد في', "What's new in")} 3zT ${esc(u.to)}</div>`
@@ -614,7 +612,7 @@ $('drop').addEventListener('click', async e => {
   const t = e.target;
   if (ctx) { const b = t.closest('[data-n]'), id = ctx.id; if (b) { ctx = null; closeDrop(); ui.send('menu:done', id, +b.dataset.n); } return; }
   const pv = t.closest('[data-perm]'); if (pv) { ui.send('perm:set', { kind: pv.dataset.perm, value: pv.dataset.v }); permChanged = true; setTimeout(() => openKind === 'shield' && renderMenu('shield'), 120); return; }
-  const dla = t.closest('[data-dla]'); if (dla) { const id = dla.closest('[data-dlid]').dataset.dlid; ui.send('dl:uiAct', id, dla.dataset.dla); if (dla.dataset.dla === 'show') closeDrop(); else setTimeout(() => openKind === 'dl' && renderMenu('dl'), 150); return; }
+  const dla = t.closest('[data-dla]'); if (dla) { const id = dla.closest('[data-dlid]').dataset.dlid; ui.send('dl:uiAct', id, dla.dataset.dla); if (/show|page/.test(dla.dataset.dla)) closeDrop(); else setTimeout(() => openKind === 'dl' && renderMenu('dl'), 150); return; }
   const dli = t.closest('.dli.ok'); if (dli) { ui.send('dl:uiAct', dli.dataset.dlid, 'open'); closeDrop(); return; }
   const rm = t.closest('[data-rm]'); if (rm) { await ui.invoke('ext:remove', rm.dataset.rm); renderMenu('ext'); return; }
   const sg = t.closest('[data-sg]'); if (sg) { go(sg.dataset.sg); return; }

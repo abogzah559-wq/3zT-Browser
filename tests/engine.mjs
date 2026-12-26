@@ -16,17 +16,19 @@ const sleep = ms => new Promise(r => setTimeout(r, ms)), until = async (f, ms = 
 
 /* the server: what is behind each address is written beside it */
 const MB = 1 << 20, FILE = crypto.randomBytes(24 * MB), same = f => { try { return fs.readFileSync(f).equals(FILE); } catch (e) { return false; } };
-let open = 0, most = 0, sent = 0, refused = 0, through = 0, rate = 0, still = null; const seen = [];
+let open = 0, most = 0, sent = 0, refused = 0, through = 0, rate = 0, still = null, sign = 1; const seen = [];
 const site = http.createServer(async (q, r) => {
   const kind = q.url.split(/[/?]/)[1]; seen.push({ kind, cookie: q.headers.cookie, referer: q.headers.referer, range: q.headers.range });
   if (kind === 'moved') { r.writeHead(302, { Location: '/moved2' }); return r.end(); } if (kind === 'moved2') { r.writeHead(307, { Location: '/plain' }); return r.end(); }
   if (kind === 'asks' && !(q.headers.cookie === 'user=one' && q.headers.referer === 'http://page.test/')) { r.writeHead(403); return r.end(); }
+  if (kind === 'get') { r.writeHead(302, { Location: '/signed?' + sign }); return r.end(); }
+  if (kind === 'signed' && q.url !== '/signed?' + sign) { r.writeHead(403); return r.end(); }
   if (kind === 'few' && open >= 4) { refused++; r.writeHead(503); return r.end(); }
   open++; most = Math.max(most, open); let gone = false, wake = null; r.on('close', () => { open--; gone = true; if (wake) wake(); });
   const m = kind !== 'whole' && /^bytes=(\d+)-(\d*)$/.exec(q.headers.range || ''), from = m ? +m[1] : 0, to = m && m[2] ? +m[2] : FILE.length - 1;
   r.writeHead(m ? 206 : 200, { 'Content-Type': 'application/octet-stream', 'Content-Length': to - from + 1, ...(kind === 'whole' ? {} : { 'Accept-Ranges': 'bytes', ETag: '"one"' }), ...(m ? { 'Content-Range': `bytes ${from}-${to}/${FILE.length}` } : {}) });
   for (let i = from, n = 0; i <= to && !gone;) {
-    if (still) await still;
+    if (still) { r.flushHeaders(); await still; }
     const part = FILE.subarray(i, Math.min(i + 64 * 1024, to + 1)); i += part.length; n += part.length;
     if (kind === 'cuts' && n > 3 * MB) return r.destroy();
     await new Promise(y => { wake = y; if (r.write(part)) y(); else r.once('drain', y); }); sent += part.length;
@@ -45,12 +47,12 @@ const manager = () => {
   return new DownloadManager({ app: { getPath: () => dir }, settings: { data: { dlDir: dir, dlAsk: false }, save() {} }, notify: rec => watch && watch(rec), aria });
 };
 let dl = manager();
-/* a download Chromium has begun, given to aria2; `kept`: Chromium went on with it */
-const give = async (kind, name = kind + '.bin', url = SITE + kind) => {
+/* a download Chromium has begun, given to aria2; `kept`: Chromium went on with it. `had`: what Chromium has of it already */
+const give = async (kind, name = kind + '.bin', url = SITE + kind, { chain = [url], had = 0, page = 'http://page.test/' } = {}) => {
   const on = {}; let state = 'progressing', paused = false, save = path.resolve(dir, name), kept = false;
-  const i = { on: (k, f) => { on[k] = f; }, once: (k, f) => { on[k] = f; }, getURL: () => url, getURLChain: () => [url], getFilename: () => path.basename(name), getContentDisposition: () => '', getMimeType: () => '', getTotalBytes: () => FILE.length, getReceivedBytes: () => 0, getState: () => state, isPaused: () => paused,
-    canResume: () => true, getETag: () => '', getLastModifiedTime: () => '', getStartTime: () => 1, setSavePath: v => { save = v; }, getSavePath: () => save, cancel() { state = 'cancelled'; }, pause() { paused = true; }, resume() { paused = false; kept = true; } };
-  const rec = dl.handle(i); rec.path = save = path.resolve(dir, name); rec.total = FILE.length; await dl.handOff(i, rec, { ses, referrer: 'http://page.test/' }); return Object.assign(() => kept, { rec, id: rec.id });
+  const i = { on: (k, f) => { on[k] = f; }, once: (k, f) => { on[k] = f; }, getURL: () => chain.at(-1), getURLChain: () => chain, getFilename: () => path.basename(name), getContentDisposition: () => '', getMimeType: () => '', getTotalBytes: () => FILE.length, getReceivedBytes: () => had, getState: () => state, isPaused: () => paused,
+    canResume: () => true, getETag: () => '', getLastModifiedTime: () => '', getStartTime: () => 1, setSavePath: v => { save = v; }, getSavePath: () => save, cancel() { state = 'cancelled'; fs.rmSync(save, { force: true }); }, pause() { paused = true; }, resume() { paused = false; kept = true; } };
+  const rec = dl.handle(i); rec.path = save = path.resolve(dir, name); rec.total = FILE.length; if (had) fs.writeFileSync(save, FILE.subarray(0, had)); await dl.handOff(i, rec, { ses, referrer: page }); return Object.assign(() => kept, { rec, id: rec.id });
 };
 const ends = (d, ms) => until(() => { const r = dl.get(d.id); return r && r.state !== 'progressing' && r; }, ms), whole = async (d, ms) => { const r = await ends(d, ms); return !!r && r.engine === 'aria2' && r.state === 'completed' && same(r.path) && !fs.existsSync(r.part) && !fs.existsSync(r.part + '.aria2'); };
 const say = d => { const r = dl.get(d.id) || {}; return `${r.engine || 'chromium'}, ${r.state}${r.error ? ', ' + r.error : ''}`; };
@@ -96,11 +98,26 @@ rate = 6 * MB; d = await give('plain', 'begun-before.bin'); await until(() => dl
 dl.action(d.id, 'resume', ses); await until(() => dl.get(d.id).error, 5000); r = dl.get(d.id); ok('begun without that proxy and gone on with behind it: it says so, and what is there stays', r.state === 'interrupted' && r.error === 'proxy' && fs.existsSync(half), say(d));
 way = 'DIRECT'; dl.action(d.id, 'resume', ses); await until(() => dl.get(d.id).state === 'progressing', 5000); await until(() => dl.get(d.id).received > 8 * MB); await dl.stopAll(); dl.store.save(); await sleep(300); dl = manager(); way = 'SOCKS5 127.0.0.1:9'; again.length = 0; dl.action(d.id, 'resume', ses); dl.action(d.id, 'cancel', ses); await sleep(800); ok('cancelled while the way is looked up: it stays cancelled', dl.get(d.id).state === 'cancelled' && !again.length && !fs.existsSync(half), say(d)); way = 'DIRECT'; rate = 0;
 
+/* an address that ends while the file is on its way: the first one leads to a new one (`first`: what Chromium finds there) */
+way = 'DIRECT'; rate = 6 * MB; const plainAgain = ses.downloadURL; let from = 0;
+ses.downloadURL = u => { again.push(u); dl.handle({ getURL: () => SITE + 'signed?' + sign, getURLChain: () => [u, SITE + 'signed?' + sign], getTotalBytes: () => FILE.length, getETag: () => '', getLastModifiedTime: () => '', getState: () => 'progressing', cancel() {} }, { ses }); };
+again.length = 0; d = await give('signed', 'signed.bin', SITE + 'get', { chain: [SITE + 'get', SITE + 'signed?1'] }); await until(() => dl.get(d.id).received > 8 * MB); await dl.stopAll(); dl.store.save(); await sleep(300); dl = manager(); sign = 2; r = await goOn(d);
+ok('its address has ended: it goes on from its place, with the one the first address leads to now', r.fine && r.twice < 3 && again.join() === SITE + 'get', `${r.how}, asked ${again.length}`); ses.downloadURL = plainAgain;
+from = sent; d = await give('plain', 'begun.bin', SITE + 'plain', { had: 9 * MB + 12345 }); ok('what Chromium has already does not come a second time', await whole(d) && sent - from < 16.5 * MB, `${say(d)}, ${((sent - from) / MB).toFixed(1)} MB came of ${FILE.length / MB}`);
+const told = async page => { seen.length = 0; const x = await give('plain', 'page.bin', SITE + 'plain', { page }); await ends(x); return [...new Set(seen.map(s => s.referer))].join(); };
+{ const l = [await told('https://page.test/a?b=1#c'), await told('http://page.test/a?b=1#c'), await told(SITE + 'list?b=1#c')]; ok('the page it came from is told as Chrome tells it', l.join(' ') === ` http://page.test/ ${SITE}list?b=1`, l.join(' ')); }
+/* the browser closes just while the engine is being given a file */
+let on; still = new Promise(y => { on = y; }); { const g = give('plain', 'just-now.bin'); await until(() => fs.existsSync(path.join(dir, 'just-now.bin.part')), 5000); const was = fs.existsSync(path.join(dir, 'just-now.bin.part')); await dl.stopAll(); const left = fs.readdirSync(dir).filter(f => /^just-now\.bin\.part/.test(f)); await g;   // (then the browser is gone: nobody tidies up later)
+  ok('the browser closes just while the engine is being given a file: nothing of it stays', was && !left.length, `${was}: ${left}`); } still = null; on(); rate = 0;
+/* a user who has an aria2 of their own, with settings of its own */
+{ const home = path.join(top, 'home'), was = [process.env.HOME, process.env.USERPROFILE]; fs.mkdirSync(path.join(home, '.aria2'), { recursive: true }); fs.writeFileSync(path.join(home, '.aria2', 'aria2.conf'), 'rpc-secure=true\nmax-overall-download-limit=1K\n'); process.env.HOME = process.env.USERPROFILE = home; delete process.env.XDG_CONFIG_HOME;
+  dl = manager(); d = await give('plain', 'own-conf.bin'); ok('the settings of an aria2 the user has too do not count', await whole(d), say(d)); for (const [i, k] of ['HOME', 'USERPROFILE'].entries()) if (was[i] == null) delete process.env[k]; else process.env[k] = was[i]; }
+
 if (process.env.SMALL_DISK) {
   const small = path.resolve(process.env.SMALL_DISK), fill = path.join(small, 'fill'); for (const f of ['fill', 'full.bin', 'full.bin.part', 'full.bin.part.aria2']) fs.rmSync(path.join(small, f), { force: true });   // (of a test before)
   const room = fs.statfsSync(small), left = room.bavail * room.bsize; fs.writeFileSync(fill, Buffer.alloc(Math.max(0, left - 10 * MB)));
-  rate = 6 * MB; d = await give('plain', path.join(small, 'full.bin')); r = await ends(d); const how = r && `${r.state}, ${r.error}`, told = !!r && (r.state === 'interrupted' && !!r.error || d()); fs.rmSync(fill);
-  if (r && r.state === 'interrupted') dl.action(d.id, 'resume', ses); await until(() => dl.get(d.id).state === 'progressing', 5000); ok('the disk is full: it says so; with room again it goes on', told && await whole(d), `${how}; then ${say(d)}`);
+  rate = 6 * MB; d = await give('plain', path.join(small, 'full.bin')); r = await ends(d); const how = r && `${r.state}, ${r.error}`, said = !!r && (r.state === 'interrupted' && !!r.error || d()); fs.rmSync(fill);
+  if (r && r.state === 'interrupted') dl.action(d.id, 'resume', ses); await until(() => dl.get(d.id).state === 'progressing', 5000); ok('the disk is full: it says so; with room again it goes on', said && await whole(d), `${how}; then ${say(d)}`);
 }
 await dl.stopAll(); await sleep(300); ok('no engine stays behind', pids.length > 1 && !pids.some(alive), `${pids.length} were started`);
 site.close(); proxy.close(); fs.rmSync(top, { recursive: true, force: true }); process.exit(report('engine'));
