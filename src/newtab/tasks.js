@@ -22,7 +22,7 @@ async function refresh() {
   $('vProc').textContent = d.procs;
   $('vAds').textContent = Number(d.blockedTotal).toLocaleString('en');
   const max = Math.max(1, ...d.rows.map(r => r.mem));
-  const rows = d.rows.slice().sort((a, b) => b.mem - a.mem);
+  const rows = d.rows.slice().sort((a, b) => b.mem - a.mem), on = document.activeElement.dataset.sleep;
   $('rows').innerHTML = rows.map(r => {
     const canSleep = r.kind === 'tab' && r.tabs && r.tabs.every(t => !t.active);
     const icon = r.favicon ? `<img class="icon" src="${esc(r.favicon)}" alt="">` : `<span class="ph">${r.kind === 'tab' ? '◫' : ICON[r.kind] || '•'}</span>`;
@@ -32,6 +32,7 @@ async function refresh() {
       <td class="num mem">${esc(mb(r.mem))}</td><td class="num">${esc(r.cpu.toFixed(1))}%</td><td class="num">${r.pid}</td>
       <td>${canSleep ? `<button data-sleep="${r.tabs.map(t => t.id).join(',')}">${L('نوّم', 'Sleep')}</button>` : ''}</td></tr>`;
   }).join('');
+  if (on) $('rows').querySelector(`[data-sleep="${on}"]`)?.focus({ preventScroll: true });   // (drawn again under the keyboard)
   $('sleep').innerHTML = d.sleeping.length
     ? d.sleeping.map(t => `<div class="zz muted">💤 ${esc(t.title)}</div>`).join('')
     : `<div class="zz muted">${L('ما فيه', 'None')}</div>`;
