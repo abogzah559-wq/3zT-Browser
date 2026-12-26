@@ -5,6 +5,7 @@
 //             closed; opened again meanwhile, the browser waits for it and opens by itself
 //   held      another program is using the app folder: the version there stays and opens, the update goes in later
 //   light     the app folder alone (same Electron): swapped when the browser closes
+//   ended     Windows was shut down with the browser open and a light update waiting: the next start puts it in
 //   open      the setup over an open browser: a silent one changes nothing, one run by hand asks for it to be closed
 //   broken    a light update that cannot start: after two tries the version before it is back, with its data, and
 //             the broken one is not downloaded again
@@ -94,6 +95,18 @@ async function light() {
   await close(); rel.close();
 }
 
+/* the browser ends without closing, as it does when Windows shuts down */
+async function ended() {
+  const v = bump(4), was = version(), rel = await release(v, { setup: nextSetup, app: bundle(appJson, v) });
+  start(9336, rel.env); await opened(9336);
+  const pend = await pending(v, 90000); await stopAll();
+  ok('ended: the light update still waits, and nothing was touched', pend?.kind === 'app' && version() === was && !!json(updateFile('pending.json')), `app ${version()}`);
+  start(9337); await updated(9337, 'ended', v);
+  ok('ended: the next start put it in, once', version() === v && !fs.existsSync(updateFile('pending.json')), version());
+  await close(); start(9337); ok('ended: and it goes on opening', !!await opened(9337) && version() === v, version());
+  await close(); rel.close();
+}
+
 async function broken(name, v, main) {
   const good = version(), marks = { children: [{ title: 'kept ' + name, url: 'https://example.com/' + v }] };
   fs.writeFileSync(PROFILE + '/bookmarks.json', JSON.stringify(marks));
@@ -150,6 +163,7 @@ try {
   await light();
   await broken('broken', bump(2), `throw new Error('broken on purpose');`);
   await broken('crashing', bump(3), 'process.crash();');
+  await ended();
   await open();
 } catch (e) { ok('no crash in the test', false, e && e.stack || e); }
 await finish();

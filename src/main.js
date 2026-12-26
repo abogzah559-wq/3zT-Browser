@@ -1948,7 +1948,7 @@ async function runMisc(w, cmd) {
     const t = w.active();
     if (cmd === 'makeDefault') WINDOWS.makeDefault();
     if (['downloads', 'devtools', 'fullscreen'].includes(cmd)) COMMANDS.run(w, cmd);
-    if (cmd === 'relaunch') { saveAll(); relaunch(); app.exit(0); }
+    if (cmd === 'relaunch') { restarting = true; relaunch(); app.quit(); }
     if (cmd === 'clearData') {
       if (!(await MENUS.ask(w, { risky: true, ok: T('مسح', 'Clear'), title: T('مسح السجل والكاش والكوكيز؟', 'Clear history, cache and cookies?'), detail: T('بيطلعك من حساباتك في المواقع.', 'This signs you out of websites.') })).ok) return;
       await clearHistory();
@@ -2039,15 +2039,15 @@ function saveAll() {
 }
 /* open again once this copy has closed (without the link it was started with: that is a tab now) */
 const relaunch = () => app.relaunch({ args: process.argv.slice(1).filter(a => !WINDOWS.urlFromArgv(['', a])) });
-let ariaClosing = false;
+let ariaClosing = false, restarting = false;
 app.on('before-quit', e => {
   saveAll();
   MEDIA.close();
   // aria2 first writes down where it stopped (a third of a second), then the browser quits
   if (dl && dl.ariaRunning() && !ariaClosing) { ariaClosing = true; e.preventDefault(); dl.stopAll().finally(() => app.quit()); }
 });
-// a downloaded update is installed silently once the browser has closed
-app.on('will-quit', () => { try { UPD.installOnQuit(); } catch (e) {} });
+// a downloaded update is installed silently once the browser has closed (one that takes long not while somebody waits for it to open again)
+app.on('will-quit', () => { try { UPD.install(restarting); } catch (e) {} });
 
 const log = (...a) => console.log('[3zT]', ...a), userDir = name => path.join(app.getPath('userData'), name);
 const pushAll = () => { for (const w of wins) w.pushState(); };
