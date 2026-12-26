@@ -109,6 +109,9 @@ const told = async page => { seen.length = 0; const x = await give('plain', 'pag
 /* the browser closes just while the engine is being given a file */
 let on; still = new Promise(y => { on = y; }); { const g = give('plain', 'just-now.bin'); await until(() => fs.existsSync(path.join(dir, 'just-now.bin.part')), 5000); const was = fs.existsSync(path.join(dir, 'just-now.bin.part')); await dl.stopAll(); const left = fs.readdirSync(dir).filter(f => /^just-now\.bin\.part/.test(f)); await g;   // (then the browser is gone: nobody tidies up later)
   ok('the browser closes just while the engine is being given a file: nothing of it stays', was && !left.length, `${was}: ${left}`); } still = null; on(); rate = 0;
+/* a user who has an aria2 of their own, with settings of its own */
+{ const home = path.join(top, 'home'), was = [process.env.HOME, process.env.USERPROFILE]; fs.mkdirSync(path.join(home, '.aria2'), { recursive: true }); fs.writeFileSync(path.join(home, '.aria2', 'aria2.conf'), 'rpc-secure=true\nmax-overall-download-limit=1K\n'); process.env.HOME = process.env.USERPROFILE = home; delete process.env.XDG_CONFIG_HOME;
+  dl = manager(); d = await give('plain', 'own-conf.bin'); ok('the settings of an aria2 the user has too do not count', await whole(d), say(d)); for (const [i, k] of ['HOME', 'USERPROFILE'].entries()) if (was[i] == null) delete process.env[k]; else process.env[k] = was[i]; }
 
 if (process.env.SMALL_DISK) {
   const small = path.resolve(process.env.SMALL_DISK), fill = path.join(small, 'fill'); for (const f of ['fill', 'full.bin', 'full.bin.part', 'full.bin.part.aria2']) fs.rmSync(path.join(small, f), { force: true });   // (of a test before)

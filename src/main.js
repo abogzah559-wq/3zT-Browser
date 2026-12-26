@@ -1065,7 +1065,7 @@ function setupSession(ses) {
     if (!rec) return;   // (it was only about one that is in the list)
     rec.winId = (() => { const w = (t && t.win) || focusedWin(); return w ? w.id : null; })();
     // the tab a download started from stays awake until the download is handed over or finished
-    if (t) { t.dlBusy = (t.dlBusy || 0) + 1; item.once('done', () => { t.dlBusy = Math.max(0, (t.dlBusy || 1) - 1); }); }
+    if (t) SLEEP.starts(t, item);
     // a tab a site opened only to start this download (nothing ever showed in it): closed once the file has a place, like Chrome
     if (t && t.openedByPage && !t.committed) { dlBlankTabs.set(rec.id, t); item.once('done', () => closeBlankTab(rec.id)); }
   });

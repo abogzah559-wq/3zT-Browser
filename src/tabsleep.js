@@ -35,6 +35,11 @@ module.exports = ({ tabs, destroy, fast, isNewtab, newtab }) => {
     t.win.pushState();
     return true;
   }
+  /* a download began in this tab: it stays awake while that comes (one that stopped says so, but not that it is done) */
+  function starts(t, item) {
+    let on = false; const busy = now => { if (now !== on) t.dlBusy = Math.max(0, (t.dlBusy || 0) + (now ? 1 : -1)); on = now; };
+    busy(true); item.on('updated', (e, state) => busy(state === 'progressing')); item.once('done', () => busy(false));
+  }
   const read = wc => { const h = wc.navigationHistory, entries = h.getAllEntries(); return entries.length ? { entries, index: h.getActiveIndex() } : null; };
 
   function wake(t, wc, load) {
@@ -95,5 +100,5 @@ module.exports = ({ tabs, destroy, fast, isNewtab, newtab }) => {
     const big = idle.reduce((a, t) => (of(t) > of(a) ? t : a)); if (of(big)) sleep(big);
   }, 30000);
 
-  return { sleep, wake, trail, fromTrail, forget };
+  return { sleep, starts, wake, trail, fromTrail, forget };
 };
