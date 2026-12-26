@@ -181,6 +181,8 @@ if (WEB && !(SUB && CAPTCHA_FRAME)) {
     first,
     getBookmarks: () => ipcRenderer.invoke('bm:get'),
     removeBookmarks: urls => ipcRenderer.invoke('bm:remove', urls),   // the new tab page alone; a number, for the note
+    removeFolder: (way, title) => ipcRenderer.invoke('bm:removeFolder', way, title),
+    go: text => ipcRenderer.send('newtab:go', text),
     onBookmarks: fn => ipcRenderer.on('bookmarks', () => fn()),
     favicons: urls => ipcRenderer.invoke('fav:get', urls),
     searchHistory: (text, max) => ipcRenderer.invoke('history:search', text, max),

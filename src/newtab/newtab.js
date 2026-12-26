@@ -138,13 +138,11 @@ $('clockOn').onchange = e => { S.clockOn = e.target.checked; apply(); };
 $('searchOn').onchange = e => { S.searchOn = e.target.checked; apply(); };
 $('gear').onclick = () => { $('panel').hidden = !$('panel').hidden; fillPanel(); };
 $('reset').onclick = () => {
-  const keepLang=S.lang; S = Object.assign({}, DEF, {hidden:[],mine:[],order:[],lang:keepLang,v:2,sc3:1}); lastSrc=null; apply();
-  $('density').value = S.density; $('speed').value = S.speed; $('accent').value = S.accent;
-  $('color').value = S.color; $('clockOn').checked = true; $('searchOn').checked = true;
+  const was=S; S = Object.assign({}, DEF, {hidden:[],mine:[],order:[],lang:was.lang,v:2,sc3:1}); lastSrc=null; apply(); syncPanel();
+  tzt.note(en()?'Reset':'رجع كل شي مثل أول',0,was);
 };
 
 /* ---- search + AI mode ---- */
-const looksUrl = t => /^(https?:\/\/|www\.)\S+$/i.test(t) || /^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(t);
 /* where the AI button goes (S.aiDest). ask: an address that carries the text; Gemini has none: the text is copied for it */
 const AI={
   chatgpt:{name:'ChatGPT',home:'https://chatgpt.com/',ask:t=>'https://chatgpt.com/?q='+encodeURIComponent(t)},
@@ -179,10 +177,7 @@ async function runAI(t){
 function go(t){
   t=(t||'').trim();
   if (aiMode||aiImg) return runAI(t);
-  if (!t) return;
-  if (looksUrl(t)) { location.href = /^https?:/i.test(t) ? t : 'https://'+t; return; }
-  /* always Google, never the browser's default engine (which can change by itself) */
-  location.href='https://www.google.com/search?q='+encodeURIComponent(t);
+  if (t) tzt.go(t);   /* as in the address bar: an address, or a search */
 }
 $('search').onsubmit = e => { e.preventDefault(); go($('q').value); };
 $('ai').addEventListener('mousedown',e=>e.preventDefault());
@@ -257,8 +252,7 @@ async function updateSug(){
   sugItems=hist; sugSel=-1; renderSug();
   const live=await fetchSug(q); if(my!==sugSeq) return;
   const have=new Set(hist.map(x=>x.t.toLowerCase()));
-  sugItems=hist.concat(live.filter(t=>!have.has(t.toLowerCase())).slice(0,7).map(t=>({t,h:0})));
-  sugSel=-1; renderSug();
+  sugItems=hist.concat(live.filter(t=>!have.has(t.toLowerCase())).slice(0,7).map(t=>({t,h:0}))); renderSug();   // (one that is chosen already stays so)
 }
 $('q').addEventListener('focus',()=>{ loadRecent().then(updateSug); });
 $('q').addEventListener('click',()=>{ if(sug.hidden) loadRecent().then(updateSug); });
@@ -314,12 +308,13 @@ addEventListener('resize',place); document.fonts.addEventListener('loadingdone',
 
 /* ---- storage for uploaded media + font ---- */
 const idb=()=>new Promise((res,rej)=>{const r=indexedDB.open('ntp',1);r.onupgradeneeded=()=>r.result.createObjectStore('f');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});
-async function put(key,f){const d=await idb();return new Promise(r=>{const t=d.transaction('f','readwrite');t.objectStore('f').put(f,key);t.oncomplete=r;});}
+async function put(key,f){const d=await idb();return new Promise(r=>{const t=d.transaction('f','readwrite');t.objectStore('f').put(f,key);t.oncomplete=()=>r(true);
+  t.onabort=()=>{tzt.note(en()?'Could not save it, the disk may be full':'ما انحفظ، يمكن القرص مليان');r(false);};});}
 async function get(key){const d=await idb();return new Promise(r=>{const q=d.transaction('f').objectStore('f').get(key);q.onsuccess=()=>r(q.result);q.onerror=()=>r(null);});}
 
 /* ---- background media (uploaded or the built-in anime video) ---- */
 const bgi=$('bgi'),bgv=$('bgv'),box=$('tiles');
-box.addEventListener('wheel',e=>{box.scrollLeft-=e.deltaY;},{passive:true});
+box.addEventListener('wheel',e=>{box.scrollLeft+=en()?e.deltaY:-e.deltaY;},{passive:true});
 let shownMedia=null,mediaURL,lastSrc=null;
 let film='', stood=0;   // the video's address, and where it stood when it was put away (rest)
 const shot=$('shot'), still=()=>{ shot.style.display='none'; shot.width=shot.height=0; };   // (the picture it stood at, and away with it)
@@ -375,25 +370,26 @@ async function loadFavs(node){ const urls=[]; (function walk(n){ for(const c of 
   return (await tzt.favicons(urls).catch(()=>0))||{}; }
 /* ✕: the shortcut is gone for good, and its bookmark with it, wherever it is in the folders (the star goes out).
    The note offers it back: the browser puts the bookmarks in their place, and this page what it keeps itself */
-async function gone(urls,change,text){
-  const id=await tzt.removeBookmarks(urls), was={mine:S.mine,hidden:S.hidden};
+async function gone(taken,change,text){
+  const id=await taken, was={mine:S.mine,hidden:S.hidden}; if(id===null) return loadTiles(true);   // (a folder that is not there any more)
   change(); save(); loadTiles(true); tzt.note(text||(en()?'Deleted':'انحذف'),id,was);
 }
-const back=was=>{ Object.assign(S,was); save(); loadTiles(true); };
-const removeUrl=u=>gone([u],()=>{ S.mine=S.mine.filter(m=>bare(m.url)!==bare(u)); });
-function tile(title,url,fn,glyph,removable){
+const back=was=>{ Object.assign(S,was); if(was.theme){ syncPanel(); apply(); } else save(); loadTiles(true); };
+const removeUrl=u=>gone(tzt.removeBookmarks([u]),()=>{ S.mine=S.mine.filter(m=>bare(m.url)!==bare(u)); });
+/* key: of a folder; every shortcut has its address */
+function tile(title,url,fn,glyph,key=url&&norm(url),drop=url&&(()=>removeUrl(url))){
   const a=document.createElement('a'); a.className='tile'; a.href=url||'#'; a.url=url;
   const i=document.createElement('i');
   if(url){const im=document.createElement('img');im.decoding='sync'; if(box.childElementCount*(S.tileSize+2)<screen.width) im.src=fav(url); else painted.then(()=>{ im.src=fav(url); });im.alt='';im.draggable=false;
     /* icon could not load (offline, blocked): show the site's first letter instead */
-    im.onerror=()=>{ let h=''; try{ h=new URL(url).hostname.replace(/^www\./,''); }catch(e){} i.textContent=(title||h||'?').trim().charAt(0).toUpperCase(); i.classList.add('letter'); };
+    im.onerror=()=>{ let h=''; try{ h=new URL(url).hostname.replace(/^www\./,''); }catch(e){} i.textContent=([...(title||h).trim()][0]||'?').toUpperCase(); i.classList.add('letter'); };
     i.appendChild(im);} else i.textContent=glyph;
   /* drag-to-reorder: every real shortcut / folder has a key; the "Back" tile has none and stays first */
-  const key=url?norm(url):(glyph==='📁'?'f:'+title:''); if(key){ a.dataset.key=key; a.draggable=true; }
+  if(key){ a.dataset.key=key; a.draggable=true; }
   const sp=document.createElement('span'); sp.textContent=title||url; a.title=(title||'')+(url?'\n'+url:''); a.append(i,sp);
-  if(fn) a.onclick=e=>{e.preventDefault();fn();};
-  if(url&&removable!==false){ const x=document.createElement('b'); x.className='x'; x.textContent='✕'; x.title=en()?'Delete':'حذف'; x.draggable=false;
-    x.onclick=e=>{e.preventDefault();e.stopPropagation();removeUrl(url);}; a.appendChild(x); }
+  if(fn){ a.onclick=e=>{e.preventDefault();fn();}; a.onauxclick=e=>e.preventDefault(); }
+  if(drop){ const x=document.createElement('b'); x.className='x'; x.textContent='✕'; x.title=en()?'Delete':'حذف'; x.draggable=false;
+    x.onclick=e=>{e.preventDefault();e.stopPropagation();drop();}; a.appendChild(x); }
   return a;
 }
 /* apply the saved order (S.order = list of keys). Keys not in the list keep their natural order after the known ones */
@@ -403,11 +399,11 @@ function orderTiles(){
   mv.sort((a,b)=>idx(a.dataset.key)-idx(b.dataset.key));
   box.replaceChildren(...fixed,...mv);
 }
-let dragEl=null;
+let dragEl=null, dragAt=null;   // dragAt: what came after it
 box.addEventListener('dragstart',e=>{
   const t=e.target.closest&&e.target.closest('.tile');
   if(!t||!t.dataset.key){ e.preventDefault(); return; }
-  dragEl=t; e.dataTransfer.effectAllowed='move'; try{ e.dataTransfer.setData('text/plain',t.dataset.key); }catch(err){}
+  dragEl=t; dragAt=t.nextSibling; e.dataTransfer.effectAllowed='move'; try{ e.dataTransfer.setData('text/plain',t.dataset.key); }catch(err){}
   setTimeout(()=>t.classList.add('drag'),0);
 });
 box.addEventListener('dragover',e=>{
@@ -417,8 +413,10 @@ box.addEventListener('dragover',e=>{
   const before=rtl?e.clientX>mid:e.clientX<mid;
   box.insertBefore(dragEl,before?t:t.nextSibling);
 });
-box.addEventListener('dragend',()=>{
-  if(!dragEl) return; dragEl.classList.remove('drag'); dragEl=null;
+box.addEventListener('dragend',e=>{
+  if(!dragEl) return; dragEl.classList.remove('drag');
+  const t=dragEl; dragEl=null;
+  if(e.dataTransfer.dropEffect==='none'){ if(t.parentNode===box) box.insertBefore(t,dragAt); return; }   /* given up (Escape) */
   const vis=[...box.querySelectorAll('.tile[data-key]')].map(t=>t.dataset.key);
   S.order=vis.concat(S.order.filter(k=>!vis.includes(k))); save();
 });
@@ -430,10 +428,11 @@ function showBM(node,stack){
   bmNode=node; bmStack=stack; box.innerHTML='';
   if(stack.length) box.append(tile(en()?'Back':'رجوع',null,()=>showBM(stack[stack.length-1],stack.slice(0,-1)),'↩'));
   else S.mine.forEach(m=>box.append(tile(m.title,m.url)));
-  let n=0;
-  for(const c of (node.children||[])){ if(n>=S.maxTiles) break;
+  let n=0; const all=node.children||[], way=[...stack,node], keys=new Set();
+  for(const c of all){ if(n>=S.maxTiles) break;
     if(c.url){ if(isHidden(c.url)) continue; box.append(tile(c.title,c.url)); n++; }
-    else { box.append(tile(c.title,null,()=>showBM(c,[...stack,node]),'📁')); n++; } }
+    else { let key='f:'+c.title; while(keys.has(key)) key+='+'; keys.add(key);   // (folders may have one name)
+      box.append(tile(c.title,null,()=>showBM(c,way),'📁',key,()=>gone(tzt.removeFolder([...way.slice(1).map((f,i)=>way[i].children.indexOf(f)),all.indexOf(c)],c.title),()=>{}))); n++; } }
   orderTiles();
 }
 /* renderTiles = cheap (no browser calls, no panel list): used while dragging the count slider */
@@ -472,7 +471,7 @@ $('scGone').onclick=async()=>{
   const at={}; (function walk(n){ for(const c of (n&&n.children)||[]){ if(c.url&&isHidden(c.url)) (at[norm(c.url)]||=[]).push(c.url); walk(c); } })(await tzt.getBookmarks());
   // (it hid every part of a page at once: which one was meant is not known)
   const all=Object.values(at), sure=all.filter(l=>new Set(l.map(bare)).size===1);
-  gone(sure.flat(),()=>{ S.hidden=[]; },sure.length<all.length&&(en()?'Some are back: press ✕ on what should go':'بعضها رجع: اضغط ✕ على اللي تبي تحذفه'));
+  gone(tzt.removeBookmarks(sure.flat()),()=>{ S.hidden=[]; },sure.length<all.length&&(en()?'Some are back: press ✕ on what should go':'بعضها رجع: اضغط ✕ على اللي تبي تحذفه'));
 };
 tzt.onUndo(back);
 tzt.onBookmarks(()=>{ if(!document.hidden) loadTiles(true); });
@@ -484,7 +483,7 @@ function extraApply(){
   $('maxTiles').value=S.maxTiles; $('tileSize').value=S.tileSize; $('names').checked=S.names; $('fontName').value=S.fontName;
   box.classList.toggle('names',S.names);
   applyFonts(); setLang(true); cssVars();   // (the clock and the date are measured once, at the end)
-  const kind=S.theme==='media'?'media':S.theme==='anime'?'anime':null;
+  const kind=S.theme==='media'?'media'+(S.pic||''):S.theme==='anime'?'anime':null;
   $('bgm').style.display=kind?'block':'none';
   if(kind&&shownMedia!==kind){ shownMedia=kind; showMedia(kind); }
   if(!kind&&shownMedia){ shownMedia=null; film=''; still(); bgv.removeAttribute('src'); bgv.load(); }
@@ -508,7 +507,7 @@ $('shiftY').oninput=e=>{S.shiftY=+e.target.value;cssVarsF();saveSoon();};
 $('clockFont').onchange=e=>{S.clockFont=e.target.value;apply();};
 $('dateFont').onchange=e=>{S.dateFont=e.target.value;apply();};
 $('fontName').onchange=e=>{S.fontName=e.target.value.trim(); if(S.fontName){ if(S.clockFont!=='sys'&&S.dateFont!=='sys'){S.clockFont='sys';S.dateFont='sys';} } apply();};
-$('fontFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;await put('font',f);forgetFont();
+$('fontFile').onchange=async e=>{const f=e.target.files[0];if(!f||!await put('font',f))return;forgetFont();
   S.clockFont='mine';S.dateFont='mine';apply();};
 $('h24').onchange=e=>{S.h24=e.target.checked;apply();tick();};
 $('clockOp').oninput=e=>{S.clockOp=+e.target.value;cssVarsF();saveSoon();};
@@ -518,7 +517,7 @@ $('src').onchange=e=>{S.src=e.target.value;apply();};
 $('maxTiles').oninput=e=>{S.maxTiles=(+e.target.value>=+e.target.max)?999:+e.target.value;tilesF();saveSoon();};
 $('tileSize').oninput=e=>{S.tileSize=+e.target.value;cssVarsF();saveSoon();};
 $('names').onchange=e=>{S.names=e.target.checked;apply();};
-$('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;await put('bg',f);S.theme='media';shownMedia=null;apply();};
+$('file').onchange=async e=>{const f=e.target.files[0];if(!f||!await put('bg',f))return;S.theme='media';S.pic=Date.now();apply();};   // (pic: the other new tab pages see that it is another one)
 
 const EN={'الثيم':'Theme','⬆ ارفع صورة أو فيديو متحرك':'⬆ Upload animated image / video','تعتيم الصورة':'Background dim','عدد النجوم / الكثافة':'Stars / density','السرعة':'Speed','حجم الساعة':'Clock size','لون التمييز':'Accent color','لون الخلفية (لون مخصص)':'Background (custom color)','الاختصارات':'Shortcuts','شريط المفضلة':'Bookmarks bar','إخفاء':'Hidden','إظهار الساعة':'Show clock','إظهار التاريخ':'Show date','نظام 24 ساعة':'24-hour clock','إظهار البحث':'Show search','إعادة الضبط':'Reset',
  'الساعة والتاريخ':'Clock & date','حجم التاريخ':'Date size','شفافية الساعة':'Clock opacity','شفافية التاريخ':'Date opacity','إزاحة أفقية (محاذاة مع الشريط العلوي)':'Horizontal offset (align with top bar)','إزاحة عمودية':'Vertical offset','خط الساعة':'Clock font','خط التاريخ':'Date font','⬆ ارفع خطك (TTF / OTF / WOFF)':'⬆ Upload your font (TTF / OTF / WOFF)','أو اكتب اسم خط من جهازك':'Or type a font installed on your PC',
@@ -534,7 +533,7 @@ function setLang(later){
   $('panel').dir=en()?'ltr':'rtl'; updPh();
   const to=AI[S.aiDest].name; $('ai').textContent='✦ '+to; $('ai').title=en()?`Ask ${to} (Ctrl+Enter)`:`اسأل ${to} (Ctrl+Enter)`;
   $('aiMore').title=en()?'Where the AI button goes':'وجهة زر الـ AI'; $('aiMore').setAttribute('aria-label',$('aiMore').title); showAiMenu(false);
-  $('fontName').placeholder='Segoe UI';
+  $('fontName').placeholder='Segoe UI'; $('gear').title=en()?'Customize':'تخصيص';
   document.title=en()?'New tab':'تبويب جديد';
   document.documentElement.lang=S.lang; document.documentElement.dir=en()?'ltr':'rtl'; tick(later);
 }
@@ -617,4 +616,4 @@ try{ tzt.onStrip(h=>document.documentElement.style.setProperty('--strip',h+'px')
 try{ tzt.onImportReady(takeImport); }catch(e){}
 try{ tzt.getLang().then(l=>{ if(l&&l!==S.lang){ S.lang=l; apply(); } }); }catch(e){}
 /* the new tab gets a fresh page each time; refresh shortcuts when you come back to it */
-document.addEventListener('visibilitychange',()=>{ if(document.hidden) return; if(stale) take(); else if(S.src!=='off') loadTiles(); });
+document.addEventListener('visibilitychange',()=>{ if(document.hidden) return; if(stale) take(); else if(S.src!=='off') loadTiles(true); });
