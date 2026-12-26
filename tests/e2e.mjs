@@ -379,6 +379,9 @@ async function downloads() {
       const [onPage, inBar] = (await Promise.all([dp.val(watch('#list', `.it[data-id="${runs && runs.id}"]`)), tb.val(watch('#drop', `.dli[data-dlid="${runs && runs.id}"]`))])).map(x => (typeof x === 'string' ? JSON.parse(x) : x || {}));
       ok('the rows of a running download move on, and their buttons stay the same ones', [onPage, inBar].every(x => x.stays && x.said > 2 && x.part > 0 && x.part < 1), JSON.stringify({ onPage, inBar }));
       await tb.ev('closeDrop(), 1'); tb.close(); if (runs) await dp.ev(`tzt.dlAct(${JSON.stringify(runs.id)}, 'cancel')`); }
+    // a file the site does not have
+    await page.ev(`(() => { const a = document.createElement('a'); a.href = '/not-there.zip'; a.download = ''; document.body.appendChild(a); a.click(); return 1; })()`, true);
+    const none = await poll(async () => (await list()).find(x => x.name === 'not-there.zip' && x.state === 'interrupted'), 10000); ok('a download the site refuses says so in the list', !!none, JSON.stringify((await list()).slice(0, 2).map(x => [x.name, x.state])));
     await page.ev('slowDl(), 1', true);
     const slow = await poll(async () => (await list()).find(x => x.name === 'slow.bin' && x.state === 'progressing'), 15000);
     if (slow) await dp.ev(`tzt.dlAct(${JSON.stringify(slow.id)}, 'cancel')`);

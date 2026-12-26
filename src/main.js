@@ -44,9 +44,6 @@ app.commandLine.appendSwitch('disable-background-networking');   // no hidden Ch
 // no white anywhere: sites that have a dark design use it, the rest are darkened by Chromium itself
 // (smart inversion: text and backgrounds are flipped, photos are kept as they are)
 const DARK_PAGES = early.darkPages !== false;
-app.commandLine.appendSwitch('enable-features', [
-  'ParallelDownloading',                       // every download over several connections (like a download manager)
-].join(','));
 // a page closes itself only where Chrome lets it (a script opened it, or it is the first page of its tab: Electron lets every
 // page); and Chromium's own "dark mode for web contents"
 app.commandLine.appendSwitch('blink-settings', 'allowScriptsToCloseWindows=false' + (DARK_PAGES ? ',forceDarkModeEnabled=true' : ''));
@@ -1057,12 +1054,12 @@ function setupSession(ses) {
   REQ.watch(ses);
   setupPermissions(ses);
   ses.on('will-download', (e, item, wc) => {
-    const resumeId = dl.takeResume();
     const t = wc && tabOfWc(wc);
     const hk = (wc ? wc.id : 0) + ' ' + item.getURL(); const hint = dlNames.get(hk); dlNames.delete(hk);
     const askNow = dlAskFor.delete(item.getURL());
     let referrer = ''; try { referrer = wc && !wc.isDestroyed() ? wc.getURL() : ''; } catch (e) {}
-    const rec = dl.handle(item, { resumeId, ask: askNow, ses, referrer, posted: REQ.posted(item.getURLChain() || []), nameHint: hint && Date.now() - hint.t < 15000 ? hint.name : '', partition: ses !== session.defaultSession ? ((t && t.win.partition) || partitionOfSession(ses) || 'private') : null });
+    const rec = dl.handle(item, { ask: askNow, ses, referrer, posted: REQ.posted(item.getURLChain() || []), nameHint: hint && Date.now() - hint.t < 15000 ? hint.name : '', partition: ses !== session.defaultSession ? ((t && t.win.partition) || partitionOfSession(ses) || 'private') : null });
+    if (!rec) return;   // (it was only about one that is in the list)
     rec.winId = (() => { const w = (t && t.win) || focusedWin(); return w ? w.id : null; })();
     // the tab a download started from stays awake until the download is handed over or finished
     if (t) { t.dlBusy = (t.dlBusy || 0) + 1; item.once('done', () => { t.dlBusy = Math.max(0, (t.dlBusy || 1) - 1); }); }
