@@ -173,7 +173,7 @@ const DO = {
   win: q => { const w = BaseWindow.fromId(+q.get('id')), what = q.get('what'); if (what === 'full' || what === 'whole') w.setFullScreen(what === 'full'); else w[what](); return {}; },
   choose: q => { choose.open = q.get('open') || ''; choose.save = q.get('save') || ''; return {}; },
   // every window and page as it is now, and what the system was asked for
-  state: () => ({ asked, windows: BaseWindow.getAllWindows().filter(w => w.isVisible() || w.isMinimized()).map(w => ({ id: w.id, bounds: w.getBounds(), normal: w.getNormalBounds(), full: w.isFullScreen(), max: w.isMaximized(), min: w.isMinimized(), focused: w.isFocused(), top: w.getContentBounds().y - w.getBounds().y, menu: w.isMenuBarVisible(), small: !!w.webContents, url: w.webContents ? w.webContents.getURL() : '' })),
+  state: () => ({ asked, windows: BaseWindow.getAllWindows().filter(w => w.isVisible() || w.isMinimized()).map(w => ({ id: w.id, bounds: w.getBounds(), normal: w.getNormalBounds(), views: w.contentView.children.map(v => v.getBounds()), full: w.isFullScreen(), max: w.isMaximized(), min: w.isMinimized(), focused: w.isFocused(), top: w.getContentBounds().y - w.getBounds().y, menu: w.isMenuBarVisible(), small: !!w.webContents, url: w.webContents ? w.webContents.getURL() : '' })),
     pages: webContents.getAllWebContents().map(w => ({ id: w.id, url: w.getURL(), zoom: Math.round(100 * w.getZoomFactor()), tools: w.isDevToolsOpened(), focused: w.isFocused(), loading: w.isLoading() })) }),
   // the browser's window put away, or another one over all of it (on=0: gone again)
   minimise: q => { const w = BaseWindow.getAllWindows().find(x => x.isVisible() || x.isMinimized()); if (q.get('on') === '0') { w.restore(); w.focus(); } else w.minimize(); return {}; },

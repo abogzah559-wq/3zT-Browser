@@ -17,7 +17,11 @@ const read = b => (b.read('session.json') || { windows: [] }).windows.flatMap(x 
 
 /* ---------- its address and its name ---------- */
 if (ONLY.includes('address')) {
-  let b = await start(side, 'tabs', { settings: { restoreTabs: true } }); const url = async () => (await b.S('url')).replace(w.base, ''), here = async () => { const t = (await b.S('tabs')).find(async x => x); return [await url(), (await b.tabs()).at(-1)].join(' '); };
+  let b = await start(side, 'tabs', { settings: { restoreTabs: true } }); const url = async () => (await b.S('url')).replace(w.base, ''), here = async () => [await url(), (await b.tabs()).at(-1)].join(' ');
+  // from the new tab page: it stays as it is until the other page is there
+  await b.page('newtab.html'); await sleep(1200); const size = async () => { const h = (await probe('state')).windows[0].views.map(v => v.height); return Math.max(...h) - Math.min(...h); }, look1 = async () => [await b.S('isNewtab'), await b.S('url'), await size()].join(' ');
+  const first = await look1(); await b.go(w.base + '/slow', false); await sleep(800); const going = await look1(); await b.bar.ev(`ui.send('tab', 'stop'), 1`); await sleep(500); const stopped = await look1();
+  ok('an address typed on the new tab page: the page keeps its size while it loads, and its empty address when it is stopped', going === first.replace(' ', ` ${w.base}/slow`) && stopped === first, `${first} | ${going} | ${stopped}`);
   await b.go(w.base + '/page'); await b.page('/page'); await sleep(600);
   b.go(w.base + '/slow', false); await sleep(700); const on = await url(); await b.bar.ev(`ui.send('tab', 'stop'), 1`); await sleep(500); ok('an address on its way is in the bar; stopped, it is that of the page again', on === '/slow' && await here() === '/page /page', `${on}, then ${await here()}`);
   await b.go(w.base + '/empty', false); await sleep(900); ok('an empty answer: the page stays, and so does its address', await here() === '/page /page', await here());
