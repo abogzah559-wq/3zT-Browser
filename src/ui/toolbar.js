@@ -442,17 +442,21 @@ function place(anchor) {
 function asks() { $('addr').placeholder = innerWidth < 700 ? L('ابحث', 'Search') : innerWidth < 900 ? L('ابحث أو اكتب رابط', 'Search or type a URL') : L('ابحث في Google أو اكتب رابط', 'Search Google or type a URL'); }
 // (a window made narrower or wider, with a menu open too)
 window.addEventListener('resize', () => { if (wide === innerWidth) return; wide = innerWidth; asks(); if (openKind === 'ctx') closeDrop(); else if (dropAt && !$('drop').hidden) place(dropAt); });
-function closeDrop() {
+/* n: what was chosen of a right-click menu */
+function closeDrop(n = -1) {
   if ($('drop').hidden) return;
-  $('drop').hidden = true; $('backdrop').hidden = true; openKind = null; sugSel = -1;
-  if (ctx) ui.send('menu:done', ctx.id, -1);
-  ctx = null; $('drop').classList.remove('ctx'); $('drop').removeAttribute('role'); $('drop').style.top = $('drop').style.maxHeight = '';
-  expand(false);
+  const m = ctx; ctx = null;
+  $('drop').hidden = true; $('backdrop').hidden = true; openKind = null; sugSel = -1; $('drop').html = ''; if (toastOn && $('toast').hidden) keepToast();
+  $('drop').classList.remove('ctx'); $('drop').removeAttribute('role'); $('drop').style.top = $('drop').style.maxHeight = '';
+  expand(false); if (!m) return;
+  if (m.tabs) { openDrop('tabs', $('tabSearch')); $('tsIn').value = m.tabs[0]; $('tsIn').setSelectionRange(m.tabs[1], m.tabs[2]); }
+  ui.send('menu:done', m.id, n);
 }
 /* the right-click menus of pages and tabs, at the mouse; src/menus.js says what is in them */
 let ctx = null;
 ui.on('menu', showCtx);
 function showCtx(m) {
+  const i = openKind === 'tabs' && $('tsIn'); if (i) m.tabs = [i.value, i.selectionStart, i.selectionEnd];   // (in the search of tabs: it is there again afterwards)
   closeDrop(); ctx = m; const d = $('drop'), { x, y, width, height, first } = m.at; wide = width;   // (over a page on the whole screen the bar gets its size only now)
   d.innerHTML = m.items.map((it, i) => it ? `<button class="mi" role="menuitem" tabindex="-1" data-n="${i}"${it.off ? ' disabled' : ''}><span class="t">${esc(it.label)}</span>${it.keys ? `<span class="sub">${esc(it.keys)}</span>` : ''}</button>` : '<div class="sep"></div>').join('');
   d.style.width = ''; d.style.maxHeight = height - 16 + 'px'; openDrop('ctx');
@@ -617,10 +621,10 @@ async function fillMenu(kind, d) {
   }
 }
 
-$('drop').addEventListener('mousedown', e => { if (openKind === 'sug') e.preventDefault(); });
+$('drop').addEventListener('mousedown', e => { if (ctx || openKind === 'sug') e.preventDefault(); });   // (the keyboard stays in the field)
 $('drop').addEventListener('click', async e => {
   const t = e.target;
-  if (ctx) { const b = t.closest('[data-n]'), id = ctx.id; if (b) { ctx = null; closeDrop(); ui.send('menu:done', id, +b.dataset.n); } return; }
+  if (ctx) { const b = t.closest('[data-n]'); if (b) closeDrop(+b.dataset.n); return; }
   const pv = t.closest('[data-perm]'); if (pv) { ui.send('perm:set', { kind: pv.dataset.perm, value: pv.dataset.v }); permChanged = true; setTimeout(() => openKind === 'shield' && renderMenu('shield'), 120); return; }
   const dla = t.closest('[data-dla]'); if (dla) { const id = dla.closest('[data-dlid]').dataset.dlid; ui.send('dl:uiAct', id, dla.dataset.dla); if (/show|page/.test(dla.dataset.dla)) closeDrop(); else setTimeout(() => openKind === 'dl' && renderMenu('dl'), 150); return; }
   const dli = t.closest('.dli.ok'); if (dli) { ui.send('dl:uiAct', dli.dataset.dlid, 'open'); closeDrop(); return; }
