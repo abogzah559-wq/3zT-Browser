@@ -1399,7 +1399,7 @@ const YTR = {
   ready() { return !!this.code('www.youtube.com'); },
   meta() { try { return JSON.parse(fs.readFileSync(path.join(this.dir(), 'meta.json'), 'utf8')); } catch (e) { return {}; } },
   writeMeta(m) { return put(path.join(this.dir(), 'meta.json'), JSON.stringify(m)); },
-  size() { let n = 0; for (const h of this.HOSTS) n += this.code(h).length; return n; },
+  size() { let n = 0; for (const h of this.HOSTS) try { n += fs.statSync(this.file(h)).size; } catch (e) {} return n; },
   // a list is used only if its checksum is right and www.youtube.com has enough rules, including the three
   // that answer YouTube's current ad-blocker checks
   // (null: a valid list, but without those rules - then the other address is tried)
@@ -1452,10 +1452,10 @@ const YTR = {
       for (const f of skipped) console.warn('[3zT] YouTube rule skipped: ' + f.slice(0, 80));
       let changed = false, size = 0;
       for (const h of this.HOSTS) {
-        const code = out[h];
-        if (code !== this.code(h)) changed = true;   // (read before the file is replaced)
+        const code = out[h], was = await fs.promises.readFile(this.file(h), 'utf8').catch(() => '');
+        if (code !== was) changed = true;   // (read before the file is replaced)
         await put(this.file(h), code);
-        this._code[h] = code; size += code.length;
+        if (this._code[h] !== undefined) this._code[h] = code; size += code.length;   // (the others are read when a page asks for them)
       }
       await this.writeMeta({ t: Date.now(), filterVersion: res.version, filterEtag: res.etag, libVersion: lib.version, counts });
       for (const f of this.OLD) { try { fs.unlinkSync(path.join(this.dir(), f)); } catch (e) {} }
@@ -1600,7 +1600,7 @@ function setupSongIpc() {
 const uiWin = e => winOfUi(e.sender);
 const internalPage = e => { try { return isInternal(e.senderFrame.url); } catch (x) { return false; } };
 require('./presence')({ internalPage });
-require('./giveback')({ bars: () => wins.map(w => w.ui.webContents).filter(wc => !wc.isDestroyed()) });
+require('./giveback')({ bars: () => wins.map(w => w.ui.webContents).filter(wc => !wc.isDestroyed()), unused: () => { if (!allTabs().some(t => t.view && /^http/.test(t.url))) AC.rest(); } });
 // the passwords page itself, in the main frame of its tab: the only page that may list, show or delete passwords
 const passwordsPage = e => { try { return e.senderFrame === e.sender.mainFrame && !!e.senderFrame.url && isPasswords(e.senderFrame.url); } catch (x) { return false; } };
 const newtabPage = e => { try { return e.senderFrame === e.sender.mainFrame && !!e.senderFrame.url && isNewtab(e.senderFrame.url); } catch (x) { return false; } };

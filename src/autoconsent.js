@@ -41,4 +41,6 @@ async function forPage(url) {
   return { code, rules: of, own: own.filter(r => { try { return new RegExp(r.runContext.urlPattern).test(url); } catch (e) { return false; } }) };
 }
 
-module.exports = { forPage };
+/* no page is open: 2 MB that the next one with a popup reads again */
+const rest = () => { if (lib) { loading = rules = lib = null; own = []; code = ''; cache.clear(); } };
+module.exports = { forPage, rest };
