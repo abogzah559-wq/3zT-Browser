@@ -12,7 +12,7 @@ let tabDrag = null;   // { mover: the window that moves, tabId, offX, offY, hove
 function stripHit(p, except) {
   for (const w of windows()) {
     if (!w || w === except || w.win.isDestroyed() || !w.win.isVisible() || w.win.isMinimized()) continue;
-    if (w.private !== (except && except.private)) continue;   // never mix incognito and normal tabs
+    if (except && w.partition !== except.partition) continue;   // never mix incognito and normal tabs, or those of two incognito sessions
     const b = w.win.getContentBounds();
     if (p.x >= b.x && p.x < b.x + b.width && p.y >= b.y && p.y < b.y + Math.max(w.stripH, 56)) return w;
   }
@@ -96,14 +96,15 @@ ipcMain.on('tab:dragout', (e, a) => {
 });
 // the moving window sits under the mouse, so on Windows it is the one that hears the button being let go (a new one: once its bar is there)
 function ready(w) { if (tabDrag && tabDrag.mover === w && !w.ui.webContents.isDestroyed()) w.ui.webContents.send('being-moved', true); }
-ipcMain.on('tab:dragend', async () => {
-  const d = stopTabDrag(); if (!d) return;
+ipcMain.on('tab:dragend', async e => {
+  const d = uiWin(e) && stopTabDrag(); if (!d) return;
   const p = screen.getCursorScreenPoint();
   const target = stripHit(p, d.mover);
   const t = d.mover.tab(d.tabId);
   if (target && t && d.mover.tabs.length === 1) {
     let index = target.tabs.length;
     try { index = await target.ui.webContents.executeJavaScript(`tabIndexAt(${p.x - target.win.getContentBounds().x})`); } catch (err) {}
+    if (target.win.isDestroyed() || d.mover.tab(t.id) !== t) return;   // (closed in the meantime: it stays where it is)
     d.mover.releaseTab(t);
     target.adoptTab(t, index);
     d.mover.win.close();

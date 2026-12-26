@@ -129,8 +129,8 @@ const readerPage = !SUB && location.protocol === 'file:' && /\/newtab\/reader\.h
 
 /* pop-up blocking (main.js, popupCheck): the link a click or Enter was on, if any. A new tab the page opens to
    another site is let through when it is that link (or the form being sent); one a script opens on a click
-   anywhere else is a pop-under ad. Only real input counts (isTrusted). */
-if (WEB) {
+   anywhere else is a pop-under ad. Only real input counts (isTrusted). And a mail link opens the mail program when it was pressed */
+if (!internal) {
   const tell = e => {
     if (!e.isTrusted) return;
     let href = '';
@@ -145,6 +145,7 @@ if (WEB) {
   };
   addEventListener('pointerdown', tell, true);
   addEventListener('keydown', e => { if (e.key === 'Enter') tell(e); }, true);
+  if (window.navigation) navigation.addEventListener('navigate', e => { if (e.formData) ipcRenderer.send('form:sent'); });   // (pageasks.js)
 }
 
 if (WEB && !(SUB && CAPTCHA_FRAME)) {

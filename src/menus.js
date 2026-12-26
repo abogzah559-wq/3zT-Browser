@@ -13,8 +13,9 @@ module.exports = host => {
   /* ---------- a menu ---------- */
   // items: { label, click, enabled, keys } or null for a line; at: a point of the window; back: the page it is about, which keeps the keyboard
   function popup(w, items, at, back) {
-    const ui = uiOf(w); if (!ui || !w.bar.open) return;
     items = items.filter((x, i, a) => x || (i && a[i - 1] && i < a.length - 1));   // (no line at an end, or after another)
+    if (w.small) return w.menu(items, at);   // (it has no bar)
+    const ui = uiOf(w); if (!ui || !w.bar.open) return;
     const { width, height } = w.size(); open = { id: ++last, w, items, back, size: width + 'x' + height };
     ui.send('menu', { id: last, at: { ...at, width, height }, items: items.map(x => x && { label: x.label, keys: x.keys, off: x.enabled === false }) });
     if (w.htmlFs) ui.focus();   // (there Escape would end the whole screen before it is asked about)
@@ -68,9 +69,10 @@ module.exports = host => {
     const save = url => wc.downloadURL(url), copy = s => clipboard.writeText(s), web = u => /^https?:/i.test(u);
     if (p.misspelledWord) { for (const s of (p.dictionarySuggestions || []).slice(0, 5)) add(s, () => wc.replaceMisspelling(s)); line(); }
     if (p.linkURL) {
-      add(T('فتح الرابط في تبويب جديد', 'Open link in new tab'), () => w.createTab(p.linkURL, { activate: false, after: tab.id }));
-      add(T('فتح الرابط في نافذة جديدة', 'Open link in new window'), () => host.newWindow({ url: p.linkURL }));
-      if (!w.private) add(T('فتح الرابط في نافذة متخفية', 'Open link in incognito window'), () => host.newWindow({ url: p.linkURL, private: true }));
+      const page = !host.external(p.linkURL);   // (a mail address opens in no tab)
+      if (page) add(T('فتح الرابط في تبويب جديد', 'Open link in new tab'), () => w.createTab(p.linkURL, { activate: false, after: tab.id }));
+      if (page) add(T('فتح الرابط في نافذة جديدة', 'Open link in new window'), () => host.newWindow({ url: p.linkURL, like: w }));
+      if (page && !w.private) add(T('فتح الرابط في نافذة متخفية', 'Open link in incognito window'), () => host.newWindow({ url: p.linkURL, private: true }));
       if (web(p.linkURL)) add(T('حفظ الرابط باسم…', 'Save link as…'), () => { host.askWhere(p.linkURL); save(p.linkURL); });
       add(T('نسخ الرابط', 'Copy link'), () => copy(host.clean(p.linkURL))); line();
     }
@@ -81,7 +83,7 @@ module.exports = host => {
       add(T('نسخ عنوان الصورة', 'Copy image address'), () => copy(p.srcURL)); line();
     }
     const video = p.mediaType === 'video';
-    if (video) add(T('صورة داخل صورة', 'Picture in picture'), () => host.pip(wc, p.x, p.y), { keys: 'Alt+P' });
+    if (video && !w.small) add(T('صورة داخل صورة', 'Picture in picture'), () => host.pip(wc, p.x, p.y), { keys: 'Alt+P' });
     if ((video || p.mediaType === 'audio') && p.srcURL && web(p.srcURL)) {
       add(video ? T('حفظ الفيديو باسم…', 'Save video as…') : T('حفظ الصوت باسم…', 'Save audio as…'), () => save(p.srcURL));
       add(T('نسخ عنوان الملف', 'Copy media address'), () => copy(p.srcURL));
@@ -91,14 +93,14 @@ module.exports = host => {
     if (p.isEditable) { items.push(...edit(wc, p.editFlags)); line(); }
     else if (text) {
       add(T('نسخ', 'Copy'), () => wc.copy(), { keys: 'Ctrl+C' });
-      add(T('ابحث في Google عن "', 'Search Google for "') + (text.length > 24 ? text.slice(0, 24) + '…' : text) + '"', () => w.createTab(host.toUrl(text), { after: tab.id })); line();
+      add(T('ابحث في Google عن "', 'Search Google for "') + (text.length > 24 ? text.slice(0, 24) + '…' : text) + '"', () => w.createTab(host.search(text), { after: tab.id })); line();
     }
     const nav = wc.navigationHistory;
     add(T('رجوع', 'Back'), () => nav.goBack(), { enabled: nav.canGoBack(), keys: 'Alt+←' });
     add(T('للأمام', 'Forward'), () => nav.goForward(), { enabled: nav.canGoForward(), keys: 'Alt+→' });
     add(T('تحديث', 'Reload'), () => wc.reload(), { keys: 'Ctrl+R' }); line();
     if (web(tab.url)) {
-      add(T('ترجمة الصفحة', 'Translate page'), () => host.translate(w));
+      if (!w.small) add(T('ترجمة الصفحة', 'Translate page'), () => host.translate(w));
       add(T('طباعة…', 'Print…'), () => wc.print({}, () => {}), { keys: 'Ctrl+P' });
       add(T('عرض مصدر الصفحة', 'View page source'), () => w.createTab('view-source:' + tab.url, { after: tab.id }));
     }
@@ -109,7 +111,7 @@ module.exports = host => {
   /* ---------- on a tab ---------- */
   function tab(w, id, at) {
     const t = w.tab(id); if (!t) return;
-    const i = w.tabs.indexOf(t), wc = t.view && t.view.webContents, many = w.tabs.length > 1;
+    const i = w.tabs.indexOf(t), wc = t.view && t.view.webContents, many = w.tabs.length > 1, rest = w.tabs.filter(x => x !== t && !x.pinned);
     popup(w, [
       { label: T('تبويب جديد بجانبه', 'New tab next to it'), click: () => w.createTab(host.newtab, { after: t.id }) }, null,
       { label: T('تحديث', 'Reload'), enabled: !!wc, click: () => wc.reload() },
@@ -118,7 +120,7 @@ module.exports = host => {
       { label: t.muted ? T('تشغيل صوت الموقع', 'Unmute site') : T('كتم صوت الموقع', 'Mute site'), click: () => host.toggleMute(t) },
       { label: T('نقل إلى نافذة جديدة', 'Move to new window'), enabled: many, click: () => host.detach(t) }, null,
       { label: T('إغلاق', 'Close'), click: () => w.closeTab(t.id) },
-      { label: T('إغلاق التبويبات الأخرى', 'Close other tabs'), enabled: many, click: () => { for (const x of w.tabs.slice()) if (x !== t) w.closeTab(x.id); } },
+      { label: T('إغلاق التبويبات الأخرى', 'Close other tabs'), enabled: !!rest.length, click: () => { for (const x of rest) w.closeTab(x.id); } },
       { label: T('إغلاق التبويبات على اليسار', 'Close tabs to the right'), enabled: i < w.tabs.length - 1, click: () => { for (const x of w.tabs.slice(i + 1)) w.closeTab(x.id); } },   // (what comes after it: in Arabic that is the left)
     ], at);
   }

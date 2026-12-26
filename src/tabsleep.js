@@ -5,8 +5,9 @@
  * That is kept in memory while a tab sleeps. The session file gets the addresses and titles alone (`trail`): what
  * Chromium keeps of a page can hold text you typed.
  *   sleep(tab, force)    never a tab that is playing sound, in picture in picture, using the camera, microphone or screen,
- *                        still starting a download, or holding text typed into the page that was not sent. (force: the
- *                        sleep button in the task manager, which only skips the active tab, sound and developer tools)
+ *                        still starting a download, sending something, allowed to notify you, or holding text typed into the
+ *                        page that was not sent. (force: the sleep button in the task manager, which only skips the active
+ *                        tab, sound and developer tools.) And never one that would ask before it is left: it is asked then
  *   wake(tab, wc, load)  opens what the tab had; `load` is the plain way, for a tab that had nothing
  *   trail / fromTrail    for the session file
  */
@@ -17,18 +18,20 @@ const { settings } = require('./settings');
 const LOW_MEMORY = 0.12;   // free share of the computer's memory below which the largest idle tab sleeps early
 const NEAR = 10;           // pages back and forward kept in the session file
 
-module.exports = ({ tabs, destroy, fast, isNewtab, newtab }) => {
+/* busy(tab): it sends something, or may notify   would(web contents): it would ask (pageasks.js) */
+module.exports = ({ tabs, destroy, fast, isNewtab, newtab, busy, would }) => {
   function canSleep(t) {
     if (!t.view || t.id === t.win.activeId || t.pip) return false;
     const wc = t.view.webContents;
     if (wc.isDestroyed() || wc.isCurrentlyAudible() || wc.isDevToolsOpened()) return false;
-    return !t.capture && !t.dlBusy && !(t.typed && wc.mainFrame.framesInSubtree.some(f => t.typed.has(f.frameToken)));
+    return !t.capture && !t.dlBusy && !busy(t) && !(t.typed && wc.mainFrame.framesInSubtree.some(f => t.typed.has(f.frameToken)));
   }
-  function sleep(t, force) {
-    if (!t.view || t.id === t.win.activeId || t.pip) return false;
-    const wc = t.view.webContents;
-    if (wc.isCurrentlyAudible() || wc.isDevToolsOpened()) return false;
-    if (!force && !canSleep(t)) return false;
+  const can = (t, force) => { if (!force) return canSleep(t); if (!t.view || t.id === t.win.activeId || t.pip) return false; const wc = t.view.webContents; return !wc.isDestroyed() && !wc.isCurrentlyAudible() && !wc.isDevToolsOpened(); };
+  async function sleep(t, force) {
+    if (!can(t, force)) return false;
+    const { view } = t, wc = view.webContents;
+    if (await would(wc)) { t.lastActive = Date.now(); return false; }   // (and again after as long a while)
+    if (t.view !== view || !can(t, force)) return false;
     if (!t.waiting) { t.pages = read(wc); t.trail = short(t.pages); }   // (waiting: it has not opened its page since it slept last)
     destroy(t.view);
     t.view = null; t.discarded = true; t.loading = false; t.typed = null; t.capture = false; t.dlBusy = 0;

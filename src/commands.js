@@ -43,7 +43,7 @@ const HOLD = 1500;   // Escape this long: back from the whole screen
 const STEP = d => (d === 'in' ? 0.1 : -0.1);
 
 /* host: what the rest of the browser gives (main.js)
-     wins(), uiWin(event), last()   the windows, the one of a bar, the one used last
+     wins()                         the windows
      url, is                        the addresses of our own pages, and what tells them
      the others do what their names say */
 module.exports = host => {
@@ -102,7 +102,7 @@ module.exports = host => {
     // the page before (-1), after (1), or this one (0) once more, in a tab behind this one
     beside: (w, t, wc, n) => { const e = n ? step(wc, n) : t; if (e && e.url) w.createTab(e.url, { activate: false, after: t.id }); },
     home: (w, t) => { if (!t) return; host.load(t, url.newtab); w.layout(); w.focusAddress(); },
-    fullscreen: w => w.win.setFullScreen(!w.win.isFullScreen()),
+    fullscreen: w => w.win.setFullScreen(w.f11 = !w.win.isFullScreen()),
     reload: (w, t, wc) => wc && wc.reload(), hardReload: (w, t, wc) => wc && wc.reloadIgnoringCache(), stop: (w, t, wc) => wc && wc.isLoading() && wc.stop(),
     go: (w, t, wc, a) => {   // { text, newTab, newWindow, tab: into this one }
       const at = a && a.tab && w.tab(a.tab); if (at) w.activate(at.id);
@@ -159,9 +159,9 @@ module.exports = host => {
   /* the wheel with Ctrl over a page that does not use it itself */
   const wheel = (wc, w) => wc.on('zoom-changed', (e, dir) => { if (!wc.isDestroyed()) zoom(w(), null, wc, STEP(dir)); });
 
-  /* a small window of a site: a window with one tab, as far as the commands can tell */
-  function small(win) {
-    const wc = win.webContents, w = { win, tabs: [], active: () => ({ url: wc.getURL(), view: { webContents: wc } }), closeTab: () => win.close(), pushState() {} };
+  /* a small window of a site: a window with one tab, as far as the commands can tell (smallwindows.js) */
+  function small(w) {
+    const { win } = w, wc = win.webContents;
     win.autoHideMenuBar = false; win.setMenu(menuOf(() => w, SMALL)); win.setMenuBarVisibility(false); wheel(wc, () => w);
   }
   return { run, key, keys, wheel, small, show };

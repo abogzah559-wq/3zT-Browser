@@ -31,7 +31,7 @@ app.on('web-contents-created', (e, wc) => {
   const at = { url: '', next: '', disk: true }, id = wc.id; pages.set(id, at);
   wc.on('did-navigate', (e2, url) => { at.url = /^https?:/i.test(url) ? url : ''; at.next = ''; at.disk = DISK.watched(url); });
   wc.on('did-stop-loading', () => { at.next = ''; at.disk = DISK.watched(wc.getURL()); });
-  wc.once('destroyed', () => pages.delete(id));
+  wc.once('destroyed', () => { pages.delete(id); for (const [k, x] of sending) if (x.page === id) sent(k); });
 });
 function pageOf(d) {
   const at = pages.get(d.webContentsId), from = d.referrer || '';
@@ -43,15 +43,34 @@ function pageOf(d) {
 const nonGet = new Kept(200);
 const posted = chain => chain.some(u => { const t = nonGet.get(u); return t && Date.now() - t < 10 * 60000; });
 
+/* ---------- files and long texts on their way out ----------
+   A page that sends one stays awake (tabsleep.js). Only these are followed, until the website begins to answer */
+const sending = new Map();   // request id -> { page: web contents id, ses, site }
+const LONG = 100000;         // bytes: less than that is gone at once
+function follow(ses) {
+  const urls = [...new Set([...sending.values()].filter(x => x.ses === ses).map(x => x.site))];
+  for (const on of ['onResponseStarted', 'onErrorOccurred']) if (urls.length) ses.webRequest[on]({ urls }, d => sent(d.id)); else ses.webRequest[on](null);
+}
+function sent(id) {
+  const x = sending.get(id); if (!x) return;
+  sending.delete(id); const at = pages.get(x.page); if (at) at.sentAt = Date.now(); follow(x.ses);
+}
+function send(d, ses) {
+  sent(d.id);   // (sent on to another address)
+  if (!(d.uploadData || []).some(x => x.file || x.blobUUID || x.bytes && x.bytes.length > LONG) || !pages.has(d.webContentsId)) return;
+  sending.set(d.id, { page: d.webContentsId, ses, site: new URL(d.url).origin + '/*' }); follow(ses);
+}
+
 /* ---------- before a request is sent ---------- */
 let saving = null;   // the running total is kept in memory and written at most once a minute
-function before(d, cb) {
+function before(d, cb, ses) {
   const { url, resourceType: type, method } = d;
-  if (method !== 'GET' && method !== 'HEAD') nonGet.set(url, Date.now());
+  if (method !== 'GET' && method !== 'HEAD') { nonGet.set(url, Date.now()); send(d, ses); }
   if (type === 'mainFrame') {
     // a page about to open: without the tracking parts of its address (utm_source, fbclid...), or straight to the
     // real address of a tracking redirect
-    const cleaner = host.cleaner(), at = pages.get(d.webContentsId) || {};
+    const cleaner = host.cleaner(), at = pages.get(d.webContentsId) || {}, { hold } = at;
+    if (hold) { at.hold = null; return hold(go => (go ? before(d, cb, ses) : cb({ cancel: true }))); }   // (a form: may the page before it go? pageasks.js)
     if (method === 'GET' && cleaner && settings.data.cleanLinks !== false) {
       const c = cleaner.clean(url);
       // to the same address only once: a website that puts the parts back (its server, or a script on the page) gets
@@ -130,7 +149,9 @@ const leaves = (d, h) => {   // (what a page's own rules ask for says so in its 
 const signInOpen = ses => webContents.getAllWebContents().some(wc => !wc.isDestroyed() && wc.session === ses && wc.mainFrame.framesInSubtree.some(f => SIGNIN_HOST.test(hostOf(f.url))));
 
 return {
-  FIREFOX_UA, SIGNIN_HOST, posted, askHints, hintsFor,
+  FIREFOX_UA, SIGNIN_HOST, posted, askHints, hintsFor, at: wc => pages.get(wc.id) || {},
+  /* it sends something, or did just now (a long one goes in pieces) */
+  sending: id => [...sending.values()].some(x => x.page === id) || Date.now() - (pages.get(id) || {}).sentAt < 60000,
   watch(ses) {
     const s = { every: null, signIn: null, bare: new Kept(50) }; states.set(ses, s); listen(ses);
     DISK.watch(ses);
@@ -140,7 +161,7 @@ return {
       if (!web || at && at.disk) { const a = DISK.request(d); if (!web || a.redirectURL) return cb(a); }
       const read = at && at.disk && d.resourceType === 'script';
       if (read || bare(d)) { s.bare.set(d.id, read); listen(ses); setTimeout(() => { if (s.bare.delete(d.id)) listen(ses); }, 5000); }   // (one that is stopped never gets to its headers)
-      before(d, cb);
+      before(d, cb, ses);
     });
   },
   /* before the browser closes */

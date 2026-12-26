@@ -126,6 +126,7 @@ const asked = [], choose = {};
 electron.dialog.showOpenDialog = async (...a) => { asked.push('open'); return { canceled: !choose.open, filePaths: choose.open ? [choose.open] : [] }; };
 electron.dialog.showSaveDialog = async (...a) => { asked.push('save'); return { canceled: !choose.save, filePath: choose.save || '' }; };
 app.on('web-contents-created', (e, wc) => { wc.print = () => { asked.push('print ' + wc.getURL()); }; });
+electron.shell.openExternal = async url => { asked.push('external ' + url); };
 
 let cover;
 const ms = v => Math.max(0, v / 1e6 - 10);   // (the timer itself runs every 10 ms)
@@ -168,9 +169,11 @@ const DO = {
   shutdown: q => { for (const w of BaseWindow.getAllWindows()) w.emit(q.get('what'), { preventDefault() {} }); if (q.get('end')) process.kill(process.pid, 'SIGKILL'); return {}; },
   // what the browser goes through when it closes is written into this file
   closing: q => { for (const k of ['before-quit', 'will-quit', 'quit']) app.on(k, () => fs.appendFileSync(q.get('file'), k + ' ')); return {}; },
+  // one window, by its number in `state`: what=close | minimize | maximize | unmaximize | restore | focus | full | whole
+  win: q => { const w = BaseWindow.fromId(+q.get('id')), what = q.get('what'); if (what === 'full' || what === 'whole') w.setFullScreen(what === 'full'); else w[what](); return {}; },
   choose: q => { choose.open = q.get('open') || ''; choose.save = q.get('save') || ''; return {}; },
   // every window and page as it is now, and what the system was asked for
-  state: () => ({ asked, windows: BaseWindow.getAllWindows().filter(w => w.isVisible() || w.isMinimized()).map(w => ({ id: w.id, bounds: w.getBounds(), full: w.isFullScreen(), max: w.isMaximized(), min: w.isMinimized(), focused: w.isFocused(), top: w.getContentBounds().y - w.getBounds().y, menu: w.isMenuBarVisible() })),
+  state: () => ({ asked, windows: BaseWindow.getAllWindows().filter(w => w.isVisible() || w.isMinimized()).map(w => ({ id: w.id, bounds: w.getBounds(), normal: w.getNormalBounds(), views: w.contentView.children.map(v => v.getBounds()), full: w.isFullScreen(), max: w.isMaximized(), min: w.isMinimized(), focused: w.isFocused(), top: w.getContentBounds().y - w.getBounds().y, menu: w.isMenuBarVisible(), small: !!w.webContents, url: w.webContents ? w.webContents.getURL() : '' })),
     pages: webContents.getAllWebContents().map(w => ({ id: w.id, url: w.getURL(), zoom: Math.round(100 * w.getZoomFactor()), tools: w.isDevToolsOpened(), focused: w.isFocused(), loading: w.isLoading() })) }),
   // the browser's window put away, or another one over all of it (on=0: gone again)
   minimise: q => { const w = BaseWindow.getAllWindows().find(x => x.isVisible() || x.isMinimized()); if (q.get('on') === '0') { w.restore(); w.focus(); } else w.minimize(); return {}; },

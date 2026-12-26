@@ -40,7 +40,7 @@ async function registerBrowser() {
     add(K + '\\Capabilities\\StartMenu', 'StartMenuInternet', '3zT Browser'),
     add('HKCU\\Software\\RegisteredApplications', '3zT Browser', APPKEY + '\\Capabilities')
   ];
-  for (const p of ['http', 'https', 'ftp']) jobs.push(add(K + '\\Capabilities\\URLAssociations', p, PROGID));
+  for (const p of ['http', 'https']) jobs.push(add(K + '\\Capabilities\\URLAssociations', p, PROGID));
   for (const x of ['.htm', '.html', '.xhtml', '.pdf', '.svg', '.webp', '.shtml', '.mht', '.mhtml']) jobs.push(add(K + '\\Capabilities\\FileAssociations', x, PROGID));
   const ok = (await Promise.all(jobs)).every(Boolean);
   if (ok) { settings.data.registeredExe = exe; settings.save(); }

@@ -847,13 +847,15 @@ function permAnswer(choice, pick) {
   ui.send('perm:answer', { id: permQ.id, choice, pick });
   hidePerm();
 }
-function hidePerm() { clearTimeout(permT); permQ = null; permOn = false; $('perm').hidden = true; $('perm').className = ''; if (toastOn) keepToast(); permFit(); }
+function hidePerm() { clearTimeout(permT); permQ = null; permOn = false; const d = document.querySelector('dialog.ask:not(:modal)'); if (d) d.close(); $('perm').hidden = true; $('perm').className = ''; if (toastOn) keepToast(); permFit(); }
 function armPerm(ms) { clearTimeout(permT); permT = setTimeout(() => permAnswer('ignore'), ms); }
 ui.on('perm-cancel', id => { if (permQ && permQ.id === id) hidePerm(); });
 ui.on('perm-ask', askPerm);
 function askPerm(q) {
   permQ = q; permOn = true;
   if (toastOn) keepToast();
+  // about the page as a whole: to be left, a name and a password for it
+  if (q.over) { ask(q.over, true).then(a => { if (permQ === q) permAnswer(a.ok ? 'allow' : 'ignore', JSON.stringify(a.fields)); }); permFit(); return; }
   const el = $('perm'); el.className = q.type;
   if (q.type === 'ask') {
     const what = q.kinds.map(pName);
