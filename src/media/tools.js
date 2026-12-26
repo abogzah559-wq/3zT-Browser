@@ -14,23 +14,23 @@ const { pipeline } = require('stream/promises');
 
 const isWin = process.platform === 'win32';
 const exe = n => n + (isWin ? '.exe' : '');
+const ofWindows = f => path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', f);   // (never by its bare name)
 const MINE = /^(yt-dlp|gallery-dl)-[0-9a-f]{8}(\.exe)?$/;   // the name of a newer one
 const DAY = 24 * 3600e3, HOUR = 3600e3, SOON = 5 * 60e3;
 const FROM = {
-  ytdlp: { file: exe('yt-dlp'), name: 'yt-dlp.exe', url: 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe', sums: 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS', share: [0, 15] },
-  gallerydl: { file: exe('gallery-dl'), name: 'gallery-dl.exe', api: 'https://codeberg.org/api/v1/repos/mikf/gallery-dl/releases/latest', share: [15, 30] },
-  ffmpeg: { name: 'ffmpeg-master-latest-win64-gpl-shared.zip', url: 'https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl-shared.zip', sums: 'https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/checksums.sha256', share: [30, 95] }
+  ytdlp: { file: exe('yt-dlp'), name: 'yt-dlp.exe', url: 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe', sums: 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS' },
+  gallerydl: { file: exe('gallery-dl'), name: 'gallery-dl.exe', api: 'https://codeberg.org/api/v1/repos/mikf/gallery-dl/releases/latest' },
+  ffmpeg: { name: 'ffmpeg-master-latest-win64-gpl-shared.zip', url: 'https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl-shared.zip', sums: 'https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/checksums.sha256' }
 };
 const SELF = ['ytdlp', 'gallerydl'];   // the two that follow the sites
 const hashOf = f => new Promise((res, rej) => { const h = crypto.createHash('sha256'); fs.createReadStream(f).on('data', d => h.update(d)).on('error', rej).on('end', () => res(h.digest('hex'))); });
 
 class Tools {
-  /* o: { dir, packedDir (what came with the setup), fetch, run(program, args), log, changed(), from and quiet (tests) } */
+  /* o: { dir, packedDir (what came with the setup), fetch, run(program, args), log, from and quiet (tests) } */
   constructor(o) {
     this.o = o; this.dir = o.dir; this.from = o.from || FROM;
     this.stampF = path.join(this.dir, 'packed.json');   // the setup's files that were copied, the newer ones, when they were last looked for
     this.setup = null;        // running first-time setup (a promise)
-    this.setupState = null;   // { stage, pct } while it runs
     this.looking = null;      // running look for newer ones: { all, ytdlp, gallerydl } (promises)
     this.coming = new Set();  // of these, the ones a newer version was found for: it is being fetched
     this.failed = 0;          // when a look was in vain last
@@ -73,7 +73,7 @@ class Tools {
     if (!this.copied) { this.copied = true; try { this.copyPacked(); } catch (e) {} }   // tools from the setup: instant
     if (this.ready()) return Promise.resolve(true);
     if (!isWin) return Promise.reject(new Error('The download tools are only set up automatically on Windows'));
-    if (!this.setup) this.setup = this.install().finally(() => { this.setup = null; this.setupState = null; this.o.changed(); });
+    if (!this.setup) this.setup = this.install().finally(() => { this.setup = null; });
     return this.setup;
   }
 
@@ -99,22 +99,21 @@ class Tools {
   /* downloaded and checked; what does not have the published checksum is deleted, never used. A connection that goes
      quiet for half a minute is given up */
   async fetch(k, dest, n) {
-    const { share, name } = this.from[k], stop = new AbortController(), h = crypto.createHash('sha256');
-    let timer = 0, got = 0, last = 0, quiet; const silence = new Promise((res, rej) => { quiet = () => { rej(new Error(name + ': the connection went quiet')); stop.abort(); }; }), alive = () => { clearTimeout(timer); timer = setTimeout(quiet, this.o.quiet || 30000); };
+    const { name } = this.from[k], stop = new AbortController(), h = crypto.createHash('sha256');
+    let timer = 0, quiet; const silence = new Promise((res, rej) => { quiet = () => { rej(new Error(name + ': the connection went quiet')); stop.abort(); }; }), alive = () => { clearTimeout(timer); timer = setTimeout(quiet, this.o.quiet || 30000); };
     silence.catch(() => {}); alive();
     try {
       const r = await Promise.race([this.o.fetch(n.url, { headers: { 'User-Agent': '3zT' }, signal: stop.signal }), silence]);
       if (!r.ok || !r.body) throw new Error(`${name}: HTTP ${r.status}`);
-      const total = +r.headers.get('content-length') || 0, reader = r.body.getReader();
+      const reader = r.body.getReader();
       await pipeline(async function* () {
         for (;;) {
           const { done, value } = await Promise.race([reader.read(), silence]); if (done) return;
-          alive(); h.update(value); got += value.length; yield Buffer.from(value);
-          if (this.setup && total && Date.now() - last > 300) { last = Date.now(); this.setupState = { stage: name, pct: Math.round(share[0] + (share[1] - share[0]) * got / total) }; this.o.changed(); }
+          alive(); h.update(value); yield Buffer.from(value);
         }
-      }.bind(this), fs.createWriteStream(dest));
+      }, fs.createWriteStream(dest));
       if (h.digest('hex') !== n.sum) throw new Error(`${name}: checksum mismatch (download damaged or changed)`);
-    } catch (e) { try { fs.rmSync(dest, { force: true }); } catch (x) {} throw e; } finally { clearTimeout(timer); }
+    } catch (e) { stop.abort(); try { fs.rmSync(dest, { force: true }); } catch (x) {} throw e; } finally { clearTimeout(timer); }
   }
   async install() {
     fs.mkdirSync(this.dir, { recursive: true });
@@ -124,10 +123,8 @@ class Tools {
     if (!fs.existsSync(path.join(p.ffmpegDir, exe('ffmpeg')))) {
       const zip = path.join(this.dir, 'ffmpeg.zip'), work = path.join(this.dir, 'ffmpeg-unpack');
       await this.fetch('ffmpeg', zip, await this.newest('ffmpeg'));
-      this.setupState = { stage: 'ffmpeg', pct: 96 }; this.o.changed();
       fs.rmSync(work, { recursive: true, force: true }); fs.mkdirSync(work);
-      const tar = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
-      await new Promise((res, rej) => { const pr = this.o.run(tar, ['-xf', zip, '-C', work]); pr.on('error', e => rej(new Error('ffmpeg unpack: ' + e.message))); pr.on('close', code => (code === 0 ? res() : rej(new Error('ffmpeg unpack failed (' + code + ')')))); });
+      await new Promise((res, rej) => { const pr = this.o.run(ofWindows('tar.exe'), ['-xf', zip, '-C', work]); pr.on('error', e => rej(new Error('ffmpeg unpack: ' + e.message))); pr.on('close', code => (code === 0 ? res() : rej(new Error('ffmpeg unpack failed (' + code + ')')))); });
       const top = fs.readdirSync(work).find(d => fs.statSync(path.join(work, d)).isDirectory()), bin = top && path.join(work, top, 'bin');
       if (!bin || !fs.existsSync(path.join(bin, 'ffmpeg.exe'))) throw new Error('ffmpeg: unexpected package');
       const next = p.ffmpegDir + '.new';
@@ -174,4 +171,4 @@ class Tools {
   }
 }
 
-module.exports = { Tools, exe, DAY, HOUR };
+module.exports = { Tools, exe, ofWindows, DAY, HOUR };

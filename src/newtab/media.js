@@ -7,15 +7,15 @@ const fileUrl = p => 'file:///' + String(p).replace(/\\/g, '/').split('/').map((
 
 let info = null, infoSeq = 0;                 // what is at the link: { url, loading, title, thumbnail, duration, preview, infoId, ... }
 let cut = { s: 0, e: 0 };                     // the chosen part, in seconds (e = 0 means "to the end")
-let starting = false, mode = 'video', note = '', noteBad = false;
+let starting = false, mode = 'video', own = 'video', note = '', noteBad = false;
 let M = { jobs: [], tools: { ready: true }, folder: '' };
 const msel = new Map(), meta = new Map();      // photo picks per job; job id -> { thumb, title } from the preview
 const isPhotoLink = u => /tiktok\.com\/.*\/photo\//i.test(u);
 const isFeed = u => /tiktok\.com\/?([a-z]{2}(-[A-Z]{2})?)?\/?(\?.*)?$/i.test(u) || /tiktok\.com\/(foryou|following|explore)/i.test(u);
 
 /* ---------- time ---------- */
-const fmt = s => { s = Math.max(0, +s || 0); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + x.toFixed(1).padStart(4, '0'); };
-const fmtShort = s => { s = Math.round(+s || 0); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
+const fmt = s => { s = Math.round(Math.max(0, +s || 0) * 10) / 10; const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + x.toFixed(1).padStart(4, '0'); };
+const fmtShort = s => fmt(Math.round(+s || 0)).slice(0, -2);
 const dur = () => (info && info.duration > 0 && isFinite(info.duration) ? info.duration : 0);
 const end = () => (cut.e > 0 ? cut.e : dur());
 const isWhole = () => !dur() || (cut.s < 0.05 && Math.abs(end() - dur()) < 0.05);
@@ -31,15 +31,19 @@ function explain(e) {
   if (e === 'no-picture') return L('الموقع ما أعطى إلا الصوت لهذا المقطع.', 'The site only gave the sound for this video.');
   if (e === 'empty') return L('الملف وصل فاضي. جرّب مرة ثانية.', 'The file came back empty. Try again.');
   if (e === 'no-photos') return L('ما لقيت صور في هذا الرابط.', 'No photos found at this link.');
+  if (e === 'feed') return L('هذي صفحة تيك توك الرئيسية، مو مقطع. افتح المقطع نفسه، أو شغّله واضغط زر الثعلب وهو قدامك.', 'This is TikTok\'s feed, not a video. Open the video, or press the fox button while it plays.');
   if (/^tools:/.test(e)) return L('أدوات التحميل ما اشتغلت. جرّب «تحديث أدوات التحميل».', 'The download tools did not start. Try "Update download tools".');
+  if (/ENOSPC|no space left/i.test(e)) return L('ما فيه مساحة كافية في القرص.', 'There is not enough room on the disk.');
+  if (/^E[A-Z]+: .*, (mkdir|rename|copyfile) /.test(e)) return L('ما قدرت أكتب في مجلد الحفظ. اضغط «تغيير» واختر مجلد ثاني.', 'Could not write to the save folder. Press "Change" and choose another one.');
   if (/unsupported url/i.test(e)) return L('هذا الرابط مو رابط مقطع. افتح المقطع نفسه (مو الصفحة الرئيسية) وجرّب.', 'This is not a link to a video. Open the video itself (not the home page) and try again.');
   if (/not a bot/i.test(e)) return L('يوتيوب شاكّ إنك روبوت، وهذا يصير من شبكتك مو من المقطع. افتح المقطع وشغّله هنا وأنت مسجّل دخولك، وبعد دقايق جرّب مرة ثانية.', 'YouTube suspects a robot: that is about your connection, not this video. Play the video here while signed in, and try again in a few minutes.');
   if (/sign in|log ?in|private (video|account|post)|this (video|post|account) is private|--cookies|\bage[- ]?(restricted|gate|limit|verif)|confirm your age|inappropriate for some users/i.test(e)) return L('هذا المحتوى يحتاج تسجيل دخول أو هو خاص. سجّل دخولك في الموقع من المتصفح وجرّب مرة ثانية.', 'This needs you to be signed in, or it is private. Sign in to the site in the browser and try again.');
-  if (/unavailable|removed|not available|404/i.test(e)) return L('المقطع محذوف أو غير متاح في منطقتك.', 'The video was removed or is not available in your region.');
+  if (/requested format/i.test(e)) return L('الموقع غيّر طريقته. اضغط «تحديث أدوات التحميل» وجرّب مرة ثانية.', 'The site works differently now. Press "Update download tools" and try again.');
+  if (/unavailable|removed|not available|\b404:? not found/i.test(e)) return L('المقطع محذوف أو غير متاح في منطقتك.', 'The video was removed or is not available in your region.');
   if (/HTTP Error (403|429)\b|\brate[- ]?limit|too many requests/i.test(e)) return L('الموقع رفض الطلب مؤقتاً. جرّب بعد شوي، أو حدّث أدوات التحميل.', 'The site refused for now. Try again shortly, or update the download tools.');
   return L('ما قدرت أحمّل هذا المقطع.', 'Could not download this.');
 }
-const isCode = e => /^(bad-url|busy|busy-update|cancelled|expired|no-photos|no-picture|empty)$/.test(String(e || ''));
+const isCode = e => /^(bad-url|busy|busy-update|cancelled|expired|no-photos|no-picture|empty|feed)$/.test(String(e || ''));
 
 /* ---------- drawing ---------- */
 function setMode(m) {
@@ -48,7 +52,7 @@ function setMode(m) {
   $('mq').hidden = m !== 'video';
   draw();
 }
-['video', 'audio', 'images'].forEach(k => ($('m-' + k).onclick = () => setMode(k)));
+['video', 'audio', 'images'].forEach(k => ($('m-' + k).onclick = () => setMode(own = k)));   // (a photo post or a song switches it by itself: `own` is what you chose)
 
 function drawTexts() {
   document.title = $('wt').textContent = L('محمّل 3zT', '3zT downloader');
@@ -94,7 +98,6 @@ function drawCut() {
   $('selLen').textContent = whole ? fmtShort(d) : fmt(e - cut.s);
   $('cutFull').hidden = whole;
   $('cutModes').hidden = whole;
-  $('cutFull').textContent = L('المقطع كامل', 'Whole video');
 }
 function draw() {
   drawTexts();
@@ -125,34 +128,52 @@ const ICON = {
   folder: '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
   retry: '<svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 3-6.2"/><path d="M4 4v5h5"/></svg>'
 };
+/* A row is made anew only when more changed than its words, its bar and the photos you picked: a button that is being
+   pressed stays under the mouse, and the photos of a post stay where you scrolled them */
+const rows = new Map();   // job id -> { html, el }
 function drawJobs() {
-  let h = '';
-  for (const j of M.jobs.slice(0, 3)) {   // the last three; everything finished is also in the browser's downloads list
+  // the last three, and older ones that still run or have photos to pick from; every other one is in the browser's downloads list
+  const list = M.jobs.filter((j, i) => i < 3 || j.state === 'running' || (j.kind === 'images' && j.state === 'done'));
+  for (const [id, r] of rows) if (!list.some(j => j.id === id)) { r.el.remove(); rows.delete(id); }
+  list.forEach((j, i) => {
     const m = meta.get(j.id) || {};
     const bad = j.state === 'error', ind = j.state === 'running' && (j.kind === 'images' || j.stage === 'tools' || j.stage === 'preparing' || j.stage === 'finishing' || !j.pct);
     const gal = j.kind === 'images' && j.state === 'done';
-    h += `<div class="job${gal ? ' wide' : ''}" data-j="${esc(j.id)}">
+    const html = `<div class="job${gal ? ' wide' : ''}" data-j="${esc(j.id)}">
       <div class="th"${m.thumb ? ` style="background-image:url(&quot;${esc(cssUrl(m.thumb))}&quot;)"` : ''}></div>
       <div class="tx"><div class="nm" title="${esc(j.url)}">${esc(m.title || j.title || j.name || j.url)}</div>
-        <div class="st${bad ? ' bad' : j.state === 'done' ? ' ok' : ''}">${esc(jobText(j))}</div>
-        ${j.state === 'running' ? `<div class="pb${ind ? ' ind' : ''}"><i style="--p:${j.pct / 100}"></i></div>` : ''}</div>
+        <div class="st${bad ? ' bad' : j.state === 'done' ? ' ok' : ''}"></div>
+        ${j.state === 'running' ? `<div class="pb${ind ? ' ind' : ''}"><i></i></div>` : ''}</div>
       <div class="acts">${j.state === 'running' ? `<button data-m="cancel" title="${L('إلغاء', 'Cancel')}">${ICON.x}</button>` : ''}
         ${j.state === 'done' && j.file ? `<button data-m="show">${ICON.folder}${L('عرض في المجلد', 'Show in folder')}</button>` : ''}
         ${bad || j.state === 'cancelled' ? `<button data-m="retry">${ICON.retry}${L('إعادة المحاولة', 'Retry')}</button>` : ''}</div>
       ${gal ? gallery(j) : ''}</div>`;
-  }
-  $('mjobs').innerHTML = h;
+    let r = rows.get(j.id);
+    if (!r || r.html !== html) {
+      const t = document.createElement('template'); t.innerHTML = html;
+      const el = t.content.firstChild;
+      if (r) r.el.replaceWith(el); else $('mjobs').insertBefore(el, $('mjobs').children[i] || null);
+      rows.set(j.id, r = { html, el });
+    }
+    const part = s => r.el.querySelector(s), bar = part('.pb i');
+    part('.st').textContent = jobText(j);
+    if (bar) bar.style.setProperty('--p', j.pct / 100);
+    if (gal) {
+      const sel = msel.get(j.id);
+      for (const t of r.el.querySelectorAll('.tile')) t.classList.toggle('on', sel.has(+t.dataset.i));
+      part('.pri').textContent = `${L('حفظ المحدد', 'Save selected')} (${sel.size})`;
+    }
+  });
 }
 function gallery(j) {
-  const sel = msel.get(j.id) || new Set((j.items || []).filter(x => x.type === 'image').map(x => x.i));
-  msel.set(j.id, sel);
+  if (!msel.has(j.id)) msel.set(j.id, new Set(j.items.filter(x => x.type === 'image').map(x => x.i)));
   let h = '<div class="gal">';
   for (const it of j.items) {
     const u = fileUrl(it.file);
     const inner = it.type === 'image' ? `<img loading="lazy" src="${esc(u)}" alt="">` : it.type === 'video' ? `<video muted preload="metadata" src="${esc(u)}#t=0.1"></video><span class="tag">${L('فيديو', 'video')}</span>` : `<span class="tag">${esc(it.name.split('.').pop())}</span>`;
-    h += `<div class="tile${sel.has(it.i) ? ' on' : ''}" data-i="${it.i}">${inner}<span class="ck">✓</span></div>`;
+    h += `<div class="tile" data-i="${it.i}">${inner}<span class="ck">✓</span></div>`;
   }
-  return h + `</div><div class="galbar"><button data-m="all">${L('تحديد الكل', 'Select all')}</button><button data-m="none">${L('إلغاء التحديد', 'Select none')}</button><span class="sp"></span><button class="pri" data-m="save">${L('حفظ المحدد', 'Save selected')} (${sel.size})</button></div>`;
+  return h + `</div><div class="galbar"><button data-m="all">${L('تحديد الكل', 'Select all')}</button><button data-m="none">${L('إلغاء التحديد', 'Select none')}</button><span class="sp"></span><button class="pri" data-m="save"></button></div>`;
 }
 
 /* ---------- the link's preview ---------- */
@@ -176,6 +197,7 @@ async function preview(u) {
   u = String(u || '').trim();
   if (!/^https?:\/\//i.test(u)) { info = null; $('card').hidden = true; $('mempty').hidden = false; resetPlayer(); return draw(); }
   if (info && info.url === u) return;
+  if (mode !== own && !isPhotoLink(u)) setMode(own);
   const my = ++infoSeq;
   info = { url: u, loading: true };
   cut = { s: 0, e: 0 }; note = ''; noteBad = false;
@@ -196,7 +218,7 @@ async function preview(u) {
     if (isPhotoLink(u) || /no video formats|photo/i.test((r && r.error) || '')) {
       setMode('images');
       $('pby').textContent = L('منشور صور: اضغط «عرض الصور» وتختار منها.', 'A photo post: press "Show photos" and pick from them.');
-    } else if (isFeed(u)) showError(L('هذي صفحة تيك توك الرئيسية، مو مقطع. افتح المقطع نفسه، أو شغّله واضغط زر الثعلب وهو قدامك.', 'This is TikTok\'s feed, not a video. Open the video, or press the fox button while it plays.'));
+    } else if (isFeed(u)) showError('feed');
     else showError((r && r.error) || 'no-info');
     return draw();
   }
@@ -212,7 +234,7 @@ async function preview(u) {
   if ($('mq').selectedOptions[0] && $('mq').selectedOptions[0].hidden) $('mq').value = 'best';
   // a light stream to watch the part before downloading (some sites don't allow it: then the picture stays)
   if (r.preview) { pv.src = r.preview; pv.hidden = false; $('pplay').hidden = false; $('pvol').hidden = false; }
-  draw();
+  if (r.sound && mode === 'video') setMode('audio'); else draw();
 }
 function resetPlayer() { pv.pause(); pv.removeAttribute('src'); pv.load(); pv.hidden = true; $('pplay').hidden = true; $('pvol').hidden = true; $('pm').classList.remove('playing'); $('tph').hidden = true; }
 // some sites don't say how long the video is: the preview stream does
@@ -234,7 +256,6 @@ try { const v = +localStorage.getItem('3zt-media-vol'); if (localStorage.getItem
 const setVol = (v, save) => {
   vol = Math.max(0, Math.min(100, Math.round(v)));
   pv.volume = vol / 100; pv.muted = vol === 0; $('pvolR').value = vol;
-  $('pvolR').style.background = '';
   if (save) try { localStorage.setItem('3zt-media-vol', String(vol)); } catch (e) {}
   drawTexts();
 };
@@ -309,7 +330,7 @@ $('mjobs').addEventListener('click', async e => {
   const c = b.dataset.m;
   if (c === 'cancel') { await tzt.mediaCancel(j.id); return load(); }
   if (c === 'show') return tzt.mediaShow(j.file);
-  if (c === 'retry') { const m0 = meta.get(j.id) || {}; return start(j.url, j.kind === 'images' ? 'images' : j.mode || 'video', m0.o ? { mode: m0.o.mode, q: m0.o.q, start: m0.o.start, end: m0.o.end, exact: m0.o.exact } : null); }
+  if (c === 'retry') { const m0 = meta.get(j.id) || {}; return start(j.url, j.kind === 'images' ? 'images' : 'video', m0.o ? { mode: m0.o.mode, q: m0.o.q, start: m0.o.start, end: m0.o.end, exact: m0.o.exact } : null); }
   if (c === 'all') { msel.set(j.id, new Set(j.items.map(x => x.i))); return drawJobs(); }
   if (c === 'none') { msel.set(j.id, new Set()); return drawJobs(); }
   if (c === 'save') {

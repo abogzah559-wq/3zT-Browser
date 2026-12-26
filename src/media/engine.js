@@ -4,6 +4,7 @@
  *  - videos / audio (MP3) with yt-dlp, photo posts (TikTok photos, Instagram, X...) with gallery-dl, ffmpeg for merging and trimming
  *  - nothing runs until it is first used. The tools come with the setup and are kept current while they are used (tools.js)
  *  - no local server and no open port: the downloads page talks to this module over the browser's own IPC
+ *  - a settings file you have for these tools is not read: it is for your own use of them
  *  - every program it starts is stopped when its job is cancelled or the browser closes
  *  - the user's sign-in on the site is passed along (only that site's cookies, in a temporary file deleted right after);
  *    on YouTube only when a video can't be had without it
@@ -13,10 +14,11 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const { spawn, execFile, execFileSync } = require('child_process');
-const { Tools, exe, DAY, HOUR } = require('./tools');
+const { Tools, exe, ofWindows, DAY, HOUR } = require('./tools');
 
 const isWin = process.platform === 'win32';
 const QUALITIES = ['best', '2160', '1440', '1080', '720', '480', '360'];
+const away = dir => fs.rm(dir, { recursive: true, force: true }, () => {});
 const alive = pid => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 const clock = t => { t = Math.round(t); const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = t % 60; return (h ? h + 'h' : '') + (h || m ? m + 'm' : '') + s + 's'; };
 /* what the site wants with its video file (TikTok: its own page as Referer and the cookies of the moment the page was read) */
@@ -46,13 +48,15 @@ class MediaEngine {
     this.o = opts;
     this.tmp = path.join(os.tmpdir(), '3zt-media-' + process.pid);
     // left behind by a run that crashed: their programs are gone, so are their temp files
-    try { for (const d of fs.readdirSync(os.tmpdir())) { const m = /^3zt-media-(\d+)$/.exec(d); if (m && +m[1] !== process.pid && !alive(+m[1])) fs.rm(path.join(os.tmpdir(), d), { recursive: true, force: true }, () => {}); } } catch (e) {}
+    try { for (const d of fs.readdirSync(os.tmpdir())) { const m = /^3zt-media-(\d+)$/.exec(d); if (m && +m[1] !== process.pid && !alive(+m[1])) away(path.join(os.tmpdir(), d)); } } catch (e) {}
     this.jobs = new Map();
     this.infos = new Map();       // preview details kept for the download: id -> { file, dir, url, t, key }
     this.procs = new Set();
     this.asked = new Map();       // window -> its newest question about a link
+    this.infoProcs = new Map();   // window -> the program that answers it
+    this.half = new Set();        // files in your own folders that are not whole yet: they go if the browser closes
     this.tools = new Tools({ dir: path.join(opts.dir, 'tools'), packedDir: opts.packedDir, from: opts.toolsFrom, fetch: opts.fetch, run: (bin, a) => this.run(bin, a),
-      log: (...a) => this.log(...a), changed: () => this.changed(null), quiet: opts.quiet });
+      log: (...a) => this.log(...a), quiet: opts.quiet });
   }
   log(...a) { try { this.o.log && this.o.log(...a); } catch (e) {} }
   changed(job) {
@@ -63,7 +67,7 @@ class MediaEngine {
   /* ---------- tools ---------- */
   paths() { return this.tools.paths(); }
   async use() { await this.tools.ensure(); this.tools.refresh(DAY); }
-  toolsInfo() { return { ready: this.tools.ready(), setup: this.tools.setupState }; }
+  toolsInfo() { return { ready: this.tools.ready() }; }
   /* the button: the newest ones, now */
   async updateTools() {
     await this.tools.ensure();
@@ -87,8 +91,8 @@ class MediaEngine {
   killTree(p, wait) {
     if (!p || p.exitCode !== null) return;
     if (isWin) {
-      const a = ['/PID', String(p.pid), '/T', '/F'];
-      try { wait ? execFileSync('taskkill', a, { windowsHide: true, stdio: 'ignore', timeout: 5000 }) : execFile('taskkill', a, { windowsHide: true }, () => {}); } catch (e) {}
+      const kill = ofWindows('taskkill.exe'), a = ['/PID', String(p.pid), '/T', '/F'];
+      try { wait ? execFileSync(kill, a, { windowsHide: true, stdio: 'ignore', timeout: 5000 }) : execFile(kill, a, { windowsHide: true }, () => {}); } catch (e) {}
     } else { try { p.kill('SIGKILL'); } catch (e) {} }
   }
   lines(stream, cb) {
@@ -100,9 +104,10 @@ class MediaEngine {
   /* stop everything (browser closing) */
   close() {
     for (const j of this.jobs.values()) if (j.state === 'running') j.state = 'cancelled';   // (or its next way would start)
+    this.asked.clear();
     for (const p of this.procs) this.killTree(p, true);
     this.procs.clear();
-    try { fs.rmSync(this.tmp, { recursive: true, force: true }); } catch (e) {}
+    for (const f of [this.tmp, ...this.half]) try { fs.rmSync(f, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 }); } catch (e) {}
   }
 
   /* ---------- helpers ---------- */
@@ -113,10 +118,13 @@ class MediaEngine {
     while (fs.existsSync(path.join(dir, n))) n = `${base} (${i++})${ext}`;
     return n;
   }
-  moveFile(src, dir, name) {
-    const dest = path.join(dir, this.freeName(dir, name));
-    try { fs.renameSync(src, dest); } catch (e) { fs.copyFileSync(src, dest); fs.rmSync(src, { force: true }); }
-    return dest;
+  /* to another disk it is copied, which takes a while: the browser goes on meanwhile, and the file gets its name when it is whole */
+  async moveFile(src, dir, name) {
+    const to = () => path.join(dir, this.freeName(dir, name));
+    try { const dest = to(); fs.renameSync(src, dest); return dest; } catch (e) {}
+    const part = path.join(dir, this.freeName(dir, name + '.part')); this.half.add(part);
+    try { await fs.promises.copyFile(src, part); const dest = to(); fs.renameSync(part, dest); return dest; }
+    finally { this.half.delete(part); fs.rmSync(part, { force: true }); }
   }
   cleanErr(e) {
     const s = String(e || '');
@@ -163,7 +171,7 @@ class MediaEngine {
   forgetPartition(part) {
     for (const j of [...this.jobs.values()]) if (j.partition === part) {
       if (j.state === 'running') { j.state = 'cancelled'; this.killTree(j.proc); }
-      this.jobs.delete(j.id); fs.rm(j.dir, { recursive: true, force: true }, () => {});
+      this.jobs.delete(j.id); away(j.dir);
     }
   }
   get(id) { const j = this.jobs.get(id); return j ? this.public(j) : null; }
@@ -180,9 +188,9 @@ class MediaEngine {
     if (!await this.ready(job)) return this.public(job);
     const p = this.paths();
     job.stage = 'preparing';
-    const args = ['--no-playlist', '--newline', '--no-warnings', '--no-mtime', '--color', 'never',
+    const args = ['--ignore-config', '--no-playlist', '-I', '1', '--retry-sleep', 'exp=1:20', '--newline', '--no-warnings', '--no-mtime', '--color', 'never',
       '-P', job.dir, '-o', '%(title).80B [%(id)s].%(ext)s',
-      '--progress', '--progress-template', 'download:3ZTP %(progress.downloaded_bytes)s %(progress.total_bytes,progress.total_bytes_estimate)s',
+      '--progress', '--progress-template', 'download:3ZTP %(progress.downloaded_bytes)s %(progress.total_bytes,progress.total_bytes_estimate)s', '--progress-template', 'postprocess:3ZTM',
       '--print', 'before_dl:3ZTT %(title)s', '--print', 'after_move:3ZTF %(filepath)s',
       '--ffmpeg-location', p.ffmpegDir];
     // YouTube needs a JavaScript runtime: this program works as Node.js (ELECTRON_RUN_AS_NODE)
@@ -204,6 +212,7 @@ class MediaEngine {
     return this.public(job);
   }
   async nextTry(job, p) {
+    this.outDir();   // (one that can't be had is said now, not when the film is here)
     if (job.lastErr) this.log('failed:', job.lastErr.slice(0, 300));
     if (!job.tries.length) {   // every way failed: once more, if there is a newer tool than the one that was used
       job.stage = 'tools'; this.changed(job);
@@ -213,7 +222,7 @@ class MediaEngine {
     }
     p = this.paths();
     const t = job.tries.shift();
-    if (!t) { job.state = 'error'; job.error = job.lastErr || 'failed'; fs.rm(job.dir, { recursive: true, force: true }, () => {}); return this.changed(job); }
+    if (!t) { job.state = 'error'; job.error = job.lastErr || 'failed'; return this.left(job); }
     // what an earlier try left behind goes
     try { for (const f of fs.readdirSync(job.dir)) fs.rmSync(path.join(job.dir, f), { recursive: true, force: true }); } catch (e) {}
     job.pct = 0; job.raw = null; job.stage = 'preparing'; this.changed(job);
@@ -241,7 +250,7 @@ class MediaEngine {
         if (Date.now() - last > 400) { last = Date.now(); this.changed(job); }
       } else if (l.startsWith('3ZTT ')) { job.title = l.slice(5).trim(); this.changed(job); }
       else if (l.startsWith('3ZTF ')) final = l.slice(5).trim();
-      else if (/^\[(Merger|ExtractAudio|FixupM3u8|VideoConvertor)\]/.test(l)) { job.pct = 99; job.stage = 'finishing'; this.changed(job); }
+      else if (l.startsWith('3ZTM')) { job.pct = 99; job.stage = 'finishing'; this.changed(job); }
       else if (/ERROR/i.test(l)) err = (err + '\n' + l).slice(-1500);
     };
     this.lines(pr.stdout, onLine);
@@ -270,7 +279,7 @@ class MediaEngine {
   async afterDownload(job, p, src, t) {
     const m = await this.probeMedia(src);
     if (job.state !== 'running') return this.left(job);
-    const empty = m.ok && (m.dur <= 0.2 || (job.mode === 'video' ? !m.video : !(m.audio || m.video)));
+    const empty = m.ok && ((m.dur !== null && m.dur <= 0.2) || (job.mode === 'video' ? !m.video : !(m.audio || m.video)));
     if (empty) {
       job.lastErr = job.mode === 'video' && m.ok && !m.video ? 'no-picture' : 'empty';
       if (job.tries.length) return this.nextTry(job, p);
@@ -289,6 +298,7 @@ class MediaEngine {
        players don't, so the clip started in the middle with picture and sound out of step. Such a part is encoded
        again from the exact start (the part is short, and the picture keeps its quality: CRF 17). */
     const hidden = job.cut && t.part && !needCut && job.mode === 'video' && m.ok ? await this.hiddenStart(src) : 0;
+    if (job.state !== 'running') return this.left(job);
     if (hidden > 0.3) this.log('part has', hidden.toFixed(2), 's hidden before its start: encoded again');
     if (job.cut && !needCut && t.part) this.log('part ok', m.dur);
     let file = src;
@@ -313,7 +323,9 @@ class MediaEngine {
     if (job.cut) name += ` (${clock(job.cut.s)}-${clock(job.cut.e)})`;
     name += path.extname(file);
     try { fs.rmSync(path.join(job.dir, 'cookies.txt'), { force: true }); } catch (e) {}
-    job.file = this.moveFile(file, this.outDir(), name); this.finished(job);
+    const saved = await this.moveFile(file, this.outDir(), name);
+    if (job.state !== 'running') { fs.rmSync(saved, { force: true }); return this.left(job); }   // (cancelled while it was copied)
+    job.file = saved; this.finished(job);
   }
   /* the tools in place for this job. No: they could not be fetched, or it was cancelled meanwhile */
   async ready(job) {
@@ -323,59 +335,52 @@ class MediaEngine {
   }
   /* something of ours did not work (no room for the cookies, its folder is gone): said, not left "running" */
   broke(job, e) { if (job.state === 'running') { job.state = 'error'; job.error = String(e.message || e); } this.left(job); }
-  left(job) { fs.rm(job.dir, { recursive: true, force: true }, () => {}); this.changed(job); }
+  left(job) { away(job.dir); this.changed(job); }
   finished(job) { job.name = path.basename(job.file); job.state = 'done'; job.stage = ''; job.pct = 100; job.error = ''; this.left(job); }
 
+  /* what one of FFmpeg's programs says; nothing when it could not be started or took too long */
+  said(tool, from, args) {
+    return new Promise(res => {
+      let out = '', late = false, pr; try { pr = this.run(path.join(this.paths().ffmpegDir, exe(tool)), args, ENV); } catch (e) { return res(''); }
+      const t = setTimeout(() => { late = true; this.killTree(pr); }, 15000), done = () => { clearTimeout(t); res(late ? '' : out.trim()); };
+      pr[from].setEncoding('utf8'); pr[from].on('data', d => { if (out.length < 40000) out += d; });
+      pr.on('error', done); pr.on('close', done);
+    });
+  }
   /* seconds of picture before the file's start that players are told to skip (0 if none or unknown) */
-  hiddenStart(f) {
-    return new Promise(res => {
-      let out = '';
-      let pr; try { pr = this.run(path.join(this.paths().ffmpegDir, exe('ffprobe')), ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pts_time', '-read_intervals', '%+#1', '-of', 'csv=p=0', f], ENV); } catch (e) { return res(0); }
-      const t = setTimeout(() => this.killTree(pr), 15000);
-      pr.stdout.setEncoding('utf8'); pr.stdout.on('data', d => { if (out.length < 2000) out += d; });
-      pr.on('error', () => { clearTimeout(t); res(0); });
-      pr.on('close', () => { clearTimeout(t); const v = parseFloat(String(out).trim().split(/\r?\n/)[0]); res(isFinite(v) && v < 0 ? -v : 0); });
-    });
+  async hiddenStart(f) {
+    const v = parseFloat(await this.said('ffprobe', 'stdout', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pts_time', '-read_intervals', '%+#1', '-of', 'csv=p=0', f]));
+    return v < 0 ? -v : 0;
   }
-  /* what a media file holds, from ffmpeg's own report: { ok, dur, video: codec or null, audio } */
-  probeMedia(f) {
-    return new Promise(res => {
-      let out = '';
-      let pr; try { pr = this.run(path.join(this.paths().ffmpegDir, exe('ffmpeg')), ['-hide_banner', '-i', f], ENV); } catch (e) { return res({ ok: false }); }
-      const t = setTimeout(() => this.killTree(pr), 15000);
-      pr.stderr.setEncoding('utf8'); pr.stderr.on('data', d => { if (out.length < 40000) out += d; });
-      pr.on('error', () => { clearTimeout(t); res({ ok: false }); });   // can't check: trust the download
-      pr.on('close', () => {
-        clearTimeout(t);
-        const d = /Duration: (\d+):(\d+):([\d.]+)/.exec(out);
-        // a cover picture inside a sound file is not a video
-        const vl = out.split(/\r?\n/).find(l => /Stream #.*: Video: /.test(l) && !/attached pic/.test(l));
-        const v = vl && /: Video: (\w+)/.exec(vl);
-        res({ ok: true, dur: d ? +d[1] * 3600 + +d[2] * 60 + +d[3] : 0, video: v ? v[1] : null, audio: /Stream #.*: Audio:/.test(out) });
-      });
-    });
+  /* what a media file holds, from ffmpeg's own report: { ok, dur, video: codec or null, audio }; dur is null when the file
+     does not say it (one a browser recorded), ok is false when ffmpeg said nothing or took too long: the download is trusted then */
+  async probeMedia(f) {
+    const out = await this.said('ffmpeg', 'stderr', ['-hide_banner', '-i', f]), d = /Duration: (\d+):(\d+):([\d.]+)/.exec(out);
+    // a cover picture inside a sound file is not a video
+    const vl = out.split(/\r?\n/).find(l => /Stream #.*: Video: /.test(l) && !/attached pic/.test(l));
+    const v = vl && /: Video: (\w+)/.exec(vl);
+    return { ok: !!out, dur: d ? +d[1] * 3600 + +d[2] * 60 + +d[3] : null, video: v ? v[1] : null, audio: /Stream #.*: Audio:/.test(out) };
   }
-
 
   /* ---------- the preview's details, reused by the download ---------- */
   infoFile(id, url) {
-    const x = id && this.infos && this.infos.get(String(id));
+    const x = id && this.infos.get(String(id));
     if (!x || Date.now() - x.t > 10 * 60 * 1000 || !fs.existsSync(x.file)) return null;   // stream addresses expire
     return x.url === url ? x.file : null;
   }
   pruneInfos() {
-    for (const [id, x] of this.infos) if (Date.now() - x.t > 15 * 60 * 1000 || this.infos.size > 30) { this.infos.delete(id); fs.rm(x.dir, { recursive: true, force: true }, () => {}); }
+    for (const [id, x] of this.infos) if (Date.now() - x.t > 15 * 60 * 1000 || this.infos.size > 30) { this.infos.delete(id); away(x.dir); }
   }
   /* the downloader window closed: everything of it stops and is forgotten (programs, temporary files, the list) */
   reset(part, key) {
     for (const j of [...this.jobs.values()]) if ((j.partition || null) === (part || null)) {
       j.state = 'cancelled';
       if (j.proc) this.killTree(j.proc);   // without waiting: closing the window must not freeze the browser
-      this.jobs.delete(j.id); fs.rm(j.dir, { recursive: true, force: true }, () => {});
+      this.jobs.delete(j.id); away(j.dir);
     }
     this.asked.delete(key);
-    if (this.infoProcs && key != null && this.infoProcs.has(key)) { this.killTree(this.infoProcs.get(key)); this.infoProcs.delete(key); }
-    for (const [id, x] of this.infos) if (key == null || x.key === key) { this.infos.delete(id); fs.rm(x.dir, { recursive: true, force: true }, () => {}); }
+    if (key != null && this.infoProcs.has(key)) { this.killTree(this.infoProcs.get(key)); this.infoProcs.delete(key); }
+    for (const [id, x] of this.infos) if (key == null || x.key === key) { this.infos.delete(id); away(x.dir); }
   }
   running(part) { return [...this.jobs.values()].some(j => (j.partition || null) === (part || null) && j.state === 'running'); }
 
@@ -386,23 +391,22 @@ class MediaEngine {
     for (let again = false; ;) {
       const tool = this.tools.count.ytdlp; let r;
       for (const c of ways(url, cookies)) {
+        if (this.asked.get(key) !== mine) return { error: 'cancelled' };   // (another link meanwhile, or the browser closes)
         r = await this.read({ url, cookies: c, key, way: !!c && ways(url, cookies).length > 1 });
         if (!r.error || r.error === 'cancelled') return r;
         this.log('no details:', r.error.slice(0, 300));
       }
       if (again || !(await this.newer('ytdlp', tool))) return r;
-      if (this.asked.get(key) !== mine) return { error: 'cancelled' };
       again = true;   // once more, with the newer tool
     }
   }
   read({ url, cookies, key, way }) {
-    if (!this.infoProcs) this.infoProcs = new Map();
     if (key != null && this.infoProcs.has(key)) this.killTree(this.infoProcs.get(key));   // a newer link replaces the one still loading
     const p = this.paths();
     const dir = path.join(this.tmp, 'info-' + crypto.randomBytes(4).toString('hex'));
     fs.mkdirSync(dir, { recursive: true });
     const job = { dir };
-    const args = ['-J', '--no-playlist', '--no-warnings', '--color', 'never', ...this.commonArgs(job, cookies)];
+    const args = ['--ignore-config', '-J', '--no-playlist', '-I', '1', '--no-warnings', '--color', 'never', ...this.commonArgs(job, cookies)];
     if (this.o.jsRuntime) args.push('--js-runtimes', 'node:' + this.o.jsRuntime);
     args.push('--', url);
     return new Promise(res => {
@@ -415,10 +419,10 @@ class MediaEngine {
       const done = r => { clearTimeout(t); if (key != null && this.infoProcs.get(key) === pr) this.infoProcs.delete(key); fs.rm(path.join(dir, 'cookies.txt'), { force: true }, () => {}); res(r); };
       pr.on('error', e => done({ error: e.message }));
       pr.on('close', () => {
-        let j = null; try { j = JSON.parse(out); } catch (e) {}
+        let j = null; try { j = JSON.parse(out); while (j.entries && j.entries[0]) j = j.entries[0]; } catch (e) {}   // of several videos (a post, a list) the first: the one that is saved (-I 1)
         // the window was closed (or another link asked) meanwhile: nothing is kept
-        if (key != null && this.infoProcs.get(key) !== pr) { fs.rm(dir, { recursive: true, force: true }, () => {}); return done({ error: 'cancelled' }); }
-        if (!j) { fs.rm(dir, { recursive: true, force: true }, () => {}); return done({ error: this.cleanErr(err) || 'no-info' }); }
+        if (key != null && this.infoProcs.get(key) !== pr) { away(dir); return done({ error: 'cancelled' }); }
+        if (!j) { away(dir); return done({ error: this.cleanErr(err) || 'no-info' }); }
         // kept for the download (--load-info-json) for a few minutes
         const infoId = crypto.randomBytes(6).toString('hex');
         // kept as the tool wrote it: some sites (TikTok) only send the video with the cookies of the moment the page
@@ -426,7 +430,7 @@ class MediaEngine {
         try {
           fs.writeFileSync(path.join(dir, 'info.json'), out, { mode: 0o600 });
           this.infos.set(infoId, { file: path.join(dir, 'info.json'), dir, url, t: Date.now(), key, way, dur: +j.duration || 0 });
-          const gone = setTimeout(() => { const x = this.infos.get(infoId); if (x) { this.infos.delete(infoId); fs.rm(x.dir, { recursive: true, force: true }, () => {}); } }, 10 * 60000);
+          const gone = setTimeout(() => { if (this.infos.delete(infoId)) away(dir); }, 10 * 60000);
           if (gone.unref) gone.unref();
         } catch (e) {}
         this.pruneInfos();
@@ -438,7 +442,7 @@ class MediaEngine {
         done({ title: j.title || '', thumbnail: (j.thumbnail && /^https:/.test(j.thumbnail) ? j.thumbnail : best && best.url) || '', duration: j.duration || 0,
           uploader: j.uploader || j.channel || '', site: j.extractor_key || j.extractor || '', url: j.webpage_url || url,
           heights: [...new Set((j.formats || []).map(f => f.height).filter(Boolean))].sort((a, b) => b - a).slice(0, 8),
-          photos: !(j.formats || []).some(f => f.vcodec && f.vcodec !== 'none') && !j.duration,
+          sound: (j.formats || []).some(f => f.acodec !== 'none') && j.formats.every(f => f.vcodec === 'none'),
           infoId, preview: pv ? pv.url : '', previewHeaders: pv ? previewHeaders(pv) : null });
       });
     });
@@ -455,7 +459,7 @@ class MediaEngine {
     const { url } = job, tool = this.tools.count.gallerydl, p = this.paths();
     job.stage = '';
     const files = path.join(job.dir, 'files'); fs.mkdirSync(files, { recursive: true });
-    const args = ['--no-colors', '-D', files, '--range', '1-' + MAX_IMAGES, ...this.commonArgs(job, cookies), '--', url];
+    const args = ['--config-ignore', '--no-colors', '-D', files, '--range', '1-' + MAX_IMAGES, ...this.commonArgs(job, cookies), '--', url];
     this.log('gallery-dl', url);
     const pr = job.proc = this.run(p.gallerydl, args);
     let err = '';
@@ -473,7 +477,7 @@ class MediaEngine {
     pr.on('close', async () => {
       job.proc = null;
       try { fs.rmSync(path.join(job.dir, 'cookies.txt'), { force: true }); } catch (e) {}
-      if (job.state === 'error' || job.state === 'cancelled') return this.changed(job);
+      if (job.state === 'error' || job.state === 'cancelled') return this.left(job);
       try {
         const rest = fs.readdirSync(files).map(f => path.join(files, f)).filter(f => fs.statSync(f).isFile() && !/\.part$/i.test(f));
         rest.sort((a, b) => fs.statSync(a).mtimeMs - fs.statSync(b).mtimeMs).forEach(add);
@@ -534,8 +538,9 @@ class MediaEngine {
     await this.tools.ensure();
     const dir = path.dirname(src), name = path.basename(src), ext = exact && !AUD.test(name) ? '.mp4' : path.extname(name) || '.mp4';
     const dest = path.join(dir, this.freeName(dir, name.slice(0, name.length - path.extname(name).length) + ' (clip)' + ext));
+    this.half.add(dest);
     try { return await this.trimFile(src, +start, +end, !!exact, dest, onPct, owner); }
-    catch (e) { try { fs.rmSync(dest, { force: true }); } catch (x) {} throw e; }
+    catch (e) { try { fs.rmSync(dest, { force: true }); } catch (x) {} throw e; } finally { this.half.delete(dest); }
   }
 }
 

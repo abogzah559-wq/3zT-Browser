@@ -8,26 +8,44 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { ok, report } from './lib/report.mjs';
 
 const { MediaEngine } = createRequire(import.meta.url)('../src/media/engine.js');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), '3zt-tools-')), says = path.join(root, 'says.jsonl'), sleep = ms => new Promise(r => setTimeout(r, ms));
 /* a yt-dlp that writes down how it was called and fails or works as told by the link: need=account (only with it),
-   need=2 (only the second version or a newer one), broken (never), slow */
+   need=2 (only the second version or a newer one), broken (never), slow, long (reading
+   the page takes long), two (a post with two videos), song (only sound), mp3 (it comes, then it takes a while to be made).
+   What it saves holds the link's file=…, for `shell` */
 const tool = v => `#!${process.execPath}
 const fs = require('fs'), path = require('path'), a = process.argv.slice(2), at = n => a[a.indexOf(n) + 1], url = a.includes('--') ? a.at(-1) : JSON.parse(fs.readFileSync(at('--load-info-json'))).asked;
 const cookies = a.includes('--cookies') ? fs.readFileSync(at('--cookies'), 'utf8') : '', q = new URL(url).searchParams;
-fs.appendFileSync(${JSON.stringify(says)}, JSON.stringify({ v: ${v}, url, cookies: /SAPISID/.test(cookies), read: a.includes('-J'), info: a.includes('--load-info-json'), part: a.includes('--download-sections') }) + '\\n');
+fs.appendFileSync(${JSON.stringify(says)}, JSON.stringify({ v: ${v}, url, cookies: /SAPISID/.test(cookies), whose: cookies.split('\\n').slice(1).map(l => l.split('\\t')[0]).join(''), read: a.includes('-J'), waits: at('--retry-sleep'), alone: a.includes('--ignore-config'), info: a.includes('--load-info-json'), part: a.includes('--download-sections') }) + '\\n');
 const no = t => { console.error('ERROR: [test] ' + t); process.exit(1); };
 if (q.get('need') === 'account' && !cookies) no('Private video. Sign in if you have been granted access');
 if (+q.get('need') > ${v} || q.has('broken') || q.has('only') && !a.includes('-J')) no('Unable to download API page');
-if (a.includes('-J')) { console.log(JSON.stringify({ title: 'clip', duration: 5, asked: url, formats: [{ height: 720, vcodec: 'avc1', acodec: 'mp4a', url: 'https://x/', protocol: 'https' }] })); process.exit(0); }
-setTimeout(() => { const f = path.join(at('-P'), 'clip.mp4'); fs.writeFileSync(f, 'video ' + ${v}); console.log('3ZTF ' + f); }, q.has('slow') ? 2500 : 0);
+if (q.has('mp3') && !a.includes('-J')) { console.log('3ZTP 10 10'); for (const t of a.filter(x => /^postprocess:/.test(x))) console.log(t.slice(12)); }
+const names = !q.has('two') ? ['clip'] : at('-I') === '1' ? ['first'] : ['first', 'second'];
+if (a.includes('-J')) { const [one, ...more] = names.map(title => ({ title, duration: 5, formats: [{ height: 720, vcodec: q.has('song') ? 'none' : 'avc1', acodec: 'mp4a', url: 'https://x/', protocol: 'https' }] })); setTimeout(() => { console.log(JSON.stringify({ ...(q.has('two') ? { _type: 'playlist', title: 'post', entries: [one, ...more] } : one), asked: url })); process.exit(0); }, q.has('long') ? 3000 : 0); }
+else setTimeout(() => { for (const n of names) { const f = path.join(at('-P'), n + '.mp4'); fs.writeFileSync(f, 'video ' + (q.get('file') || ${v})); console.log('3ZTF ' + f); } }, q.has('slow') ? 2500 : q.has('mp3') ? 300 : 0);
 `;
-const shell = `#!${process.execPath}\nconsole.error('Duration: 00:00:05.00, start\\n Stream #0:0: Video: h264\\n Stream #0:1: Audio: aac'); process.exit(1);\n`;
+/* an FFmpeg that says of a file what is written in it, and is never done with cutting a "film" */
+const shell = `#!${process.execPath}
+const fs = require('fs'), a = process.argv, about = fs.readFileSync(a.includes('-i') ? a[a.indexOf('-i') + 1] : a.at(-1), 'utf8').split(' ')[1], video = 'Stream #0:0: Video: h264', sound = 'Stream #0:1: Audio: aac';
+if (a.includes('-progress')) fs.writeFileSync(a.at(-1), 'a part');
+if (about === 'late' && !a.includes('-i')) return setTimeout(() => console.log('0.0'), 700);
+if (about === 'stuck' || about === 'film') return setTimeout(() => {}, 9e4);
+if (about !== 'silent') console.error((({ nolength: ['Duration: N/A, start', video, sound], page: ['clip.mp4: Invalid data found when processing input'], nothing: ['Duration: 00:00:00.00, start', video], sound: ['Duration: 00:00:05.00, start', sound] })[about] || ['Duration: 00:00:05.00, start', video, sound]).join('\\n ')); process.exit(1);
+`;
+/* a gallery-dl: two photos, the second one much later if the link says "slow" */
+const photos = `#!${process.execPath}
+const fs = require('fs'), a = process.argv.slice(2), put = n => { const f = a[a.indexOf('-D') + 1] + '/' + n; fs.writeFileSync(f, 'photo'); console.log(f); };
+fs.appendFileSync(${JSON.stringify(says)}, JSON.stringify({ photos: true, alone: a.includes('--config-ignore') }) + '\\n');
+put('1.jpg'); setTimeout(() => put('2.jpg'), /slow/.test(a.at(-1)) ? 9000 : 0);
+`;
 const packed = path.join(root, 'packed'); fs.mkdirSync(path.join(packed, 'ffmpeg'), { recursive: true });
 const put = (f, t) => fs.writeFileSync(path.join(packed, f), t, { mode: 0o755 });
-put('yt-dlp', tool(1)); put('gallery-dl', '#!/bin/sh\nexit 1\n'); put('ffmpeg/ffmpeg', shell); put('ffmpeg/ffprobe', shell);
+put('yt-dlp', tool(1)); put('gallery-dl', photos); put('ffmpeg/ffmpeg', shell); put('ffmpeg/ffprobe', shell);
 
 /* where the newest ones are published */
 const web = { yt: tool(1), sum: '', down: false, asked: 0, taken: 0 }, sha = t => crypto.createHash('sha256').update(t).digest('hex');
@@ -35,13 +53,13 @@ const srv = http.createServer((q, r) => {
   if (web.down) { r.writeHead(503); return r.end(); }
   if (web.hang) return void (web.held = [...web.held || [], r]);
   if (q.url === '/sums') { web.asked++; return r.end(`${'0'.repeat(64)}  yt-dlp\n${web.sum || sha(web.yt)}  yt-dlp.exe\n`); }
-  if (q.url === '/yt') { web.taken++; if (web.stall) { r.setHeader('Content-Length', web.yt.length); return r.write(web.yt.slice(0, 50)); } return r.end(web.yt); }
+  if (q.url === '/yt') { web.taken++; if (web.flow) { const go = setInterval(() => r.write(Buffer.alloc(65536)), 20); web.closed = false; return r.on('close', () => { clearInterval(go); web.closed = true; }); } if (web.stall) { r.setHeader('Content-Length', web.yt.length); return r.write(web.yt.slice(0, 50)); } return r.end(web.yt); }
   if (q.url === '/api') return setTimeout(() => r.end(JSON.stringify({ assets: [{ name: 'gallery-dl.exe', browser_download_url: `${at}/g` }, { name: 'SHA256SUMS', browser_download_url: `${at}/gsum` }] })), web.slowPhotos || 0);
-  if (q.url === '/gsum') return r.end(`${sha('#!/bin/sh\nexit 1\n')} gallery-dl.exe\n`);
+  if (q.url === '/gsum') return r.end(`${sha(photos)} gallery-dl.exe\n`);
   r.writeHead(404); r.end();
 });
 await new Promise(done => srv.listen(0, '127.0.0.1', done)); const at = `http://127.0.0.1:${srv.address().port}`;
-const from = { ytdlp: { name: 'yt-dlp.exe', url: at + '/yt', sums: at + '/sums', share: [0, 15] }, gallerydl: { name: 'gallery-dl.exe', api: at + '/api', share: [15, 30] } };
+const from = { ytdlp: { name: 'yt-dlp.exe', url: at + '/yt', sums: at + '/sums' }, gallerydl: { name: 'gallery-dl.exe', api: at + '/api' } };
 let n = 0; const engine = (dir = path.join(root, 'p' + n++), more) => new MediaEngine({ ...more, dir, packedDir: packed, outDir: () => path.join(root, 'out'), fetch, toolsFrom: from });
 const account = [{ name: 'SAPISID', value: 'x', domain: '.youtube.com', path: '/', secure: true }], calls = () => { const t = fs.existsSync(says) ? fs.readFileSync(says, 'utf8').trim() : ''; fs.rmSync(says, { force: true }); return t ? t.split('\n').map(l => JSON.parse(l)) : []; };
 const how = l => l.map(c => (c.read ? 'read' : c.info ? 'known' : 'get') + (c.part ? '-part' : '') + (c.cookies ? '+account' : '') + (c.v > 1 ? ' v' + c.v : '')).join(', ');
@@ -85,7 +103,8 @@ ok('a download of the tool that stands still is given up, and the error is shown
 m.tools.failed = 0; web.hang = true; [x, ms] = await since(() => m.info({ url: YT + '&need=6', cookies: [], key: 1 })); ok('nobody answers: the error does not wait for it', !!x.error && ms < 1500, `${ms} ms`);
 for (const q of web.held || []) q.end(); web.hang = false; await look(m); m.tools.failed = 0; fs.mkdirSync(path.join(T, 'ytdlp.new')); [x, ms] = await since(() => get(m, YT + '&need=6')); fs.rmdirSync(path.join(T, 'ytdlp.new'));
 ok('a tool that cannot be written: the error is shown', x.state === 'error' && ms < 3000, `${ms} ms`);
-await look(m); m.tools.failed = 0; web.slowPhotos = 4000; [x, ms] = await since(() => get(m, YT + '&need=6')); ok('a video does not wait for the photo tool', x.state === 'done' && ms < 3000, `${ms} ms ${x.error}`); web.slowPhotos = 0; await look(m);
+await look(m); m.tools.failed = 0; web.flow = true; fs.mkdirSync(path.join(T, 'ytdlp.new')); await get(m, YT + '&need=6'); await look(m); await sleep(300); fs.rmdirSync(path.join(T, 'ytdlp.new')); ok('... and its connection does not stay open', web.closed === true, String(web.closed)); web.flow = false;
+m.tools.failed = 0; web.slowPhotos = 4000; [x, ms] = await since(() => get(m, YT + '&need=6')); ok('a video does not wait for the photo tool', x.state === 'done' && ms < 3000, `${ms} ms ${x.error}`); web.slowPhotos = 0; await look(m);
 const lost = (await m.startVideo({ url: YT + '&slow', mode: 'video', cookies: [] })).id; await sleep(600); for (const d of fs.readdirSync(m.tmp)) fs.rmSync(path.join(m.tmp, d), { recursive: true, force: true });
 for (let i = 0; i < 160 && m.get(lost).state === 'running'; i++) await sleep(50); ok('its temporary folder is deleted while it downloads: it ends with an error', m.get(lost).state === 'error', `${m.get(lost).state} ${m.get(lost).error || ''}`);
 m.writeCookies = () => { throw new Error('ENOSPC: no space left on device'); }; const full = [await m.startVideo({ url: YT, mode: 'video', cookies: account }), await m.startImages({ url: 'https://www.instagram.com/p/x/', cookies: account })].map(j => m.get(j.id)); delete m.writeCookies;
@@ -97,5 +116,56 @@ const day = d => { const f = path.join(packed, 'yt-dlp'), t = Date.now() / 1000 
 put('yt-dlp', tool(4) + '//'); day(-3); m = engine(dir); await get(m, YT); c = how(calls()); ok('a setup made before the newest one was fetched does not bring an older one back', c === 'get v6', c); m.close();
 put('yt-dlp', tool(4)); day(0); m = engine(dir); await get(m, YT); await look(m); m.close(); calls();
 web.yt = tool(5); old(2 * 3600e3); m = engine(dir); i = await m.info({ url: YT + '&need=2', cookies: [], key: 7 }); ok('the preview works with what is there', i.title === 'clip' && web.asked >= 1); m.close();
+/* ---------- the way into your folder ---------- */
+calls(); m = engine(dir); m.o.outDir = () => path.join(packed, 'yt-dlp', 'films'); r = await get(m, YT); c = how(calls()); ok('a folder that cannot be made is said before anything is downloaded', r.state === 'error' && /mkdir/.test(r.error) && c === '', `${r.state} ${r.error} | ${c}`); m.close();
+{ m = engine(dir); const out = path.join(root, 'films'), real = [fs.renameSync, fs.promises.copyFile], film = path.join(root, 'film.mp4'), there = () => fs.readdirSync(out).sort().join(); fs.mkdirSync(out); m.o.outDir = () => out;
+  // (another disk: there a file cannot be renamed)
+  fs.writeFileSync(film, Buffer.alloc(3e8, 1)); fs.renameSync = (a, b) => { if (path.dirname(a) !== path.dirname(b)) throw Object.assign(new Error('EXDEV'), { code: 'EXDEV' }); real[0](a, b); };
+  let t = Date.now(); fs.copyFileSync(film, film + '2'); const still = Date.now() - t; let last = t = Date.now(), longest = 0; const tick = setInterval(() => { const now = Date.now(); longest = Math.max(longest, now - last); last = now; }, 5);
+  await sleep(50); const to = await m.moveFile(film, out, 'film.mp4'); await sleep(20); clearInterval(tick);
+  ok('a film goes to another disk while the browser goes on', to === path.join(out, 'film.mp4') && fs.statSync(to).size === 3e8 && there() === 'film.mp4' && longest < still / 2, `${there()}, nothing else ran for ${longest} ms; copying takes ${still} ms`);
+  fs.writeFileSync(to, 'video film'); fs.promises.copyFile = async (a, b) => { fs.writeFileSync(b, 'half'); await sleep(700); };
+  const id = (await m.startVideo({ url: YT, cookies: [] })).id; for (let n = 0; n < 200 && !/part/.test(there()); n++) await sleep(20); const during = there(); m.cancel(id); await sleep(900);
+  ok('cancelled while it is copied: nothing of it is left there', during === 'clip.mp4.part,film.mp4' && there() === 'film.mp4' && m.get(id).state === 'cancelled', `${during} | ${there()} | ${m.get(id).state}`);
+  await m.startVideo({ url: YT, cookies: [] }); m.trimExisting(to, { start: 1, end: 3 }).catch(() => {}); for (let n = 0; n < 200 && there().split(',').length < 3; n++) await sleep(20); const two = there(); m.close(); ok('the browser closes meanwhile, and while a film is cut: the same', two === 'clip.mp4.part,film (clip).mp4,film.mp4' && there() === 'film.mp4', `${two} | ${there()}`);
+  [fs.renameSync, fs.promises.copyFile] = real; calls(); }
+{ const said = []; m = engine(dir); m.o.onChange = j => j && said.push(j.stage); r = await get(m, YT + '&mp3', { mode: 'audio' }); ok('while the MP3 is made the row says that the file is being finished', r.state === 'done' && said.includes('') && said.indexOf('finishing') > said.indexOf(''), [...new Set(said)].join()); calls();
+  c = []; for (const u of ['', '&song', '&two']) c.push((await m.info({ url: YT + u, cookies: [], key: 1 })).sound); ok('the preview says when there is only sound', c.join() === 'false,true,false', c.join()); calls(); m.close(); }
+/* ---------- stopped at a bad moment ---------- */
+{ m = engine(dir); const starts = async what => { for (let n = 0; n < 300 && ![...m.procs].some(p => p.spawnfile.includes(what)); n++) await sleep(10); }, out = () => (fs.existsSync(m.outDir()) ? fs.readdirSync(m.outDir()).length : 0), had = out();
+  let id = (await m.startVideo({ url: YT + '&file=late', cookies: [], start: 1, end: 4 })).id; await starts('ffprobe'); m.cancel(id); await sleep(1200);
+  ok('cancelled while its first picture is looked at: it is not saved after that', m.get(id).state === 'cancelled' && out() === had, `${m.get(id).state}, ${out() - had} new`);
+  id = (await m.startImages({ url: 'https://www.instagram.com/p/slow/', cookies: account })).id; for (let n = 0; n < 300 && !m.get(id).items.length; n++) await sleep(10); const at = path.dirname(path.dirname(m.get(id).items[0].file)); m.cancel(id); await sleep(400);
+  ok('photos that were cancelled do not stay on the disk', /3zt-media/.test(at) && !fs.existsSync(at), at); calls();
+  m.info({ url: YT + '&long', cookies: account, key: 1 }).catch(() => {}); for (let n = 0; n < 300 && !fs.existsSync(says); n++) await sleep(10); m.close(); await sleep(700); c = how(calls());
+  ok('the browser closes while a link is read: it is not read again, and no cookies are left', c === 'read v6' && !fs.existsSync(m.tmp), `${c} | ${fs.existsSync(m.tmp) ? fs.readdirSync(m.tmp, { recursive: true }) : ''}`); fs.rmSync(m.tmp, { recursive: true, force: true }); }
+/* ---------- what came is looked at ---------- */
+m = engine(dir); const kept = async (file, o) => { const j = await get(m, `${YT}&file=${file}`, o); return j.state === 'done' && fs.existsSync(j.file) ? 'kept' : j.error; };
+ok('a video that does not say how long it is is kept', await kept('nolength') === 'kept'); ok('so is one FFmpeg says nothing about: the download is trusted then', await kept('silent') === 'kept');
+{ const real = setTimeout; globalThis.setTimeout = (f, ms, ...a) => real(f, ms === 15000 ? 700 : ms, ...a); c = await kept('stuck'); globalThis.setTimeout = real; ok('and one FFmpeg does not get through in time', c === 'kept', c); }
+c = [await kept('nothing'), await kept('page'), await kept('sound'), await kept('sound', { mode: 'audio' })].join(); ok('an empty one, a page and one without a picture are not; sound is when it was asked for', c === 'empty,no-picture,no-picture,kept', c); calls();
+i = await m.info({ url: YT + '&two', cookies: [], key: 1 }); r = await get(m, YT + '&two', { infoId: i.infoId }); const r2 = await get(m, YT + '&two');
+ok('a post with two videos: the first is shown, and it is the one that is saved', i.title === 'first' && i.duration === 5 && [r, r2].every(j => /^first/.test(j.name)), [i.title, r.name, r2.name].join());
+const post = async url => { const { id } = await m.startImages({ url, cookies: account }); for (let n = 0; n < 200 && m.get(id).state === 'running'; n++) await sleep(20); return m.get(id); };
+r = await post('https://www.instagram.com/p/x/'); ok('the photos of a post are found', r.state === 'done' && r.items.length === 2, `${r.state} ${r.error} ${(r.items || []).length}`); m.close();
+c = calls(); ok('what the same tools are told to do elsewhere on this computer, by a settings file, changes nothing here', c.length === 4 && c.every(x => x.alone), JSON.stringify(c.map(x => x.alone)));
+c = c.filter(x => !x.read && !x.photos); ok('a lost connection is waited for, longer each time (the tool alone uses up all its tries at once)', c.length === 2 && c.every(x => x.waits === 'exp=1:20'), JSON.stringify(c.map(x => x.waits)));
+/* ---------- Windows' own programs are started by their full name ---------- */
+{ const cp = createRequire(import.meta.url)('node:child_process'), started = [], was = [cp.execFile, cp.execFileSync, process.platform], win = v => Object.defineProperty(process, 'platform', { value: v }), file = createRequire(import.meta.url).resolve('../src/media/engine.js'), cache = createRequire(import.meta.url).cache;
+  cp.execFile = cp.execFileSync = f => started.push(f); win('win32'); delete cache[file]; const W = createRequire(import.meta.url)(file).MediaEngine; for (const wait of [false, true]) W.prototype.killTree({ pid: 1, exitCode: null }, wait); [cp.execFile, cp.execFileSync] = was; win(was[2]);
+  ok('a tool is stopped with the program of Windows, by its full name', started.length === 2 && started.every(f => /System32.taskkill\.exe$/.test(f)), started.join()); }
+/* ---------- which pages show the button in the address bar ---------- */
+{ const { knownMediaPage } = createRequire(import.meta.url)('../src/media/detect.js'), I = 'https://www.instagram.com/', C = 'https://soundcloud.com/';
+  const yes = [I + 'p/Cx1_-a/', I + 'somebody/p/Cx1/', I + 'somebody/reel/Cx1/?hl=en', I + 'stories/somebody/123/', C + 'somebody/a-song', C + 'you-and-me/a-song', C + 'searchlight/a-song', 'https://youtu.be/abcdefghijk'], no = [I, I + 'somebody/', I + 'somebody/reels/?hl=en', I + 'explore/', C + 'search/sounds?q=x', C + 'search?q=a/b', C + 'you/likes', C + 'discover/sets/x', C + 'somebody'];
+  const wrong = [...yes.filter(u => !knownMediaPage(u)), ...no.filter(knownMediaPage)]; ok('a post opened from a profile counts, a search page does not', !wrong.length, wrong.join(' ')); }
+/* ---------- the window behind it (downloaderwin.js, with a stand-in for Electron): whose cookies go along ---------- */
+{ const need = createRequire(import.meta.url), Module = need('node:module'), load = Module._load, doors = {}, sites = ['youtube.com', 'facebook.com', 'x.com', 'reddit.com', 'tiktok.com', 'notx.com'];
+  const session = { cookies: { get: async () => sites.map(s => ({ ...account[0], domain: '.' + s })) } }, on = () => {}, wc = { id: 7, on, send: on, setWindowOpenHandler: on, session };
+  const electron = { app: { getPath: n => path.join(root, n), isPackaged: true, getVersion: () => '0', on }, BrowserWindow: class { webContents = wc; isDestroyed() { return false; } once() {} on() {} loadFile() {} }, screen: { getPrimaryDisplay: () => ({ workAreaSize: { height: 900 } }) }, session: { defaultSession: session }, net: {}, shell: {}, dialog: {}, ipcMain: { on, handle: (k, f) => { doors[k] = f; } } };
+  process.resourcesPath = path.join(root, 'res'); fs.mkdirSync(process.resourcesPath); fs.symlinkSync(packed, path.join(process.resourcesPath, 'tools')); Module._load = (k, ...a) => (k === 'electron' ? electron : load(k, ...a));
+  const W = need('../src/downloaderwin.js')({ wins: [], quitting: () => false, isDownloads: () => false }); Module._load = load; W.setup(); W.open('');
+  const page = { sender: wc, senderFrame: { url: pathToFileURL(need.resolve('../src/newtab/media.html')).href } }, went = {}; calls();
+  for (const u of ['https://youtu.be/x?need=account', 'https://fb.watch/x/', 'https://twitter.com/a/status/1', 'https://redd.it/x', 'https://vm.tiktok.com/x/', 'https://m.youtube.com/watch?v=x&need=account', 'https://t.co/x']) { await doors['media:info'](page, u); went[new URL(u).host] = calls().pop().whose; }
+  ok('a short link goes with the account of the site it leads to, and with no other', JSON.stringify(went) === JSON.stringify({ 'youtu.be': '.youtube.com', 'fb.watch': '.facebook.com', 'twitter.com': '.x.com', 'redd.it': '.reddit.com', 'vm.tiktok.com': '.tiktok.com', 'm.youtube.com': '.youtube.com', 't.co': '' }), JSON.stringify(went)); }
 srv.close(); fs.rmSync(root, { recursive: true, force: true });
 process.exit(report('media tools'));

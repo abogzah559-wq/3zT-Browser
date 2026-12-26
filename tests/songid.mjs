@@ -46,6 +46,16 @@ const r = await fake.ensure(async () => { got++; return new Response(okBody(), {
 ok('a download with the wrong checksum is refused', /checksum/.test(r) && !fake.check(), r);
 ok('nothing is left behind after a refused download', !fs.existsSync(fake.root()) && (fs.existsSync(fake.dir) ? fs.readdirSync(fake.dir).length === 0 : true));
 
+// a server that takes the connection and then says nothing: the button is free again after a while
+{ const http = await import('http'), held = [], srv = http.createServer((q, r) => { held.push(r); }); await new Promise(done => srv.listen(0, '127.0.0.1', done));
+  const slow = new S.SongId(path.join(tmp, 'slow')); slow.patience = 400; const t = Date.now();
+  const e = await Promise.race([slow.ensure((u, o) => fetch(`http://127.0.0.1:${srv.address().port}/`, o)).then(() => 'ok', e => e.name), new Promise(r => setTimeout(() => r('still waiting'), 4000))]);
+  ok('a server that never answers is not waited for without end', e === 'TimeoutError' && !slow.busy, `${e} after ${Date.now() - t} ms`); srv.closeAllConnections(); srv.close(); }
+// the worker's minute is over and the button is pressed at that moment: the end of the old one is not the end of the new one
+{ const two = new S.SongId(path.join(tmp, 'two')), lib = path.join(two.root(), 'shazam-api', 'dist'); two.check = () => true; fs.mkdirSync(lib, { recursive: true });   // (a library that answers at once)
+  fs.writeFileSync(path.join(lib, 'algorithm.js'), 'exports.SignatureGenerator = class { getSignature() { return 1; } };'); fs.writeFileSync(path.join(lib, 'api.js'), 'exports.Endpoint = class { headers() { return {}; } formatAndSendRecognizeRequest() { return this.sendRecognizeRequest("u", "b"); } };');
+  await two.request(tone, 'UTC'); two.stopWorker(); const r = await two.request(tone, 'UTC').then(x => x.url, e => e.message); ok('a new worker outlives the end of the old one', r === 'u' && !!two.worker, r); two.stopWorker(); }
+
 // 4. the worker (a local copy of the library, files not checked)
 async function workerTest(sid, label) {
   const t0 = Date.now();

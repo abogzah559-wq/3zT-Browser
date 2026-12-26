@@ -1,17 +1,18 @@
-// The window buttons, the clock and the date of the new tab page, and the list of the AI button: where they are and what
-// they do, in Arabic and English, in windows of three sizes and at three display scales. The clock and the date are
+// The window buttons, the clock and the date of the new tab page, the list of the AI button, and the downloader's page: where
+// they are and what they do, in Arabic and English, in windows of three sizes and at three display scales. The clock and the date are
 // judged from pictures of the page, each alone in it, not from what the page's own code says.
-//   node tests/looks.mjs <3zT.exe | electron> [app folder]      LOOKS_ONLY buttons,clock,ai
+//   node tests/looks.mjs <3zT.exe | electron> [app folder]      LOOKS_ONLY buttons,clock,ai,downloader
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { sleep, poll, freshProfile, launch, connect, shot, OUT } from './lib/browser.mjs';
 import { pixels } from './lib/png.mjs';
 import { ok, report } from './lib/report.mjs';
 
-const [exe, ...app] = process.argv.slice(2), ONLY = (process.env.LOOKS_ONLY || 'buttons,clock,ai').split(','), WIN = process.platform === 'win32';
+const [exe, ...app] = process.argv.slice(2), ONLY = (process.env.LOOKS_ONLY || 'buttons,clock,ai,downloader').split(','), WIN = process.platform === 'win32';
 const SIZES = [[800, 600], [1366, 768], [1920, 1080]], SCALES = [1, 1.25, 1.5], LANGS = ['ar', 'en'];
-const srv = http.createServer((q, r) => { r.setHeader('Content-Type', 'text/html'); r.end('<title>page</title><p>a page</p>'); });
+const srv = http.createServer((q, r) => { if (q.url.startsWith('/src/')) return ownPage(q, r); r.setHeader('Content-Type', 'text/html'); r.end('<title>page</title><p>a page</p>'); });
 await new Promise(done => srv.listen(0, '127.0.0.1', done)); const PAGE = `http://127.0.0.1:${srv.address().port}/`;
 const dir = freshProfile({ 'settings.json': { lang: 'ar', restoreTabs: true, bounds: { x: 30, y: 30, width: 900, height: 600 } } });
 const start = () => launch({ exe, app: app[0], profile: dir, port: 9451, args: JSON.parse(process.env.E2E_ARGS || '[]') });
@@ -198,6 +199,53 @@ async function ai() {
   c = await page(); ok('the choice is still there after a restart', (await st())[2] === '✦ Google AI', String(await st())); c.close();
 }
 
-for (const [name, run] of Object.entries({ buttons, clock, ai })) if (ONLY.includes(name)) await run();
+/* ---------- the downloader's page: this source's own, with a browser behind it that answers what the test says (F) ---------- */
+const STAND = `<script>window.F = { jobs: [], info: {}, asked: [], on: {} }; window.tzt = new Proxy({}, { get: (o, k) => k === 'mediaList' ? async () => ({ jobs: structuredClone(F.jobs), tools: {}, folder: '' }) : k === 'mediaInfo' ? async u => F.info[u] || { error: 'no-info' }
+  : k === 'getLang' ? async () => 'ar' : k === 'mediaTake' ? async () => null : /^on/.test(k) ? f => { F.on[k] = f; } : async (...a) => { F.asked.push(k + ' ' + JSON.stringify(a)); return { id: 'new' }; } });</script>`;
+function ownPage(q, r) {
+  const f = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', path.normalize(q.url.split(/[?#]/)[0])), type = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp' }[path.extname(f)];
+  if (!type || !fs.existsSync(f)) { r.writeHead(404); return r.end(); }
+  r.setHeader('Content-Type', type + (type.startsWith('text') ? '; charset=utf-8' : '')); r.end(type === 'text/html' ? fs.readFileSync(f, 'utf8').replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, STAND) : fs.readFileSync(f));
+}
+async function downloader() {
+  await b.go(PAGE + 'src/newtab/media.html'); const c = await connect(await b.find(u => u.startsWith(PAGE + 'src/'), 40)); await poll(() => c.ev(`typeof speak === 'function' && !!F.on.onLang`), 15000); await size(c, [620, 820], 1);
+  const V = 'https://www.youtube.com/watch?v=x', S = 'https://soundcloud.com/a/b', P = 'https://www.tiktok.com/@a/photo/7333434838539111712', now = `[mode, !document.getElementById('cut').hidden].join()`;
+  await c.ev(`F.info = { '${V}': { title: 'a film', duration: 60, heights: [720], infoId: 'i' }, '${S}': { title: 'a song', duration: 60, sound: true, infoId: 's' } }, 1`);
+  const link = async u => { await c.ev(`F.on.onMediaUrl('${u}'), 1`); await sleep(200); return c.ev(now); }, seen = [];
+  for (const u of [V, P, V, S, V]) seen.push(await link(u)); ok('photos and sound switch the kind of download by themselves, and the next video switches it back', seen.join(' ') === 'video,true images,false video,true audio,true video,true', seen.join(' '));
+  await c.ev(`document.getElementById('m-audio').click(), 1`); const mine = []; for (const u of [P, S, V]) mine.push(await link(u)); ok('... to the kind you chose yourself', mine.join(' ') === 'images,false audio,true audio,true', mine.join(' '));
+  const times = await c.ev(`[59.94, 59.97, 3599.96, 0, 65.25].map(fmt).join()`); ok('a time never says 60 seconds', times === '0:59.9,1:00.0,1:00:00.0,0:00.0,1:05.3', times);
+  // a long film started first, then three short ones, and a post whose photos wait to be picked: a new list comes several times a second while something runs
+  const press = async (sel, held) => { const [x, y] = JSON.parse(await c.ev(`(r => JSON.stringify([r.x + r.width / 2, r.y + r.height / 2]))(document.querySelector('${sel}').getBoundingClientRect())`)); for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) { await c.send('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 }); if (type === 'mousePressed') await sleep(held); } };
+  await c.ev(`F.jobs = ['s3', 's2', 's1', 'film', 'post'].map(id => ({ id, kind: id === 'post' ? 'images' : 'video', url: 'https://x.test/' + id, title: id, stage: '', state: id === 'film' ? 'running' : 'done', pct: id === 'film' ? 1 : 100, items: id === 'post' ? Array.from({ length: 60 }, (_, i) => ({ i, name: i + '.jpg', type: 'image', file: '/none/' + i + '.jpg' })) : undefined })),
+    window.tick = setInterval(() => { F.jobs.find(j => j.id === 'film').pct += 0.5; F.on.onMedia(); }, 60), 1`); await sleep(300);
+  const names = () => c.ev(`[...document.querySelectorAll('.job .nm')].map(x => x.textContent).join()`), shown = await names(); ok('what still runs, or has photos to pick from, stays in the list however many came after it', shown === 's3,s2,s1,film,post', shown);
+  await c.ev(`window.all = F.jobs, F.jobs = F.jobs.filter(j => !/^s/.test(j.id)), 1`); await sleep(200);
+  const film = `document.querySelector('[data-j=film]')`, bar1 = await c.ev(`${film}.querySelector('.st').textContent + getComputedStyle(${film}.querySelector('.pb i')).getPropertyValue('--p')`); await c.ev(`F.asked.length = 0, ${film}.scrollIntoView(), 1`); for (let i = 0; i < 12; i++) { await press('[data-m=cancel]', 100); await sleep(30); }
+  const got = await c.ev(`F.asked.filter(x => /mediaCancel/.test(x)).length`), bar2 = await c.ev(`${film}.querySelector('.st').textContent + getComputedStyle(${film}.querySelector('.pb i')).getPropertyValue('--p')`); ok('while something downloads every press on its button arrives, and its row goes on', got === 12 && bar1 !== bar2, `${got} of 12, ${bar1} → ${bar2}`);
+  await c.ev(`document.querySelector('.gal').scrollIntoView(), document.querySelector('.gal').scrollTop = 300, 1`); await sleep(300); const picked = () => c.ev(`[document.querySelector('.gal').scrollTop, document.querySelectorAll('.tile.on').length, document.querySelector('.galbar .pri').textContent.replace(/\\D/g, '')].join()`), p1 = await picked();
+  const at = await c.ev(`(g => [...document.querySelectorAll('.tile')].find(t => t.getBoundingClientRect().top > g.top + 5).dataset.i)(document.querySelector('.gal').getBoundingClientRect())`); await press(`.tile[data-i="${at}"]`, 60); await sleep(200); const p2 = await picked();
+  await press('[data-m=none]', 60); const p3 = await picked(); ok('the photos of a post stay where you scrolled them, also when you pick one', p1 === '300,60,60' && p2 === '300,59,59' && p3 === '300,0,0', [p1, p2, p3].join(' | '));
+  await c.ev(`clearInterval(tick), F.jobs = all, F.on.onMedia(), 1`); await sleep(200); await c.ev(`F.jobs = all.filter(j => j.id !== 's2'), F.on.onMedia(), 1`); await sleep(200); const left = await names(); await c.ev(`F.jobs = [{ ...F.jobs[0], id: 'new', title: 'new' }, ...F.jobs], F.on.onMedia(), 1`); await sleep(200); const more = await names(); await c.ev(`F.jobs = [], F.on.onMedia(), 1`); await sleep(200);
+  ok('rows come and go in their order', left === 's3,s1,film,post' && more === 'new,s3,s1,film,post' && await names() === '' && await c.ev(`getComputedStyle(document.getElementById('mjobs')).display`) === 'none', [left, more].join(' | '));
+  // what is said when it fails: the right reason, and all of it can be read
+  const TOLD = { 'ERROR: [youtube] x: Requested format is not available. Use --list-formats for a list of available formats': /Update download tools/, 'ERROR: [TikTok] 7404040404040404040: Unable to extract webpage video data': /^Could not download this/,
+    'ERROR: [generic] x: Unable to download webpage: HTTP Error 404: Not Found (caused by <HTTPError 404: Not Found>)': /removed/, 'ERROR: [youtube] x: Video unavailable. This video has been removed by the uploader': /removed/, "ENOSPC: no space left on device, copyfile 'C:\\a.mp4' -> 'D:\\a.mp4.part'": /room on the disk/,
+    'ERROR: unable to write data: [Errno 28] No space left on device': /room on the disk/, "ENOENT: no such file or directory, mkdir 'E:\\private video films'": /save folder/, 'ERROR: [youtube] x: Private video. Sign in if you have been granted access to this video': /signed in/ };
+  await c.ev(`F.on.onLang('en'), 1`); const wrong = []; for (const [e, want] of Object.entries(TOLD)) { const said = await c.ev(`explain(${JSON.stringify(e)})`); if (!want.test(said)) wrong.push(`${e.slice(0, 60)}: ${said}`); }
+  ok('an error is explained by its own reason', !wrong.length, wrong.join(' | '));
+  await c.ev(`F.on.onMediaUrl('https://www.tiktok.com/foryou'), 1`); await sleep(200); const feed = await c.ev(`[document.getElementById('perrT').textContent, document.getElementById('perrD').hidden].join()`); ok('the front page of TikTok: what to do is said at once', /^This is TikTok's feed.*,true$/.test(feed), feed);
+  const cutOff = []; for (const lang of LANGS) { await c.ev(`F.on.onLang('${lang}'), F.jobs = ["Sign in to confirm you're not a bot", 'Private video', 'Requested format', 'x'].map((error, i) => ({ id: 'e' + i, kind: 'video', url: 'https://x.test/', title: 'film', state: 'error', error, pct: 0 })), F.on.onMedia(), 1`); await sleep(300);
+    cutOff.push(...JSON.parse(await c.ev(`JSON.stringify([...document.querySelectorAll('.job .st')].filter(e => e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight + 1).map(e => e.textContent))`))); await shot(c, 'looks-downloader-' + lang); }
+  ok('all of it can be read in the row', !cutOff.length, cutOff.join(' | '));
+  c.close();
+  // the "Paste" button, in the window itself
+  await b.go('3zt://downloads'); const dp = await connect(await b.find('downloads.html', 40)); await sleep(800); await dp.ev('tzt.mediaWindow(), 1'); dp.close();
+  const w = await connect(await b.find(u => u.startsWith('file:') && u.includes('newtab/media.html'), 40)); await poll(() => w.ev(`typeof preview === 'function'`), 15000); await w.send('Page.bringToFront'); await sleep(500);
+  await w.ev(`navigator.clipboard.writeText('not-a-link ' + 7 * 6)`, true); const [x, y] = JSON.parse(await w.ev(`(r => JSON.stringify([r.x + r.width / 2, r.y + r.height / 2]))(document.getElementById('mpaste').getBoundingClientRect())`));
+  for (const type of ['mousePressed', 'mouseReleased']) await w.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }); const box = await poll(() => w.ev(`document.getElementById('murl').value`), 5000, 100); ok('"Paste" puts in what was copied', box === 'not-a-link 42', String(box)); await w.ev('window.close(), 1'); w.close();
+}
+
+for (const [name, run] of Object.entries({ buttons, clock, ai, downloader })) if (ONLY.includes(name)) await run();
 await b.stop(); srv.close();
 process.exit(report('looks'));

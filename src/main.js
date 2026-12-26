@@ -1068,6 +1068,7 @@ function setupPermissions(ses) {
     const cb = ok => { if (ok && (permission === 'media' || permission === 'display-capture')) { const ct = tabOf(wc); if (ct) ct.capture = true; } cb0(ok); };
     if (PERM.ALWAYS.has(permission)) return cb(true);
     if (wc && songRec.has(wc.id)) return cb(permission === 'media');   // the music button's own listener (sound of one tab)
+    if (permission === 'clipboard-read' && wc && MEDIA.windowOf(wc)) return cb(true);   // the downloader's "Paste" button
     const kinds = PERM.kindsOf(permission, details);
     if (!kinds.length) return cb(false);                    // anything else sensitive: no
     const origin = PERM.originOf((details && details.requestingUrl) || (wc && wc.getURL()));
@@ -1600,7 +1601,7 @@ async function songListen(t) {
   const target = t.view.webContents;
   const sid = songLib();
   // the library (first use only: downloaded and checked) while the listener starts
-  const lib = sid.ensure(u => net.fetch(u, { cache: 'no-store' }));
+  const lib = sid.ensure((u, o) => net.fetch(u, { ...o, cache: 'no-store' }));
   lib.catch(() => {});
   const rec = new BrowserWindow({
     show: false, width: 200, height: 100, skipTaskbar: true, focusable: false, paintWhenInitiallyHidden: false,
