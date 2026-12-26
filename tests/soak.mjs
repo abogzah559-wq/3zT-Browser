@@ -24,7 +24,7 @@ const real = GLOBAL.slice(0, 60).flatMap((u, i) => (ARABIC[i] ? [u, ARABIC[i]] :
 
 let empty = 0;
 if (MINUTES >= 180) {
-  execFileSync(process.execPath, ['tests/left.mjs', 'blank', side.dir], { stdio: 'inherit', env: { ...process.env, NAME: 'empty', TIMES: 2 } });
+  execFileSync(process.execPath, ['tests/left.mjs', 'blank', side.dir], { stdio: 'inherit', env: { ...process.env, NAME: 'empty', TIMES: 2, MINUTES: '' } });
   empty = JSON.parse(fs.readFileSync(path.join(OUT, 'left-empty.json'), 'utf8')).all.find(x => x.name === 'closed').total;
 }
 fs.rmSync(LOG, { force: true });

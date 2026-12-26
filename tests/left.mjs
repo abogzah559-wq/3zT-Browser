@@ -2,7 +2,7 @@
 //
 //   node tests/left.mjs <3zt | blank | chrome> <folder: see tests/measure.mjs>
 //
-// The session of tests/soak.mjs, TIMES rounds of it (default 3), in 3zT, in Electron with nothing of ours or in Chrome.
+// The session of tests/soak.mjs, TIMES rounds of it (default 3) or MINUTES long, in 3zT, in Electron with nothing of ours or in Chrome.
 // Read at the start and two minutes after everything was closed: each process, what is open, what Chromium itself says it
 // keeps (its memory-infra report) and, of 3zT, all that JavaScript holds in the main process and in the bar.
 // FLUSH: names of the ways to give memory back that are then tried, one after the other (tests/lib/probe/main.js).
@@ -17,7 +17,7 @@ import { sidesOf, probe } from './lib/sides.mjs';
 import { open3zt, openBlank, openChrome, round } from './lib/session.mjs';
 import { summary, grown } from './lib/heap.mjs';
 
-const [what, folder] = process.argv.slice(2), TIMES = +process.env.TIMES || 3, KIND = process.env.PROFILE || 'clean', QUICK = +process.env.QUICK || 1, NAME = process.env.NAME || `${what}-${KIND}`;
+const [what, folder] = process.argv.slice(2), TIMES = +process.env.TIMES || 3, MINUTES = +process.env.MINUTES || 0, KIND = process.env.PROFILE || 'clean', QUICK = +process.env.QUICK || 1, NAME = process.env.NAME || `${what}-${KIND}`;
 const [side] = sidesOf([folder]), site = await startSite(), dir = path.join(profileDir(), 'left'), args = (process.env.SWITCHES || '').split(' ').filter(Boolean);
 const chrome = process.env.CHROME || [`${process.env.ProgramFiles}/Google/Chrome/Application/chrome.exe`, '/usr/bin/google-chrome'].find(f => fs.existsSync(f));
 await makeProfile(what === 'chrome' ? 'clean' : KIND, { dir, active: KIND === 'heavy' ? site.url + '/p0' : '', settings: { dlAsk: false } });
@@ -60,7 +60,8 @@ const shots = async when => what !== '3zt' ? null : { main: (await probe('heap&f
 
 const all = [], st = { at: 0, round: 0, left: [], still: [], woken: 0 };
 await sleep(70000 / QUICK); all.push(await read('start')); const s0 = process.env.HEAP ? await shots('start') : null; await sleep(5000);
-for (let i = 0; i < TIMES; i++) { await round(app, site, st, { quick: QUICK }); all.push(await read(`round ${i + 1}`, false)); }
+const begun = Date.now(), over = () => MINUTES > 0 && Date.now() - begun > MINUTES * 60000;
+for (let i = 0; MINUTES ? !over() : i < TIMES; i++) { await round(app, site, st, { over, quick: QUICK }); all.push(await read(`round ${i + 1}`, false)); }
 for (let i = 0; i < 5; i++) { const l = (await app.ids()).slice(1); if (!l.length) break; for (const x of l) await app.close(x); await sleep(3000); }
 await sleep(120000 / QUICK); all.push(await read('closed'));
 for (const how of (process.env.FLUSH || '').split(',').filter(Boolean)) {
