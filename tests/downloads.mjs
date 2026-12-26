@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import Module, { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
+import vm from 'node:vm';
 import { ok, report } from './lib/report.mjs';
 
 const require = createRequire(import.meta.url), load = Module._load, dir = fs.mkdtempSync(path.join(os.tmpdir(), '3zt-downloads-'));
@@ -138,4 +139,8 @@ const later = r => { dl.live.delete(r.id); dl.ariaLive.delete(r.id); r.state = '
   ok('a name that is too long keeps its ending', named(`attachment; filename*=UTF-8''${encodeURIComponent(long)}.pdf`).endsWith('.pdf') && named(`attachment; filename="${'a'.repeat(300)}.docx"`).length === 200);
   ok('a name in the letters of old Windows', named("attachment; filename*=windows-1256''%E3%E1%DD.pdf") === 'ملف.pdf', named("attachment; filename*=windows-1256''%E3%E1%DD.pdf"));
   ok('a name written the way of e-mails', named(`attachment; filename="=?UTF-8?B?${b64}?=.pdf"`) === 'تقرير السنة.pdf' && named('attachment; filename="=?utf-8?Q?=D9=85=D9=84=D9=81_1?= =?utf-8?Q?=2Epdf?="') === 'ملف 1.pdf', named(`attachment; filename="=?UTF-8?B?${b64}?=.pdf"`)); }
+/* what a row says, in the bar and on the page */
+{ let row = {}; try { row = vm.runInNewContext(`const L = (ar, en) => en; ${fs.readFileSync(new URL('../src/ui/dlrow.js', import.meta.url), 'utf8')}; ({ dlWhy, dlNext })`); } catch (e) {} const next = r => row.dlNext && row.dlNext(r), stopped = { state: 'interrupted', received: 5 };
+  ok('a full disk is called that', !!row.dlWhy && /room/.test(row.dlWhy({ ...stopped, torn: true })) && /stopped/.test(row.dlWhy(stopped)));
+  ok('what is offered: going on, or starting over', [stopped, { ...stopped, received: 0 }, { ...stopped, canResume: false }, { state: 'cancelled' }].map(next).join() === 'resume,retry,retry,retry'); }
 clearInterval(dl.ariaTimer); fs.rmSync(dir, { recursive: true, force: true }); process.exit(report('downloads'));

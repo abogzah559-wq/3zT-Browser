@@ -216,14 +216,14 @@ const BIG = Buffer.alloc(3 * 1024 * 1024, 7);
 const HUGE = Buffer.alloc(12 * 1024 * 1024); for (let i = 0; i < HUGE.length; i += 4) HUGE.writeUInt32LE(i, i);
 const SLOWBIG = Buffer.alloc(24 * 1024 * 1024); for (let i = 0; i < SLOWBIG.length; i += 4) SLOWBIG.writeUInt32LE(i ^ 0x5a5a5a5a, i);
 // sends `buf` (from `from`) in pieces, `rate` bytes a second, honouring Range
-function trickle(q, r, buf, name, rate) {
+function trickle(q, r, buf, name, rate, every = 20) {
   const m = /bytes=(\d+)-(\d*)/.exec(q.headers.range || '');
   const from = m ? +m[1] : 0, to = m && m[2] ? Math.min(+m[2], buf.length - 1) : buf.length - 1;
   const head = { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename="${name}"`, 'Accept-Ranges': 'bytes', ETag: '"' + name + '"', 'Content-Length': to - from + 1 };
   if (m) head['Content-Range'] = `bytes ${from}-${to}/${buf.length}`;
   r.writeHead(m ? 206 : 200, head);
   let at = from; const step = Math.max(16384, Math.round(rate / 50));
-  const t = setInterval(() => { if (at > to) { clearInterval(t); return r.end(); } const n = Math.min(step, to - at + 1); r.write(buf.subarray(at, at + n)); at += n; }, 20);
+  const t = setInterval(() => { if (at > to) { clearInterval(t); return r.end(); } const n = Math.min(step, to - at + 1); r.write(buf.subarray(at, at + n)); at += n; }, every);
   r.on('close', () => clearInterval(t));
 }
 const dlHits = {};
@@ -272,6 +272,7 @@ window.bigPost = () => { const f = document.createElement('form'); f.method = 'p
       if (u.pathname === '/big') return trickle(q, r, HUGE, 'big.bin', 3 * 1024 * 1024);
       if (u.pathname === '/bigslow') return trickle(q, r, SLOWBIG, 'bigslow.bin', 1024 * 1024);
       if (u.pathname === '/twice') return trickle(q, r, SLOWBIG, 'twice.bin', 512 * 1024);
+      if (u.pathname === '/smallslow') return trickle(q, r, BIG, 'smallslow.bin', 0, 80);
       if (u.pathname === '/bigpost') return q.method === 'POST' ? trickle(q, r, HUGE, 'bigpost.bin', 3 * 1024 * 1024) : (r.writeHead(405), r.end());
       // a one-time link: the first request gets the file, any other is refused (no Range support either)
       if (u.pathname === '/once') {
@@ -370,6 +371,14 @@ async function downloads() {
       if (p1) await dp.ev(`tzt.dlAct(${JSON.stringify(p1.id)}, 'resume')`);
       const end = p1 && await poll(async () => { const f = await full(p1.id); return f && !f.paused && f.state !== 'progressing' ? f : null; }, 60000);
       ok('a paused big download: its engine ends, and going on later the file is whole', before === 1 && gone && p2.paused && p2.received > 0 && end && end.state === 'completed' && sameFile(end, SLOWBIG) && noParts(end), JSON.stringify([before, !!gone, p2 && [p2.paused, p2.received], end && [end.state, end.error]])); }
+    // the rows while a download runs: only what changed is drawn, so a button that is being pressed stays under the mouse
+    { await page.ev(`bigDl('/smallslow'), 1`, true);
+      const runs = await poll(async () => (await list()).find(x => x.name === 'smallslow.bin' && x.received > 0), 15000), tb = await toolbar();
+      await tb.ev(`$('dlBtn').click(), 1`); await poll(() => tb.ev(`!!document.querySelector('#drop .dli .ab')`), 5000);
+      const watch = (box, row) => `(async () => { const b = document.querySelector('${row} button'), t = () => document.querySelector('${row} :is(.st, .ds)').textContent, said = new Set(); for (const end = Date.now() + 6000; Date.now() < end && said.size < 4;) { said.add(t()); await new Promise(r => setTimeout(r, 100)); } return JSON.stringify({ stays: !!b && b.isConnected, said: said.size, part: +getComputedStyle(document.querySelector('${row} .pb i')).getPropertyValue('--p') }); })()`;
+      const [onPage, inBar] = (await Promise.all([dp.val(watch('#list', `.it[data-id="${runs && runs.id}"]`)), tb.val(watch('#drop', `.dli[data-dlid="${runs && runs.id}"]`))])).map(x => (typeof x === 'string' ? JSON.parse(x) : x || {}));
+      ok('the rows of a running download move on, and their buttons stay the same ones', [onPage, inBar].every(x => x.stays && x.said > 2 && x.part > 0 && x.part < 1), JSON.stringify({ onPage, inBar }));
+      await tb.ev('closeDrop(), 1'); tb.close(); if (runs) await dp.ev(`tzt.dlAct(${JSON.stringify(runs.id)}, 'cancel')`); }
     await page.ev('slowDl(), 1', true);
     const slow = await poll(async () => (await list()).find(x => x.name === 'slow.bin' && x.state === 'progressing'), 15000);
     if (slow) await dp.ev(`tzt.dlAct(${JSON.stringify(slow.id)}, 'cancel')`);

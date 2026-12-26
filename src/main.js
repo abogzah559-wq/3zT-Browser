@@ -1368,17 +1368,17 @@ function setupDownloadIpc() {
   // the bar's download list: this run's downloads only (they leave the list when the browser closes)
   const iconCache = new Kept(200);
   const fileIcon = async r => {
-    if (!r.path || r.state !== 'completed') return '';
-    if (iconCache.has(r.path)) return iconCache.get(r.path);
-    let u = ''; try { if (fs.existsSync(r.path)) { const im = await app.getFileIcon(r.path, { size: 'normal' }); dragIcons.set(r.path, im); u = im.toDataURL(); } } catch (x) {}
-    iconCache.set(r.path, u); return u;
+    if (!r || !r.path || r.state !== 'completed') return '';
+    let u = iconCache.get(r.path) || '';
+    if (!u && fs.existsSync(r.path)) try { const im = await app.getFileIcon(r.path, { size: 'normal' }); dragIcons.set(r.path, im); iconCache.set(r.path, u = im.toDataURL()); } catch (x) {}
+    return u;
   };
   ipcMain.handle('dl:session', async e => {
     if (!uiWin(e) || !dl) return [];
     const part = uiWin(e).private ? uiWin(e).partition : null;
     return Promise.all(dl.sessionList().filter(r => samePart(r, part)).slice(0, 30).map(async r => ({
       id: r.id, name: r.name, state: r.state, paused: !!r.paused, received: r.received || 0, total: r.total || 0, speed: r.speed || 0,
-      canResume: r.canResume !== false, error: r.error === 'proxy' ? r.error : '', exists: r.state === 'completed' && r.path ? fs.existsSync(r.path) : true, icon: await fileIcon(r)
+      canResume: r.canResume !== false, error: r.error === 'proxy' ? r.error : '', torn: r.torn, exists: r.state === 'completed' && r.path ? fs.existsSync(r.path) : true, icon: await fileIcon(r)
     })));
   });
   ipcMain.on('dl:uiAct', (e, id, cmd) => {
@@ -1392,11 +1392,7 @@ function setupDownloadIpc() {
   });
   ipcMain.handle('dl:clear', e => { if (!okPage(e)) return false; dl.clear(); dlNotify({}, 'refresh'); return true; });
   ipcMain.handle('dl:folder', e => { if (okPage(e)) shell.openPath(dl.folder()); return true; });
-  ipcMain.handle('dl:icon', async (e, id) => {
-    if (!okPage(e)) return '';
-    const r = dl.get(id); if (!r || !r.path || !fs.existsSync(r.path)) return '';
-    try { const im = await app.getFileIcon(r.path, { size: 'normal' }); dragIcons.set(r.path, im); return im.toDataURL(); } catch (x) { return ''; }
-  });
+  ipcMain.handle('dl:icon', (e, id) => (okPage(e) ? fileIcon(dl.get(id)) : ''));
 }
 
 /* ---------- passwords ---------- */
