@@ -90,7 +90,7 @@ workflow (the private key exists only in the repository's secrets; the public ke
 browser). The update is installed silently when the browser is closed, and a short note with the release
 notes appears on the next start. *Settings → About → Check for updates* checks immediately. When only 3zT's own code
 changed, the update is its app folder alone (about 4 MB); if that version does not manage to open a window twice in a
-row, the version before it comes back by itself. Version 0.8.0 and copies moved by hand without the installer do not
+row, the version before it comes back by itself. If Windows was shut down with 3zT open, it goes in at the next start. Version 0.8.0 and copies moved by hand without the installer do not
 update: [download the installer](https://github.com/abogzah559-wq/3zT-Browser/releases/latest) once.
 
 **Uninstall** from *Windows Settings → Apps*. The profile in `%APPDATA%\3zT Browser` is kept unless you
@@ -398,7 +398,7 @@ src/
   inject/              scripts injected into Twitch (third-party) and TikTok / Instagram
   vendor/              Readability, tldts, Chrome Web Store support; Autoconsent (added at build time)
 scripts/               build_win.py, fetch_tools.mjs, fetch_autoconsent.mjs, make_app_bundle.py, sign-update.mjs, latest-json.mjs, check-commits.mjs
-tests/                 e2e.mjs, songid.mjs, social.mjs, social-layout.mjs, history.mjs, ytrules.mjs, update-test.mjs, upgrade.mjs, contract.mjs, startup.mjs, adblock.mjs, crx.mjs, dark.mjs, looks.mjs,
+tests/                 e2e.mjs, songid.mjs, social.mjs, social-layout.mjs, history.mjs, stores.mjs, ending.mjs, controls.mjs, ytrules.mjs, updater.mjs, update-test.mjs, upgrade.mjs, contract.mjs, startup.mjs, adblock.mjs, crx.mjs, dark.mjs, looks.mjs,
                        style.mjs, faces.mjs, menus.mjs, frames.mjs, engine.mjs, downloads.mjs,
                        kill.mjs, leaks.mjs, dragging.mjs, rest.mjs, soak.mjs, media-tools.mjs, media-real.mjs, bench.mjs, speed.mjs, resources.mjs, dark-sites.mjs, site-check.mjs, site-report.mjs, fp-check.mjs; lib/ starts and stops browsers for them
 installer/             Inno Setup script, wizard images, in-app release notes (Arabic)
@@ -549,6 +549,7 @@ Everything is stored locally in `%APPDATA%\3zT Browser`:
 | `media\tools\` | The downloader's self-updating copies of yt-dlp and gallery-dl |
 | `logs\3zt.log` | Error log (capped at 1 MB) and YouTube error 151 recoveries, useful for bug reports |
 | `logs\startup.jsonl` | How long the last 30 starts took, step by step (the date, the version, the times, the number of tabs and whether a link opened it; no addresses) |
+| `*.bad` | A settings, tabs or bookmarks file that was damaged and could not be read, kept beside the new one |
 | other files | Chromium's cookies, cache and site storage |
 
 Tab preview images are kept in memory only and are never written to disk.
@@ -630,7 +631,8 @@ folder with an Arabic name. It
     button, finding the parts again after TikTok's names change, nothing moved without a video, and the setting
     ([`tests/social.mjs`](tests/social.mjs) checks the names file, its limits and the copy on GitHub);
 11. tests silent updating with a locally signed fake release ([`tests/update-test.mjs`](tests/update-test.mjs)): the full
-    installer, the light update, an app folder that another program is using, and going back from a version that cannot start;
+    installer, the light update, an app folder that another program is using, a shutdown of Windows with an update waiting,
+    and going back from a version that cannot start;
 12. installs older releases, uses them and lets them update to this version
     ([`tests/upgrade.mjs`](tests/upgrade.mjs)): history, bookmarks, tabs, settings, an extension and a running download
     are compared before and after. The update check of every release so far is also run against this version's files
