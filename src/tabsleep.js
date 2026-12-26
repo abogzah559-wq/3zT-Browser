@@ -22,7 +22,7 @@ module.exports = ({ tabs, destroy, fast, isNewtab, newtab }) => {
     if (!t.view || t.id === t.win.activeId || t.pip) return false;
     const wc = t.view.webContents;
     if (wc.isDestroyed() || wc.isCurrentlyAudible() || wc.isDevToolsOpened()) return false;
-    return !t.capture && !t.dlBusy && !t.typed;
+    return !t.capture && !t.dlBusy && !(t.typed && wc.mainFrame.framesInSubtree.some(f => t.typed.has(f.frameToken)));
   }
   function sleep(t, force) {
     if (!t.view || t.id === t.win.activeId || t.pip) return false;
@@ -31,7 +31,7 @@ module.exports = ({ tabs, destroy, fast, isNewtab, newtab }) => {
     if (!force && !canSleep(t)) return false;
     if (!t.waiting) { t.pages = read(wc); t.trail = short(t.pages); }   // (waiting: it has not opened its page since it slept last)
     destroy(t.view);
-    t.view = null; t.discarded = true; t.loading = false; t.typed = false; t.capture = false; t.dlBusy = 0;
+    t.view = null; t.discarded = true; t.loading = false; t.typed = null; t.capture = false; t.dlBusy = 0;
     t.win.pushState();
     return true;
   }

@@ -297,24 +297,29 @@ function website(page, fold) {
   ipcRenderer.on('tr:start', (e, l) => { language = l; translate(() => language); });
   ipcRenderer.on('tr:stop', () => { language = ''; });
 
-  /* memory saver: a page holding text the user typed and has not sent is not put to sleep (tabsleep.js, canSleep).
-     Only the state change is reported, never the text. */
-  let typed = false;
-  const report = v => { if (v !== typed) { typed = v; try { ipcRenderer.send('tab:typed', v); } catch (e) {} } };
-  const editable = el => !!el && (el.isContentEditable || el.tagName === 'TEXTAREA' ||
-    (el.tagName === 'INPUT' && !/^(button|submit|reset|checkbox|radio|range|color|file|image|hidden|search)$/i.test(el.type)));
-  const empty = el => !(el.isContentEditable ? el.textContent : el.value || '').trim();
-  const filled = new Set();   // fields holding typed text
-  const update = el => {
-    if (empty(el)) filled.delete(el); else filled.add(el);
-    for (const f of filled) if (!f.isConnected) filled.delete(f);
-    report(filled.size > 0);
+}
+
+/* ================= memory saver: a page holding text the user typed and has not sent, or one with such a frame, is not put
+   to sleep (tabsleep.js, canSleep). Only the state change is reported, never the text. ================= */
+if (!(SUB && (CAPTCHA_FRAME || location.protocol === 'about:')) && !readerPage && !internal) {
+  const filled = new Set(); let typed = false;   // fields holding typed text
+  const editable = el => el.isContentEditable || el.tagName === 'TEXTAREA' ||
+    (el.tagName === 'INPUT' && !/^(button|submit|reset|checkbox|radio|range|color|file|image|hidden|search)$/i.test(el.type));
+  const check = () => {
+    for (const f of filled) if (!f.isConnected || !f.ownerDocument.defaultView || !(f.isContentEditable ? f.textContent : f.value || '').trim()) filled.delete(f);
+    if (typed !== filled.size > 0) ipcRenderer.send('tab:typed', typed = !typed);
   };
-  document.addEventListener('input', e => { if (e.isTrusted && editable(e.target)) update(e.target); }, true);
-  document.addEventListener('submit', () => { filled.clear(); report(false); }, true);
-  // chat boxes send on Enter and clear the field from script (no input event): looked at again just after
-  document.addEventListener('keydown', e => {
-    const el = e.target;
-    if (filled.has(el) && e.key === 'Enter' && !e.shiftKey) setTimeout(() => update(el), 400);
-  }, true);
+  const on = {
+    // (the field itself, in a component with a tree of its own too)
+    input: e => { const el = e.composedPath()[0]; if (e.isTrusted && editable(el)) { filled.add(el); check(); } },
+    submit: e => { for (const f of filled) if (f.form === e.target || e.target.contains(f)) filled.delete(f); check(); },
+    // chat boxes send on Enter and clear the field from script (no input event): looked at again just after, and when you leave
+    keydown: e => { if (e.key === 'Enter' && !e.shiftKey && filled.size) setTimeout(check, 400); },
+    visibilitychange: check
+  };
+  const listen = d => { for (const name in on) d.addEventListener(name, on[name], true); };
+  // a frame the page writes itself, as editors do, has no script of ours: it is listened to from here once you are in it
+  const enter = () => { const f = document.activeElement; try { if (f.contentDocument && !f.contentWindow.forFrames) listen(f.contentDocument); } catch (e) {} };
+  const begin = () => { listen(document); addEventListener('blur', enter); };
+  begin(); new MutationObserver(begin).observe(document, { childList: true });   // (a page that writes itself anew loses them)
 }

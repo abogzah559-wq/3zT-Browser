@@ -543,7 +543,7 @@ function makeView(tab, fromOpener) {
   const nav = (e, url, inPage) => {
     if (url && url !== 'about:blank') tab.committed = true;
     if (wc.getURL() === 'view-source:' + url) url = wc.getURL();   // (the event leaves that out)
-    if (!inPage) { tab.failed = false; tab.mediaSeen = false; tab.readerable = false; tab.navSeq = (tab.navSeq || 0) + 1; }   // a new document: it reports its own videos / article again
+    if (!inPage) { tab.failed = false; tab.mediaSeen = false; tab.readerable = false; tab.capture = false; tab.navSeq = (tab.navSeq || 0) + 1; }   // a new document: it reports its own videos / article again
     tab.media = knownMediaPage(url);
     const wasFlush = isNewtab(tab.url);
     tab.url = url; tab.trail = undefined;
@@ -564,7 +564,7 @@ function makeView(tab, fromOpener) {
   wc.on('did-redirect-navigation', popHop);
   wc.on('did-start-navigation', d => {
     popHop(d);
-    if (d.isMainFrame && !d.isSameDocument) { tab.blocked = 0; tab.permDenied = null; tab.typed = false; tab.capture = false; cancelPermissionsOf(tab); tab.win.pushState(); }
+    if (d.isMainFrame && !d.isSameDocument) { tab.blocked = 0; tab.permDenied = null; cancelPermissionsOf(tab); tab.win.pushState(); }
   });
   wc.on('dom-ready', () => { if (isNewtab(tab.url)) wc.send('strip', tab.win.stripH); tab.siteFontKey = null; applySiteFont(tab); translateOnLoad(tab); });
   wc.on('did-navigate-in-page', (e, url, isMain) => { if (isMain) nav(e, url, true); });
@@ -1935,7 +1935,7 @@ function setupIpc() {
   });
   ipcMain.handle('lang:get', () => settings.data.lang);
   ipcMain.handle('tasks:get', e => (internalPage(e) ? taskRows() : null));
-  ipcMain.on('tab:typed', (e, v) => { const t = tabOfWc(e.sender); if (t && e.senderFrame === e.sender.mainFrame) t.typed = v === true; });
+  ipcMain.on('tab:typed', (e, v) => { const t = tabOfWc(e.sender), f = e.senderFrame; if (t && f) (t.typed ||= new Set())[v === true ? 'add' : 'delete'](f.frameToken); });   // (each document has its own: it goes with it)
   ipcMain.handle('tasks:sleep', (e, id) => {
     if (!internalPage(e)) return false;
     const t = allTabs().find(x => x.id === id); if (!t) return false;

@@ -1,0 +1,84 @@
+// What 3zT does beside a website's page: text you are typing keeps its tab awake, the reader view, translation, what a
+// page can read back from a drawing, the eye button of TikTok, a video in the small window.
+//   node tests/pages.mjs <3zT.exe | electron> [app folder]
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { sleep, poll, freshProfile, launch, connect } from './lib/browser.mjs';
+import { ok, report } from './lib/report.mjs';
+import { TT_PAGE } from './lib/tiktok-page.mjs';
+
+const [exe, app] = process.argv.slice(2), LIB = path.join(path.dirname(fileURLToPath(import.meta.url)), 'lib'), SRC = path.join(app || path.join(path.dirname(exe), 'resources', 'app'), 'src');
+const box = '<div id="e" contenteditable style="min-height:80px;border:1px solid"></div>', LONG = 'A long paragraph of an article, with commas, and with many words in it. '.repeat(8);
+const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="green"/></svg>';
+const article = `<article><h1>An article</h1><p>${LONG}</p><img alt="commas" src="/i/w_848,c_limit/a.svg" srcset="/i/w_424,c_limit/a.svg 424w, /i/w_848,c_limit/a.svg 848w" width=640 height=360><p>${LONG}</p>
+  <img alt="tight" src="/i/a.svg" srcset="/i/a.svg 1x,/i/b.svg 2x" width=640 height=360><p>${LONG}</p><img alt="plain" src="/i/a.svg" width=640 height=360><p>${LONG}</p><p>${LONG}</p></article>`;
+/* pages with a box to type in: ed() is the box, then() what happens after typing */
+const TYPED = {
+  plain: `${box}<script>ed = () => e</script>`,
+  component: `<my-box></my-box><script>const r = document.querySelector('my-box').attachShadow({ mode: 'open' }); r.innerHTML = '${box}'; ed = () => r.firstChild</script>`,
+  frame: `<iframe id=f src="/box" width=600 height=200></iframe><script>ed = () => f.contentDocument.getElementById('e')</script>`,
+  'frame of another site': `<iframe id=f width=600 height=200></iframe><script>f.src = 'http://localhost:' + location.port + '/box'</script>`,
+  'frame an editor writes': `<iframe id=f width=600 height=200></iframe><script>const d = f.contentDocument; d.open(); d.write('<body contenteditable></body>'); d.close(); ed = () => d.body</script>`,
+  'frame with its page in it': `<iframe id=f srcdoc="<body contenteditable></body>" width=600 height=200></iframe><script>ed = () => f.contentDocument.body</script>`,
+  'page with a download': `${box}<a id=a href="/file.zip">x</a><script>ed = () => e; then = () => a.click()</script>`,
+  'page with a search': `${box}<form id=s onsubmit="return false"><input name=q></form><script>ed = () => e; then = () => s.requestSubmit()</script>`
+};
+const DONE = {
+  empty: `${box}<script>ed = () => e</script>`,
+  cleared: `<textarea id=e></textarea><script>ed = () => e; then = () => { e.select(); document.execCommand('delete'); }</script>`,
+  sent: `<form id=s onsubmit="return false"><textarea id=e></textarea></form><script>ed = () => e; then = () => s.requestSubmit()</script>`,
+  'frame that is gone': `<iframe id=f src="/box" width=600 height=200></iframe><script>ed = () => f.contentDocument.getElementById('e'); then = () => f.remove()</script>`,
+  'frame that went on': `<iframe id=f src="/box" width=600 height=200></iframe><script>ed = () => f.contentDocument.getElementById('e'); then = () => { f.src = '/next'; }</script>`,
+  'frame an editor took away': `<iframe id=f width=600 height=200></iframe><script>const d = f.contentDocument; d.open(); d.write('<body contenteditable></body>'); d.close(); ed = () => d.body; then = () => f.remove()</script>`,
+  'chat with a button': `${box}<button id=a onclick="e.textContent = ''">send</button><script>ed = () => e; then = () => a.click()</script>`,
+  'page that went on': `${box}<script>ed = () => e; then = () => { document.title = 'left'; location.href = '/next?page%20that%20went%20on'; }</script>`
+};
+const srv = http.createServer((q, r) => {
+  const u = decodeURIComponent(q.url.slice(1)), html = (body, title = u) => { r.setHeader('content-type', 'text/html; charset=utf-8'); r.end(`<!doctype html><meta charset=utf-8><title>${title}</title>${body}`); };
+  if (/^tt\./.test(q.headers.host) && !/clip/.test(u)) return html(TT_PAGE);
+  if (/clip\.mp4/.test(u)) { r.setHeader('content-type', 'video/mp4'); return r.end(fs.readFileSync(path.join(LIB, 'video.mp4'))); }
+  if (/^i\//.test(u)) { if (!/^i\/(w_\d+,c_limit\/)?[ab]\.svg$/.test(u)) { r.statusCode = 404; return r.end(); } r.setHeader('content-type', 'image/svg+xml'); return r.end(svg); }
+  if (u === 'file.zip') { r.setHeader('content-type', 'application/zip'); r.setHeader('content-disposition', 'attachment; filename="file.zip"'); return r.end('PK'); }
+  if (u === 'box') return html(box);
+  if (u.startsWith('next')) return html('next page', u.split('?')[1] || 'next');
+  if (u === 'article' || u === 'spa/article') return html(article, 'An article');
+  if (u === 'spa') return html(`<main id=m>menu</main><script>go = () => { history.pushState({}, '', '/spa/article'); m.innerHTML = ${JSON.stringify(article)}; }; home = () => { history.pushState({}, '', '/spa'); m.innerHTML = 'menu'; }</script>`);
+  // (the page is busy for a while from the moment the browser has looked for a video in it, and the player answers slowly: the browser waits for the page)
+  const slow = (ms, how) => `<script>const all = document.querySelectorAll; let asked = false; document.querySelectorAll = function (s) { if (!asked && /video/.test(s)) { asked = true; ${how}(() => { for (const t = Date.now(); Date.now() - t < ${ms};); }); } return all.apply(this, arguments); }</script>`;
+  if (u === 'video') return html(`<iframe src="http://localhost:${srv.address().port}/player" width=700 height=420 allow="autoplay"></iframe>${slow(4000, 'setTimeout')}`);
+  if (u === 'player') return html(`<video src="/clip.mp4" autoplay muted loop controls width=640></video>${slow(500, '(f => f())')}`);
+  html(TYPED[u] || DONE[u] || 'hello world');
+});
+await new Promise(done => srv.listen(0, '127.0.0.1', done)); const PORT = srv.address().port, SITE = `http://127.0.0.1:${PORT}/`;
+
+// (the memory saver's shortest time in the settings is five minutes: here three seconds. The translator is never there)
+const profile = freshProfile({ 'settings.json': { restoreTabs: false, bookmarksImported: true, favImported: true, ntpImported: true, lang: 'en', dlAsk: false, memorySaverMin: 0.05 } });
+const b = launch({ exe, app, port: 9485, args: ['--host-resolver-rules=MAP translate.googleapis.com ~NOTFOUND', ...JSON.parse(process.env.E2E_ARGS || '[]')], env: { TZT_E2E: '1' }, profile, log: 'pages.log' });
+await b.firstPage(); await sleep(3000);
+const tb = await b.toolbar(), tabs = () => tb.ev(`JSON.stringify(S.tabs.map(t => ({ id: t.id, title: t.title, asleep: !!t.discarded })))`).then(JSON.parse);
+const visit = async at => { await b.go(at); const t = await b.find(u => u === encodeURI(at), 40), c = await connect(t); await poll(() => c.ev(`document.readyState === 'complete'`), 10000); return c; };
+const closeAll = async () => { await tb.ev(`ui.send('tab', 'new'), 1`); await sleep(500); await tb.ev(`S.tabs.filter(t => t.id !== S.activeId).forEach(t => ui.send('tab', 'close', t.id)), 1`); await sleep(500); };
+
+/* ---------- text you are typing ---------- */
+{
+  const TEXT = 'a long comment nobody has sent yet', file = path.join(profile, 'typed.html'); fs.writeFileSync(file, `<!doctype html><title>page from the disk</title>${box}<script>ed = () => e</script>`);
+  const type = async (name, at) => {
+    const c = await visit(at); await sleep(400);
+    const other = name === 'frame of another site', f = other ? await connect(await poll(async () => (await b.targets()).find(t => t.type === 'iframe' && /localhost:\d+\/box/.test(t.url)), 8000)) : c;
+    await c.send('Page.bringToFront'); await f.ev(other ? `document.getElementById('e').focus(), 1` : 'ed().focus(), 1', true); if (name !== 'empty') await f.send('Input.insertText', { text: TEXT });
+    await sleep(500); await c.ev(`typeof then === 'function' && then(), 1`, true); await sleep(1000); if (other) f.close(); c.close();
+  };
+  for (const name of Object.keys({ ...TYPED, ...DONE })) await type(name, SITE + name);
+  await type('page from the disk', pathToFileURL(file).href);
+  await tb.ev(`ui.send('tab', 'new'), 1`); const rest = Object.keys(DONE), awake = [...Object.keys(TYPED), 'page from the disk'], down = async () => (await tabs()).filter(t => t.asleep).map(t => t.title);
+  await poll(async () => { const l = await down(); return rest.every(n => l.includes(n)); }, 70000, 500); await sleep(1500);
+  const l = await down(), all = (await tabs()).map(t => t.title);
+  ok('a tab holding text you typed and did not send stays awake: in a frame, in a component, after a download too', awake.every(n => all.includes(n) && !l.includes(n)), awake.filter(n => !all.includes(n) || l.includes(n)).map(n => n + (all.includes(n) ? ' slept' : ' is not there')).join(', '));
+  ok('and one where nothing is left to lose sleeps', rest.every(n => l.includes(n)), rest.filter(n => !l.includes(n)).map(n => n + (all.includes(n) ? ' stayed awake' : ' is not there')).join(', '));
+  await closeAll();
+}
+
+tb.close(); ok('the browser ends by itself', await b.quit(12000)); srv.close();
+process.exit(report('beside the page'));
