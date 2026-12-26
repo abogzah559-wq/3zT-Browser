@@ -3,7 +3,7 @@
 //   node tests/bar.mjs <3zT.exe | electron> [app folder]
 import { launch, sleep, poll, connect, freshProfile } from './lib/browser.mjs';
 import { serve } from './lib/https.mjs';
-import { system, pull } from './lib/screen.mjs';
+import { pull } from './lib/screen.mjs';
 import { ok, report } from './lib/report.mjs';
 
 const [exe, app] = process.argv.slice(2);
