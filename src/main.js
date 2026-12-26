@@ -322,7 +322,7 @@ class Win {
       isNewtab: isNewtab(url),
       isWeb: /^https?:/i.test(url),
       translated: /\.translate\.goog$/i.test(hostOf(url)) || !!(t && t.translateSite && t.translateSite === siteOfUrl(url)),
-      loading: !!(t && t.loading),
+      loading: !!(t && t.loading), docs: t && t.docs || 0,   // (how many different pages it has had)
       canGoBack: !!(wc && wc.navigationHistory.canGoBack()),
       canGoForward: !!(wc && wc.navigationHistory.canGoForward()),
       bookmarked: !!(url && /^https?:/i.test(url) && BM.has(url)),
@@ -568,13 +568,13 @@ function makeView(tab, fromOpener) {
     if (was !== isNewtab(url) && tab.id === tab.win.activeId) tab.win.layout();
   };
   // a new document: it reports its own videos / article and title again
-  const fresh = failed => { tab.want = ''; tab.failed = failed; tab.mediaSeen = false; tab.readerable = false; tab.capture = false; tab.titled = false; tab.navSeq = (tab.navSeq || 0) + 1; };
+  const fresh = (failed, url) => { if (failed || url !== tab.url) tab.docs = (tab.docs || 0) + 1; tab.want = ''; tab.failed = failed; tab.mediaSeen = false; tab.readerable = false; tab.capture = false; tab.titled = false; tab.navSeq = (tab.navSeq || 0) + 1; };
   /* the title Chromium has for it, or none when that is only its address (last: it has been read, and named none) */
   const entitle = last => { const s = wc.getTitle(), is = !!s && !isInternal(tab.url) && ![s, 'http://' + s].some(x => URL.canParse(x) && new URL(x).href === tab.url); if (is || last) tab.title = is ? s : ''; };
   const nav = (e, url, inPage) => {
     if (url && url !== 'about:blank') tab.committed = true;
     if (wc.getURL() === 'view-source:' + url) url = wc.getURL();   // (the event leaves that out)
-    if (!inPage) { fresh(false); perms.cancel(tab); }
+    if (!inPage) { fresh(false, url); perms.cancel(tab); }
     tab.media = knownMediaPage(url);
     at(url); if (!inPage) entitle(false);
     if (isInternal(url)) { tab.favicon = ''; tab.title = ''; }

@@ -12,8 +12,9 @@ const srv = await serve((q, r) => {
   const u = new URL(q.url, 'https://' + q.headers.host), send = (type, body) => { r.setHeader('Content-Type', type + '; charset=utf-8'); r.end(body); };
   if (q.headers.host.startsWith('suggest')) { const w = u.searchParams.get('q'); if (google >= 0) setTimeout(() => send('application/json', JSON.stringify([w, [w + ' one', w + ' two']])), google); return; }
   if (!/^(one|two)\.test$/.test(q.headers.host) || u.pathname === '/favicon.ico') { r.writeHead(404); return r.end(); }
+  if (u.pathname === '/never') return;   // (a picture that does not come)
   const name = decodeURIComponent(u.pathname.slice(1)), article = u.pathname === '/article' && `<article><h1>An article</h1>${`<p>${'Some long text of an article, with many words in it, one after another. '.repeat(12)}</p>`.repeat(12)}</article>`;
-  send('text/html', `<!doctype html><title>${name || 'front'}</title><style>body{margin:0;height:3000px}</style>${article || 'apple '.repeat(name.length)}`);
+  send('text/html', `<!doctype html><title>${name || 'front'}</title><style>body{margin:0;height:3000px}</style>${article || 'apple '.repeat(name.length)}${name === 'still' ? '<img src="/never">' : ''}`);
 });
 const profile = freshProfile({ 'settings.json': { lang: 'ar', dlAsk: false, bounds: { x: 20, y: 20, width: 1200, height: 760 }, bookmarksImported: true, favImported: true, ntpImported: true, extImported: true } });
 const b = launch({ exe, app, port: 9486, profile, env: { TZT_E2E: '1' }, args: ['--no-proxy-server', '--ignore-certificate-errors', `--host-resolver-rules=MAP * 127.0.0.1:${srv.address().port}, EXCLUDE 127.0.0.1`, ...JSON.parse(process.env.E2E_ARGS || '[]')] });
@@ -109,21 +110,28 @@ const value = () => bar.ev(`$('addr').value`), inAddr = () => bar.ev(`document.a
   await turn(two); ok('the search in a page is closed when you go to another tab', !!n && !(await finding()) && !await bar.ev(`$('findCount').textContent`), `${n}, ${await finding()}`);
   await turn(one); await bar.ev(`openFind(), 1`); await sleep(500); const c = await page('/seven77'); await c.ev(`history.pushState(0, '', '/seven77#2'), 1`); await sleep(500); const same = await finding(); await b.go('https://one.test/more', false); await poll(async () => /more/.test(await S('url')), 9000, 50); await sleep(400);
   ok('  and when another page comes, not when the same one goes on', same && !(await finding()), `${same}, ${await finding()}`); c.close(); await bar.ev('closeFind(), 1');
+  await b.go('https://one.test/still', false); await poll(async () => /still/.test(await S('url')), 9000, 50); await sleep(400); await bar.ev(`openFind(), 1`); await sleep(300); const busy = await S('loading') && await finding();
+  await b.go('https://one.test/more', false); await poll(async () => /more/.test(await S('url')) && !(await S('loading')), 9000, 50); await sleep(400); const gone = !(await finding()); await bar.ev(`openFind(), 1`); await bar.ev(`ui.send('tab', 'reload'), 1`); await sleep(1500);
+  ok('  also when that one was never done loading, and loading it once more leaves the search open', busy && gone && await finding(), `${busy}, ${gone}, ${await finding()}`); await bar.ev('closeFind(), 1');
 }
-/* ---------- many tabs: their titles go when there is no room, as one after the other would show, and the bar is laid out once for it ---------- */
+/* ---------- many tabs: their titles go when there is no room, as one after the other would show; away from the edge the bar is laid out once for it ---------- */
 {
   const r = JSON.parse(await bar.ev(`(() => {
     const real = S.tabs, wide = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth'), out = []; let looks = 0;
     Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { ...wide, get() { looks++; return wide.get.call(this); } });
-    for (const [n, pins] of [[3, 0], [4, 1], [5, 0], [6, 0], [7, 2], [8, 0], [9, 3], [10, 0], [12, 0], [40, 2], [41, 2], [40, 2], [9, 0], [8, 0], [7, 0], [6, 0], [5, 0], [2, 2], [1, 0]]) {
-      S.tabs = Array.from({ length: n }, (_, i) => ({ id: -1 - i, title: 'a title of some length', url: 'http://one.test/' + i, pinned: i < pins })); looks = 0; orderTabs(); const need = looks;
-      const els = [...list.querySelectorAll('.tab:not(.pin)')], shape = () => els.map(e => +e.classList.contains('narrow')).join(''), got = shape(); let k = 0;
-      for (; k < els.length; k++) { els.forEach((e, i) => e.classList.toggle('narrow', i < k)); if (wide.get.call(els[k]) >= 74) break; } els.forEach((e, i) => e.classList.toggle('narrow', i < k));
-      out.push({ n, k, of: els.length, same: got === shape() && [...list.querySelectorAll('.tab.pin')].every(e => e.classList.contains('narrow')), need });
-    }
-    Object.defineProperty(HTMLElement.prototype, 'offsetWidth', wide); S.tabs = real; orderTabs(); return JSON.stringify(out); })()`));
-  ok('many tabs: their titles go when there is no room for them, and come back', r.every(x => x.same) && r.some(x => x.k === 0) && r.some(x => x.k && x.k === x.of), r.map(x => `${x.n}:${x.k}${x.same ? '' : '!'}`).join(' '));
-  ok('  and the bar is laid out once for it', r.every(x => x.need <= 1), r.map(x => x.need).join());
+    const tried = (n, more) => {
+      const need = looks, els = [...list.querySelectorAll('.tab:not(.pin)')], shape = () => els.map(e => +e.classList.contains('narrow')).join(''), got = shape(), fill = k => els.forEach((e, i) => e.classList.toggle('narrow', i < k)); let k = 0, w;
+      for (; k < els.length; k++) { fill(k); const x = wide.get.call(els[k]); w ??= x; if (x >= 74) break; } fill(k);
+      out.push({ n, k, w, of: els.length, same: got === shape() && [...list.querySelectorAll('.tab.pin')].every(e => e.classList.contains('narrow')), need, ...more });
+    };
+    const put = (n, pins) => { S.tabs = Array.from({ length: n }, (_, i) => ({ id: -1 - i, title: 'a title of some length', url: 'http://one.test/' + i, pinned: i < pins })); looks = 0; orderTabs(); };
+    for (const [n, pins] of [[3, 0], [4, 1], [5, 0], [6, 0], [7, 2], [8, 0], [9, 3], [10, 0], [12, 0], [40, 2], [41, 2], [40, 2], [9, 0], [8, 0], [7, 0], [6, 0], [5, 0], [2, 2], [1, 0]]) { put(n, pins); tried(n); }
+    for (const [n, pins] of [[5, 0], [9, 3]]) { put(n, pins); for (let px = pins * 42 + (n - pins) * 90; px > pins * 42 + (n - pins) * 56; px -= 3) { list.style.maxWidth = px + 'px'; looks = 0; sizeTabs(); tried(n, { px }); } for (let px = pins * 42 + (n - pins) * 56; px < pins * 42 + (n - pins) * 90; px += 7) { list.style.maxWidth = px + 'px'; looks = 0; sizeTabs(); tried(n, { px }); } }
+    list.style.maxWidth = ''; Object.defineProperty(HTMLElement.prototype, 'offsetWidth', wide); S.tabs = real; orderTabs(); return JSON.stringify(out); })()`));
+  const say = l => l.map(x => `${x.n}${x.px ? '/' + x.px : ''}:${x.k}${x.same ? '' : '!'}`).join(' '), some = r.filter(x => x.k && x.k < x.of);
+  ok('many tabs: their titles go when there is no room for them, and come back', r.every(x => x.same) && r.some(x => x.k === 0) && r.some(x => x.k && x.k === x.of), say(r.filter(x => !x.px || !x.same)));
+  ok('  as few as leaves room for the rest', some.length > 3 && some.every(x => x.same), say(some));
+  const plain = r.filter(x => x.w > 87 || x.w < 53); ok('  and the bar is laid out once for it', plain.length > 9 && plain.every(x => x.need <= 1), `${plain.map(x => x.need).join()}; near the edge ${Math.max(...r.map(x => x.need))} at most`);
 }
 /* ---------- names, pictures and offers ---------- */
 {

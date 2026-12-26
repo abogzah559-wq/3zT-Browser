@@ -56,7 +56,7 @@ ui.on('tabs:order', ids => {
   updateFull();
 });
 ui.on('counters', c => { Object.assign(S, c); if (openKind === 'shield') renderMenu('shield'); });
-let addrTab = null, addrDirty = false, seen = '', going = false;   // the tab the address bar text belongs to; dirty = you typed in it; seen: its address as it is shown; going: a page is on its way to where something is looked for
+let addrTab = null, addrDirty = false, seen = '';   // the tab the address bar text belongs to; dirty = you typed in it; seen: its address as it is shown
 /* an address for the eye: letters and digits of every language as they are. Everything else stays in its %.. form, and so does the host */
 const eye = url => { const path = url.search(/[^:/?#][/?#]/) + 1; return !path ? url : url.slice(0, path) + url.slice(path).replace(/(%[89a-f][\da-f])+/gi, s => { try { return decodeURIComponent(s).replace(/[^\p{L}\p{M}\p{N}]|\p{DI}/gu, encodeURIComponent); } catch (e) { return s; } }); };
 // (with the keyboard in it: the address itself, to be changed or copied. true: it was another one)
@@ -91,8 +91,7 @@ ui.on('page:state', p => {
     addrTab = S.activeId; if (openKind === 'sug') closeDrop(); closeFind(was);
     address(); if (typed) { $('addr').value = typed; addrDirty = true; } else if (focused) $('addr').select();
   } else if (!addrDirty || !focused && 'url' in p) { const all = focused && $('addr').selectionStart === 0 && $('addr').selectionEnd === $('addr').value.length; if (address() && all) $('addr').select(); }
-  if ('loading' in p) going = p.loading && $('omni').classList.contains('finding');
-  if ('url' in p && going) closeFind();   // (another page came: what was looked for was in the one before)
+  if ('docs' in p) closeFind();   // (another page came: what was looked for was in the one before)
   asks();
   $('findq').placeholder = L('ابحث في الصفحة', 'Find in page');
   if (langChanged || 'readerOn' in p) applyTips();
@@ -184,12 +183,15 @@ function orderTabs() {
   }
   sizeTabs();
 }
-/* the tabs of a row are all equally wide, with their title or without: when there is no room for one, they all give theirs
-   up. (Asked once: each answer lays the whole bar out again) */
+/* too many for every title: the first tabs give theirs up, as few as leaves room for the rest (one without its title is a
+   little smaller than the others). That is only looked for where it matters: each look lays the whole bar out again */
 function sizeTabs() {
-  const tabs = [...list.querySelectorAll('.tab:not(.pin)')], tight = tabs.length > 0 && tabs[0].offsetWidth < 74;
-  for (const el of list.querySelectorAll('.tab')) el.classList.toggle('narrow', tight || el.classList.contains('pin'));
-  if (!away) showOn();
+  const tabs = [...list.querySelectorAll('.tab:not(.pin)')], n = tabs.length, wide = k => tabs[k].offsetWidth, w = n ? wide(0) : 99;
+  const fill = k => tabs.forEach((el, i) => el.classList.toggle('narrow', i < k)), room = k => { fill(k); return k === n || wide(k) >= 74; };
+  list.querySelectorAll('.tab.pin').forEach(el => el.classList.add('narrow'));
+  let lo = w > 80 || w > 59 && room(0) ? 0 : w < 60 || wide(0) < 66 ? n : 1, hi = lo && n;
+  while (lo < hi) { const k = (lo + hi) >> 1; if (room(k)) hi = k; else lo = k + 1; }
+  fill(lo); if (!away) showOn();
 }
 let away = false;   // somebody turned the wheel to look at other tabs: the row stays there, until another tab is the one you are on
 function showOn() { away = false; const on = list.querySelector('.tab.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
