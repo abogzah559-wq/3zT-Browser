@@ -178,6 +178,9 @@ async function asking() {
   c = await open('/first'); const b = await open('/behind', c); await b.ev('askGeo(), 1', true); const early = await asked(1500), stays = await now(); await front('/behind'); const then = await asked();
   ok('a page in the background does not come to the front with a question: it waits there', stays === at + '/first' && !early && !!then, `in front: ${stays}, asked: ${early || 'nothing'}, then: ${then}`);
   await front('/first'); await sleep(500); const away = await bar(); await front('/behind'); const back = await asked(); await say('allow'); ok('and it goes and comes back with its page', !away && !!back, `${away || 'nothing'}, then: ${back}`); b.close();
+  // what waited under the bar is there again after the question
+  await front('/first'); await t.ev(`offer('made up', [{ label: 'x' }], { ms: 20000 }), 1`); await c.ev('askWin(), 1', true); await asked(); const under = await t.ev(`$('toast').hidden`); await say('block');
+  ok('a question puts the notice under the bar aside, and then it is there again', under && await t.ev(`!$('toast').hidden && $('toast').innerText.includes('made up')`)); await t.ev('hideToast(), 1'); c.close();
   // files and folders: reading them is why they were given, writing is asked about
   fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(path.join(dir, 'in', 'deep'), { recursive: true }); for (const f of [['in', 'a.txt'], ['in', 'deep', 'b.txt'], ['one.txt'], ['two.txt']]) fs.writeFileSync(path.join(dir, ...f), 'mine'); fs.writeFileSync(path.join(dir, 'empty.txt'), '');
   const all = () => ['in/a.txt', 'in/deep/b.txt', 'one.txt', 'two.txt', 'empty.txt'].map(f => fs.readFileSync(path.join(dir, f), 'utf8')).join();

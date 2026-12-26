@@ -763,16 +763,17 @@ $('findClose').onclick = () => { closeFind(); ui.send('tab', 'focusPage'); };
 ui.on('found', r => { $('findCount').textContent = fq.value ? `${r.active || 0}/${r.matches || 0}` : ''; });
 
 /* ---------- what waits under the bar: a password to be kept, what an update has changed (small notes: note.js) ---------- */
-let toastOn = false, toastT = 0;
+let toastOn = false, toastT = 0, toastMs = 0;
+/* it is there for its time; a question of a site goes first, and then it has its time again */
+function keepToast() { $('toast').hidden = permOn; clearTimeout(toastT); if (!permOn) toastT = setTimeout(hideToast, toastMs); }
 function offer(text, btns, opts = {}) {
   const t = $('toast');
   t.innerHTML = (opts.sub ? `<span class="t2"><span>${esc(text)}</span><small>${esc(opts.sub)}</small></span>` : `<span>${esc(text)}</span>`)
     + btns.map((b, i) => `<button class="${b.alt ? '' : 'main'}" data-i="${i}">${esc(b.label)}</button>`).join('');
   t.querySelectorAll('button').forEach(b => { b.onclick = () => { const x = btns[+b.dataset.i]; hideToast(); x.fn && x.fn(); }; });
   t.classList.toggle('ok', !!opts.ok);
-  t.hidden = false; toastOn = true;
+  toastOn = true; toastMs = opts.ms; keepToast();
   if (!openKind && !permOn) ui.send('ui:expand', stripH + 80);
-  clearTimeout(toastT); toastT = setTimeout(hideToast, opts.ms);
 }
 ui.on('pw-offer', o => {
   const answer = choice => ui.send('pw:answer', { id: o.id, choice });
@@ -836,19 +837,19 @@ const pIco = (k, off) => `<svg viewBox="0 0 24 24">${PK[k] ? PK[k][2] : ''}${off
 var permQ = null, permOn = false, permT = 0, permChanged = false;   // var: used by expand() above
 const PERM_MS = 6000;               // long enough to read, short enough not to get in the way
 function permHeight() { const e = $('perm'); return Math.ceil(e.getBoundingClientRect().bottom + 14); }
-function permFit() { if (openKind) return; ui.send('ui:expand', permOn ? (permQ && permQ.type !== 'ask' ? true : permHeight()) : (toastOn ? stripH + 64 : false)); }
+function permFit() { if (openKind) return; ui.send('ui:expand', permOn ? (permQ && permQ.type !== 'ask' ? true : permHeight()) : (toastOn ? stripH + 80 : false)); }
 function permAnswer(choice, pick) {
   if (!permQ) return;
   ui.send('perm:answer', { id: permQ.id, choice, pick });
   hidePerm();
 }
-function hidePerm() { clearTimeout(permT); permQ = null; permOn = false; $('perm').hidden = true; $('perm').className = ''; permFit(); }
+function hidePerm() { clearTimeout(permT); permQ = null; permOn = false; $('perm').hidden = true; $('perm').className = ''; if (toastOn) keepToast(); permFit(); }
 function armPerm(ms) { clearTimeout(permT); permT = setTimeout(() => permAnswer('ignore'), ms); }
 ui.on('perm-cancel', id => { if (permQ && permQ.id === id) hidePerm(); });
 ui.on('perm-ask', askPerm);
 function askPerm(q) {
   permQ = q; permOn = true;
-  if (toastOn) { clearTimeout(toastT); $('toast').hidden = true; toastOn = false; }
+  if (toastOn) keepToast();
   const el = $('perm'); el.className = q.type;
   if (q.type === 'ask') {
     const what = q.kinds.map(pName);
