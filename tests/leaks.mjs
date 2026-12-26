@@ -27,7 +27,7 @@ const windows = async n => {
   return n;
 };
 await probe('idle&s=-1000000');   // (somebody is there)
-await bar.ev('window.name = "first", 1'); await tabs(10); await windows(2); await sleep(4000);
+await bar.ev('window.name = "first", 1'); await tabs(10); await windows(2); await sleep(20000);   // (the start is over then: 20 s after it the updates of extensions begin to look when a window comes to the front)
 const before = await probe('listeners'); console.log('before', JSON.stringify(before));
 await tabs(TABS); const made = await windows(WINDOWS); await sleep(6000);
 const after = await probe('listeners'); console.log('after ', JSON.stringify(after));

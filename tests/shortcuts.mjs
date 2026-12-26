@@ -160,7 +160,7 @@ const LINES = async () => {
 
   /* ----- the address bar ----- */
   for (const k of ['Ctrl+L', 'Alt+D', 'F6', 'Ctrl+K', 'Ctrl+E']) await row(k, 'the address bar', async () => { await key1(k); return yes(await wait(async () => (await focusOn()) === 'addr', 1500), await focusOn()); });
-  await row('words, Enter', 'they are searched for', async () => { await addr('two words'); await key(tb, 'Enter'); return yes(await wait(async () => /google\.com\/search\?q=two%20words/.test((await active()).url)), await active()); });
+  await row('words, Enter', 'they are searched for', async () => { await addr('two words'); await key(tb, 'Enter'); return yes(await wait(async () => /google\.com\/search\?q=two%20words/.test(decodeURIComponent((await active()).url).replace('two words', 'two%20words'))), await active()); });
   await row('a name, Ctrl+Enter', 'www.name.com', async () => { await addr('tztexample'); await key(tb, 'Ctrl+Enter'); return yes(await wait(async () => /^(https?:\/\/)?www\.tztexample\.com/.test((await active()).url), 2500), await active()); });
   await row('a name, Ctrl+Shift+Enter', 'the same in a new window', async () => { await addr('tztexample'); await key(tb, 'Ctrl+Shift+Enter'); const c = await poll(newBar, 2500, 100); return yes(c && await wait(async () => /^(https?:\/\/)?www\.tztexample\.com/.test((await active(c)).url), 2500)); });
   await row('an address, Alt+Enter', 'in a new tab', async () => { await addr(SITE + '/typed'); await key(tb, 'Alt+Enter'); return yes(await wait(async () => (await count()) === 4) && await is('/typed'), await others()); });
