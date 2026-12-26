@@ -156,11 +156,11 @@ const wins = [];
 let lastFocused = null;
 let nextTabId = 1, nextWinId = 1;
 let quitting = false;
-const closedStack = [];
 const allTabs = () => wins.flatMap(w => w.tabs);
 const winOfUi = wc => wins.find(w => w.ui.webContents === wc);
 const tabOfWc = wc => allTabs().find(t => t.view && t.view.webContents === wc);
 const focusedWin = () => wins.find(w => !w.win.isDestroyed() && w.win.isFocused()) || lastFocused || wins[0];
+const { closed: closedStack, keep: keepClosed, soon: saveSessionSoon, save: saveSession, ...SESSION } = require('./session')({ wins, store: sessionStore, make: o => new Win(o), trail: t => SLEEP.trail(t), newtab: NEWTAB_URL, isNewtab, isInternal, quitting: () => quitting });
 
 class Win {
   constructor(opts = {}) {
@@ -188,7 +188,7 @@ class Win {
       frame: false, backgroundColor: '#000000', show: false, title: '3zT'
     }, b || {}, ICON_OPT));
     // on screen at once: its bar and page fill in as they load
-    if (opts.maximized) this.win.maximize();
+    this.max = !!opts.maximized; if (this.max) this.win.maximize();
     if (opts.show === 'behind') this.win.showInactive(); else if (opts.show !== false) this.win.show();
     START.mark('window');
 
@@ -209,7 +209,7 @@ class Win {
 
     const w = this.win;
     // (after a start with a link the other windows' tabs are asleep until their window is used)
-    w.on('focus', () => { lastFocused = this; const t = this.active(); if (t && t.discarded && w.isFocused()) this.activate(t.id); });
+    w.on('focus', () => { lastFocused = this; this.used = Date.now(); const t = this.active(); if (t && t.discarded && w.isFocused()) this.activate(t.id); });
     w.on('blur', () => { MENUS.leave(this); setTimeout(() => { if (!BrowserWindow.getFocusedWindow() && !wins.some(x => !x.win.isDestroyed() && x.win.isFocused())) closeExtPopup(); }, 150); });
     for (const ev of ['move', 'minimize']) w.on(ev, () => closeExtPopup());
     for (const ev of ['resize', 'restore']) w.on(ev, () => { this.layout(); MENUS.leave(this, true); });
@@ -232,7 +232,7 @@ class Win {
       try { index = await target.ui.webContents.executeJavaScript(`tabIndexAt(${p.x - target.win.getContentBounds().x})`); } catch (err) {}
       this.releaseTab(t); target.adoptTab(t, index); this.win.close(); target.win.focus(); saveSessionSoon();
     });
-    for (const ev of ['maximize', 'unmaximize', 'enter-full-screen']) w.on(ev, () => { this.layout(); this.pushState(); });
+    for (const ev of ['maximize', 'unmaximize', 'enter-full-screen']) w.on(ev, () => { if (ev !== 'enter-full-screen') this.max = ev === 'maximize'; this.layout(); this.pushState(); });
     w.on('leave-full-screen', () => { this.htmlFs = false; this.layout(); this.pushState(); });
     w.on('close', e => {
       if (quitting || wins.length > 1) return;
@@ -428,13 +428,14 @@ function onScreen(b) {
     const a = d.workArea; return b.x < a.x + a.width - 40 && b.x + b.width > a.x + 40 && b.y < a.y + a.height - 40 && b.y + 30 > a.y;
   });
 }
-/* like: a window whose private session it shares, if it has one */
+/* like: a window whose private session it shares, if it has one. (With no normal window left, those of last time come back) */
 function newWindow({ like, ...opts } = {}) {
   const w = new Win(like ? { ...opts, private: like.private } : opts);
   if (like && like.private) { w.partition = like.partition; w.darkSites = like.darkSites; w.adSites = like.adSites; }
   if (opts.url !== null) w.createTab(opts.url || NEWTAB_URL);
   return w;
 }
+  if (opts.url !== null && !opts.private && !(like && like.private) && wins.every(w => w.private)) return SESSION.open(opts.url);
 
 /* ---------- links that belong to another program ---------- */
 const WEB_SCHEMES = new Set(['http', 'https', 'file', 'about', 'data', 'blob', 'chrome-extension', 'devtools', 'chrome', 'ws', 'wss', 'filesystem', 'ztl']);
@@ -607,26 +608,6 @@ function loadInto(tab, url) {
 
 const SLEEP = require('./tabsleep')({ tabs: allTabs, destroy: destroyView, fast: FAST, isNewtab, newtab: NEWTAB_URL });
 const clearHistory = async () => { DARK.forget(); SLEEP.forget(); closedStack.length = 0; saveSessionSoon(); await history.clear(); await ICONS.forget([]); };
-
-/* ---------- session restore (all normal windows) ---------- */
-let sessTimer = null;
-function saveSessionSoon() { if (quitting) return; clearTimeout(sessTimer); sessTimer = setTimeout(saveSession, 1000); }
-function saveSession() {
-  const open = wins.filter(w => !w.private && !w.win.isDestroyed());
-  if (!open.length) return;   // (only a private window or the downloader is left: the last session stays as it was)
-  sessionStore.data = {
-    windows: open.map(w => ({
-      bounds: w.win.isMaximized() || w.win.isFullScreen() ? (w.win.getNormalBounds ? w.win.getNormalBounds() : w.win.getBounds()) : w.win.getBounds(),
-      maximized: w.win.isMaximized(),
-      tabs: w.tabs.map(t => ({ url: isNewtab(t.url) ? '' : t.url, title: t.title, pinned: !!t.pinned || undefined, trail: SLEEP.trail(t) })),
-      active: Math.max(0, w.tabs.findIndex(t => t.id === w.activeId))
-    })),
-    // closed tabs survive a restart, so Ctrl+Shift+T still brings them back
-    closed: closedStack.slice(-25)
-  };
-  sessionStore.flush();
-}
-
 
 const chromeImport = () => require('./chrome-import');   // (rarely needed)
 const importChromeFavicons = () => ICONS.take(chromeImport().readFavicons(app, BM.urls()));
@@ -806,13 +787,6 @@ function tabSearchList(w) {
   }
   return { tabs: out, closed };
 }
-function reopenClosed(w) {
-  const c = closedStack.pop(); if (!c) return;
-  // the tabs of the last session (browser closed with "restore my tabs" off): all of them, like Chrome
-  if (Array.isArray(c.group)) { for (const x of c.group) if (x && x.url) w.createTab(x.url); saveSessionSoon(); return; }
-  if (c.url) w.createTab(c.url);
-  saveSessionSoon();
-}
 
 /* ---------- address bar ---------- */
 const safeDecode = u => { try { return decodeURIComponent(u); } catch (e) { return u; } };
@@ -920,7 +894,7 @@ function toggleMute(t) {
 }
 function detachToNewWindow(t, at) {
   const from = t.win;
-  const nb = from.win.isMaximized() || from.win.isFullScreen() ? (from.win.getNormalBounds ? from.win.getNormalBounds() : from.win.getBounds()) : from.win.getBounds();
+  const nb = from.win.getNormalBounds();
   const bounds = { width: nb.width, height: nb.height, x: at ? at.x : nb.x + 40, y: at ? at.y : nb.y + 40 };
   const nw = newWindow({ bounds, like: from, url: null });
   from.releaseTab(t);
@@ -1002,6 +976,8 @@ function setupSession(ses) {
     const t = wc && tabOfWc(wc);
     const hk = (wc ? wc.id : 0) + ' ' + item.getURL(); const hint = dlNames.get(hk); dlNames.delete(hk);
     const askNow = dlAskFor.delete(item.getURL());
+const ASKS = require('./pageasks')({ perms: () => perms, at: REQ.at, own: isInternal, tabOf: wc => tabOfWc(wc) || SMALL.tabOf(wc), quitting: () => quitting });
+const SMALL = require('./smallwindows')({ wins, newWindow, doors, menus: MENUS, commands: COMMANDS, asks: ASKS, quitting: () => quitting });
     let referrer = ''; try { referrer = (t && !t.committed && t.from) || (wc && !wc.isDestroyed() ? wc.getURL() : ''); } catch (e) {}
     const rec = dl.handle(item, { ask: askNow, ses, referrer, posted: REQ.posted(item.getURLChain() || []), nameHint: hint && Date.now() - hint.t < 15000 ? hint.name : '', partition: ses !== session.defaultSession ? ((t && t.win.partition) || partitionOfSession(ses) || 'private') : null });
     if (!rec) return;   // (it was only about one that is in the list)
@@ -1881,7 +1857,6 @@ function setupSettingsIpc() {
 
 /* ---------- start ---------- */
 app.on('second-instance', (e, argv) => {
-  const w = focusedWin();
   const u = WINDOWS.urlFromArgv(argv);
   if (!w) { newWindow({ url: u }); return; }
   if (u) w.createTab(u);   // (first: the page is on its way while Windows brings the window forward)
@@ -1907,6 +1882,8 @@ app.on('before-quit', e => {
   if (dl && dl.ariaRunning() && !ariaClosing) { ariaClosing = true; e.preventDefault(); dl.stopAll().finally(() => app.quit()); }
 });
 // a downloaded update is installed silently once the browser has closed (one that takes long not while somebody waits for it to open again)
+  // (a link is for a normal window: the one used last)
+  const w = u ? wins.filter(x => !x.private).sort((a, b) => (b.used || 0) - (a.used || 0))[0] : focusedWin();
 app.on('will-quit', () => { try { UPD.install(restarting); } catch (e) {} });
 
 const log = (...a) => console.log('[3zT]', ...a), userDir = name => path.join(app.getPath('userData'), name);
@@ -1914,36 +1891,6 @@ const pushAll = () => { for (const w of wins) w.pushState(); };
 const HOUR = 3600 * 1000;
 /* `job` some time after the start, then again and again */
 function every(first, ms, job) { setTimeout(job, first); setInterval(job, ms); }
-
-/* the website that is opened again first, if any */
-const lastSite = () => (settings.data.restoreTabs && (sessionStore.data.windows || []).map(w => (w.tabs && w.tabs[w.active || 0] || {}).url).find(u => u && !isInternal(u))) || '';
-/* the windows of last time, or a new one. A start with a link loads that link alone: the other tabs sleep until they
-   are opened */
-function openWindows(link) {
-  const d = sessionStore.data;
-  // closed tabs from before the restart
-  for (const c of (Array.isArray(d.closed) ? d.closed : [])) if (c && (c.url || Array.isArray(c.group))) closedStack.push(c);
-  // (old single-window format supported too)
-  const saved = (d.windows || (d.tabs ? [{ tabs: d.tabs, active: d.active, bounds: settings.data.bounds, maximized: settings.data.maximized }] : [])).filter(s => s.tabs && s.tabs.length);
-  if (!settings.data.restoreTabs || !saved.length) {
-    // not restored: what was open last time is the first thing Ctrl+Shift+T brings back
-    const last = saved.flatMap(s => s.tabs.map(t => ({ url: t.url, title: t.title }))).filter(t => t.url && !isInternal(t.url));
-    if (last.length) { closedStack.push({ group: last }); if (closedStack.length > 25) closedStack.shift(); }
-    newWindow({ bounds: settings.data.bounds, maximized: settings.data.maximized, url: link || undefined });
-    return;
-  }
-  // the window the link opens in comes last, on top of the others
-  const at = link ? Math.max(0, saved.findIndex(s => s.tabs.some(t => t.url === link))) : -1;
-  for (const s of [...saved.filter((x, i) => i !== at), ...(link ? [saved[at]] : [])]) {
-    const here = link && s === saved[at];
-    const w = new Win({ bounds: s.bounds, maximized: s.maximized, show: link && !here ? 'behind' : true });
-    const act = Math.min(s.active || 0, s.tabs.length - 1);
-    s.tabs.forEach(t => w.createTab(t.url || NEWTAB_URL, { activate: false, discarded: true, title: t.title, pinned: !!t.pinned, trail: t.trail }));
-    if (!link) w.activate(w.tabs[act].id);
-    else if (!here) { w.activeId = w.tabs[act].id; w.pushState(); }
-    else { const same = w.tabs.find(t => t.url === link); if (same) w.activate(same.id); else w.createTab(link); }
-  }
-}
 
 /* first run (or first run of this version): bring things over from Chrome */
 function importOnce() {
@@ -1998,12 +1945,12 @@ app.whenReady().then(async () => {
   for (const ipc of [setupIpc, setupPermissionIpc, setupSongIpc, setupPasswordIpc]) ipc();
   const link = WINDOWS.urlFromArgv(process.argv), prepare = () => prepareForWeb().catch(e => logError('start', e));
   // a website is the first page: its connection is opened, and what it needs is prepared, while the window is made
-  const site = link || lastSite(); let prepared = null;
+  const site = link || SESSION.lastSite(); let prepared = null;
   if (site) {
     if (/^https?:/i.test(site)) try { session.defaultSession.preconnect({ url: site }); } catch (e) {}   // (an address typed wrong)
     prepared = prepare();
   }
-  openWindows(link); const first = wins.at(-1);
+  const first = SESSION.open(link);
   importOnce();   // (before the first page asks for the bookmarks)
   // the bar and the page have the computer to themselves until they are drawn, unless a website is already waiting
   const { ui, activeId } = first, page = first.tab(activeId).view;
