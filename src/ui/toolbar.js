@@ -704,25 +704,29 @@ function go(v, newTab, newWindow) {
   ui.send('tab', 'go', { text: v, newTab: !!newTab, newWindow: !!newWindow });
 }
 async function updateSug() {
-  const q = addr.value.trim(), my = ++sugSeq;
+  const q = addr.value.trim(), my = ++sugSeq, late = () => my !== sugSeq || document.activeElement !== addr;
   // empty bar: your recent searches (like Chrome)
   if (!q) {
     const past = await ui.invoke('search:history', '', 8) || [];
-    if (my !== sugSeq || document.activeElement !== addr) return;
+    if (late()) return;
     return void showSug(past.map(s => ({ v: s, label: s, ico: ICO.clock, past: { search: s } })));
   }
-  const [past, hist, live] = await Promise.all([ui.invoke('search:history', q, 3), ui.invoke('history:search', q, 6), ui.invoke('suggest', q, S.lang)]);
-  if (my !== sugSeq || document.activeElement !== addr) return;
-  const items = [], seen = new Set();
-  for (const s of past || []) { items.push({ v: s, label: s, ico: ICO.clock, past: { search: s } }); seen.add(s.toLowerCase()); }
-  let pages = 0;
+  const asked = ui.invoke('suggest', q, S.lang), [past, hist] = await Promise.all([ui.invoke('search:history', q, 3), ui.invoke('history:search', q, 6)]);
+  const yours = (past || []).map(s => ({ v: s, label: s, ico: ICO.clock, past: { search: s } })); let pages = 0;
   for (const h of hist || []) {
     if (/^https:\/\/(www\.)?google\.[a-z.]+\/search\?/i.test(h.url) || pages >= 3) continue;   // searches are listed above
-    pages++; items.push({ v: h.url, past: h.url, label: h.title || h.url, sub: (() => { try { return decodeURI(h.url); } catch (e) { return h.url; } })().replace(/^https?:\/\/(www\.)?/, '').slice(0, 40), ico: h.favicon ? `<img src="${esc(h.favicon)}" alt="">` : ICO.globe }); seen.add(h.url);
+    pages++; yours.push({ v: h.url, past: h.url, label: h.title || h.url, sub: eye(h.url).replace(/^https?:\/\/(www\.)?/, '').slice(0, 40), ico: h.favicon ? `<img src="${esc(h.favicon)}" alt="">` : ICO.globe });
   }
-  for (const s of live || []) { if (seen.has(s) || seen.has(String(s).toLowerCase())) continue; items.push({ v: s, label: s, ico: ICO.search }); if (items.length >= 9) break; }
-  if (!showSug(items)) return;
-  warmFor(q, items[0] && items[0].v);
+  /* `list` and what Google says that is not in it, nine at most */
+  const and = (list, words) => { list = list.slice(); for (const s of words) if (list.length < 9 && !list.some(x => x.v.toLowerCase() === s.toLowerCase())) list.push({ v: s, label: s, ico: ICO.search }); return list; };
+  const show = list => { if (showSug(list)) warmFor(q, list[0].v); };
+  // Google has a moment, so that the list is drawn once. After that yours do not wait for it, nor what it said before and still fits
+  const said = await Promise.race([asked, new Promise(r => setTimeout(r, 100))]); if (late()) return;
+  const now = and(yours, said || google.filter(s => s.toLowerCase().includes(q.toLowerCase()))); if (said || now.length) show(now);
+  google = said || await asked || []; if (said || late()) return;
+  if (openKind !== 'sug' || sugSel < 0 && !$('drop').matches(':hover')) return show(and(yours, google));
+  const n = sugItems.length; sugItems = and(sugItems, google);   // (one of them is chosen, or under the mouse: they stay as they are)
+  $('drop').insertAdjacentHTML('beforeend', sugItems.slice(n).map(sugRow).join('')); $('drop').html = '';
 }
 function warmFor(typed, first) {
   const site = v => { v = String(v || '').trim(); if (/^https?:\/\//i.test(v)) return v; if (!/\s/.test(v) && /^[\w-]+(\.[\w-]+)+(:\d+)?(\/\S*)?$/.test(v)) return 'https://' + v; return ''; };
@@ -737,10 +741,8 @@ function showSug(items) {
   else { $('drop').innerHTML = '<div class="mi"></div>'.repeat(items.length); $('drop').hidden = $('backdrop').hidden = false; expand(true); setTimeout(() => openKind === 'sug' && drawSug(), 20); }   // (its rows' text with the next picture: this one is busy with the panel)
   return true;
 }
-function drawSug() {
-  $('drop').innerHTML = sugItems.map((s, i) =>
-    `<div class="mi${i === sugSel ? ' sel' : ''}" data-sg="${esc(s.v)}">${s.ico}<span class="t">${esc(s.label)}</span>${s.sub ? `<span class="sub">${esc(s.sub)}</span>` : ''}</div>`).join('');
-}
+const sugRow = s => `<div class="mi${s === sugItems[sugSel] ? ' sel' : ''}" data-sg="${esc(s.v)}">${s.ico}<span class="t">${esc(s.label)}</span>${s.sub ? `<span class="sub">${esc(s.sub)}</span>` : ''}</div>`;
+function drawSug() { dlDraw($('drop'), sugItems.map(sugRow).join('')); }
 ui.on('focus-address', () => { closeFind(); addr.focus(); addr.select(); });
 
 /* ---------- find in page (inside the bar) ---------- */
