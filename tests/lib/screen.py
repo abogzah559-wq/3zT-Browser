@@ -5,6 +5,7 @@
 #   python tests/lib/screen.py pull <x> <y> <x> <y>     held down from the first to the second, and let go
 #   python tests/lib/screen.py wheel <x> <y> <notches> [ctrl|shift]     below 0: towards you
 #   python tests/lib/screen.py keys <name+name+…> [seconds held]        ctrl, alt, shift, escape, f4, space, or a letter
+#   python tests/lib/screen.py menu            waits until a menu of Windows itself is open: yes or no (Windows only)
 #   python tests/lib/screen.py touch <x> <y>       a finger, short (Windows only)
 #   python tests/lib/screen.py theme [light|dark]  prints the theme for programs that was there before (Windows only)
 import ctypes
@@ -120,6 +121,17 @@ def wheel(x, y, n, *held):
     hold(held, turn)
 
 
+def menu():
+    u32, end = ctypes.WinDLL('user32'), time.time() + 5
+    u32.FindWindowW.restype = ctypes.c_void_p
+    while time.time() < end:
+        w = u32.FindWindowW('#32768', None)
+        if w and u32.IsWindowVisible(ctypes.c_void_p(w)):
+            return print('yes')
+        time.sleep(.05)
+    print('no')
+
+
 def touch(x, y):
     u32 = ctypes.WinDLL('user32', use_last_error=True)
     u32.SetProcessDPIAware()
@@ -151,6 +163,8 @@ def theme(to=None):
 
 if cmd == 'shot':
     shot(args[0])
+elif cmd == 'menu':
+    menu()
 elif cmd == 'theme':
     theme(*args)
 elif cmd == 'touch':

@@ -14,9 +14,9 @@ const sides = sidesOf(process.argv.slice(2)), ROUNDS = +process.env.ROUNDS || 1,
 const WATCH = `if (/newtab\\/newtab\\.html/.test(location.href)) { const l = { paint: {}, icons: [], moved: 0, frames: [] };
   new MutationObserver(() => { document.querySelectorAll('#tiles .tile').forEach((t, n) => { const i = t.querySelector('img:not([elementtiming])'); if (i) i.setAttribute('elementtiming', 'icon ' + n); }); }).observe(document, { childList: true, subtree: true });
   new PerformanceObserver(x => { for (const e of x.getEntries()) if (e.identifier.startsWith('icon ')) l.icons.push([Math.round(e.renderTime), +e.identifier.slice(5)]); }).observe({ type: 'element', buffered: true });
-  new PerformanceObserver(x => { for (const e of x.getEntries()) l.paint[e.name] = Math.round(e.startTime); }).observe({ type: 'paint', buffered: true });
+  new PerformanceObserver(x => { for (const e of x.getEntries()) { l.paint[e.name] = Math.round(e.startTime); l.paint.drawn = e.paintTime; } }).observe({ type: 'paint', buffered: true });
   new PerformanceObserver(x => { for (const e of x.getEntries()) for (const s of e.sources) if (s.node && s.node.parentElement && s.node.parentElement.closest('#tiles')) l.moved++; }).observe({ type: 'layout-shift', buffered: true });
-  const f = t => { const b = document.getElementById('tiles'), r = b && b.getBoundingClientRect(); l.frames.push([Math.round(t), b ? b.querySelectorAll('.tile').length : 0, b ? b.querySelectorAll('.letter').length : 0, r ? Math.round(r.top) : 0]); if (l.frames.length < 400) requestAnimationFrame(f); }; requestAnimationFrame(f);
+  const f = t => { const b = document.getElementById('tiles'), r = b && b.getBoundingClientRect(), without = b ? [...b.querySelectorAll('.tile img')].slice(0, innerWidth / 40).filter(i => !i.complete || !i.naturalWidth).length : -1; l.frames.push([Math.round(t), b ? b.querySelectorAll('.tile').length : 0, b ? b.querySelectorAll('.letter').length : 0, r ? Math.round(r.top) : 0, without, document.body && document.body.style.visibility === 'hidden' ? 1 : 0, performance.now()]); if (l.frames.length < 400) requestAnimationFrame(f); }; requestAnimationFrame(f);
   document.addEventListener('look', () => document.documentElement.setAttribute('data-look', JSON.stringify({ ...l, origin: performance.timeOrigin }))); }\n`;
 async function profile(side, kind, n) {
   const dir = path.join(profileDir(), `tiles-${side.name}`); await makeProfile(kind, { dir, settings: { restoreTabs: false, lang: 'ar' } });
@@ -30,10 +30,11 @@ async function look(c) {
   await poll(() => c.ev(`document.querySelectorAll('#tiles .tile').length`), 8000, 50); await sleep(1500);
   const l = JSON.parse(await c.ev(`document.dispatchEvent(new Event('look')), document.documentElement.getAttribute('data-look')`)), box = await c.ev(`(() => { const b = document.getElementById('tiles').getBoundingClientRect(), t = [...document.querySelectorAll('#tiles .tile')], r = t.map(x => x.getBoundingClientRect()); return { tiles: t.length, seen: r.filter(x => x.right > b.left + 8 && x.left < b.right - 8).length, top: b.top }; })()`);
   const first = l.paint['first-contentful-paint']   /* (before it all is black, like the window) */, icons = l.icons.filter(i => i[1] < box.seen), last = Math.max(...icons.map(i => i[0])), f = l.frames.filter(x => x[0] >= first - 17), whole = f.find(x => x[1] === box.tiles && !x[2]);
-  return { ...box, first, last, icons: icons.length, moved: l.moved, late: f.filter(x => x[0] < last).length - 1, tops: [...new Set(f.map(x => x[3]))], letters: Math.max(0, ...f.map(x => x[2])), whole: whole && whole[0], at: l.origin + first };
+  return { ...box, first, last, icons: icons.length, moved: l.moved, late: f.filter(x => x[0] < last).length - 1, tops: [...new Set(f.map(x => x[3]))], letters: Math.max(0, ...f.map(x => x[2])), whole: whole && whole[0], at: l.origin + first, picture: l.frames.findLast(x => x[6] <= l.paint.drawn) || [] };
 }
-// (the times are rounded to 4 ms, each by itself; two pictures are 16 apart)
-const good = (r, n) => r.tiles === n && r.icons >= r.seen && r.last - r.first < 8 && !r.moved && r.tops.length === 1 && !r.letters;
+// picture: how the page was when the first picture of it was painted (time, tiles, tiles with a letter, their place, icons that are not there yet, hidden).
+// (Not from the time Chromium gives for each icon: under load it gives one of the next picture to icons that its own record shows painted in the first.)
+const good = (r, n) => { const [, tiles, letters, , without, hidden] = r.picture; return tiles === n && !letters && !without && !hidden && r.tiles === n && r.icons >= r.seen && !r.moved && r.tops.length === 1 && !r.letters; };
 for (const kind of KINDS) for (const n of COUNTS) for (const [turn, side] of turns(sides, ROUNDS).entries()) {
   const dir = await profile(side, kind, n), t0 = Date.now(), br = launch({ ...side.probe, port: 9461, profile: dir, env: { ...side.probe.env, TZT_PROBE_FIRST: WATCH }, log: 'firsttiles.log' }), name = `${kind}, ${n} bookmarks`;
   const page = await connect(await br.firstPage()), start = await look(page); start.at = Math.round(start.at - t0); const row = { side: side.name, kind, n, start };

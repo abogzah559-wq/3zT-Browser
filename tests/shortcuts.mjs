@@ -133,8 +133,8 @@ const LINES = async () => {
   if (WIN) {
     const second = async () => { await bar(`ui.send('tab', 'newWindow'), 1`); const c = await wait(newBar); await c.ev(`ui.send('tab', 'go', { text: '${SITE}/w' }), 1`); await wait(() => at(SITE + '/w')); await wait(async () => { const w = (await windows()).find(w => w.id !== home); return w && w.focused; }); return async () => (await windows()).find(w => w.id !== home); };
     await row('Alt+F4', 'the window is closed (the real keys)', async () => { const w = await second(); system('keys', 'alt+f4'); return yes(await wait(async () => !(await w()))); });
-    await row('Alt+Space, N', 'the window is put away (the real keys)', async () => { const w = await second(); system('keys', 'alt+space'); await sleep(500); system('keys', 'n'); return yes(await wait(async () => ((await w()) || {}).min), await w()); });
-    await row('Alt+Space, X', 'the window takes all of the screen (the real keys)', async () => { const w = await second(); system('keys', 'alt+space'); await sleep(500); system('keys', 'x'); return yes(await wait(async () => ((await w()) || {}).max), await w()); });
+    await row('Alt+Space, N', 'the window is put away (the real keys)', async () => { const w = await second(); system('keys', 'alt+space'); if (process.platform === 'win32' && system('menu') !== 'yes') return 'no menu'; await sleep(200); system('keys', 'n'); return yes(await wait(async () => ((await w()) || {}).min), await w()); });
+    await row('Alt+Space, X', 'the window takes all of the screen (the real keys)', async () => { const w = await second(); system('keys', 'alt+space'); if (process.platform === 'win32' && system('menu') !== 'yes') return 'no menu'; await sleep(200); system('keys', 'x'); return yes(await wait(async () => ((await w()) || {}).max), await w()); });
   }
 
   /* ----- the browser's own places ----- */
