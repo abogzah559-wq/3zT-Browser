@@ -9,3 +9,12 @@ export const TT_PAGE = `<!doctype html><meta charset="utf-8"><title>tt</title><s
  </div></div>
  <div data-e2e="anchoring-scroll-controls" style="position:absolute;left:20px;top:300px;transform:translateY(-10px)"><div><button data-e2e="feed-navigation-prev">^</button><button data-e2e="feed-navigation-next">v</button></div></div>
 </div>`;
+
+// Its page of one video, in the second design TikTok serves some of the time: no names on the parts, everything in a box
+// that holds what is fixed in it (CSS containment), the author's picture among the buttons, no bar of its own.
+export const TT_ONE = `<!doctype html><meta charset="utf-8"><title>tt</title><style>body{margin:0;background:#111;color:#fff;height:100vh;overflow:hidden}button{background:#333;color:#fff}</style>
+<nav style="position:absolute;left:0;top:0;bottom:0;width:240px"></nav><div style="position:absolute;left:264px;right:385px;top:0;bottom:0;overflow:auto hidden"><article style="position:relative;contain:layout style;width:661px;height:100%;overflow:hidden">
+ <div style="display:flex;padding:16px;height:calc(100% - 32px)"><section style="position:relative;container-type:size;width:378px;height:100%;margin-left:93px"><div style="position:absolute;inset:0"><video id=v src="/clip.mp4" muted autoplay loop playsinline style="width:100%;height:100%;object-fit:cover;background:#000"></video></div>
+  <div style="position:absolute;inset:0;display:flex;flex-direction:column;justify-content:flex-end"><div id="words"><a data-e2e="browse-username" href="#">author</a><div data-e2e="video-desc">a caption</div></div></div></section>
+ <section id="column" style="width:48px;align-self:flex-end;margin-left:16px"><div data-e2e="video-author-avatar" style="width:48px;height:48px"></div><div data-e2e="like-icon"><button>L</button></div><div data-e2e="comment-icon"><button>C</button></div><div data-e2e="share-icon"><button>S</button></div></section></div>
+</article></div>`;

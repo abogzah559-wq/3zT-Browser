@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { sleep, poll, freshProfile, launch, connect } from './lib/browser.mjs';
 import { ok, report } from './lib/report.mjs';
-import { TT_PAGE } from './lib/tiktok-page.mjs';
+import { TT_PAGE, TT_ONE } from './lib/tiktok-page.mjs';
 
 const [exe, app] = process.argv.slice(2), LIB = path.join(path.dirname(fileURLToPath(import.meta.url)), 'lib'), SRC = path.join(app || path.join(path.dirname(exe), 'resources', 'app'), 'src');
 const box = '<div id="e" contenteditable style="min-height:80px;border:1px solid"></div>', LONG = 'A long paragraph of an article, with commas, and with many words in it. '.repeat(8);
@@ -38,7 +38,7 @@ const DONE = {
 };
 const srv = http.createServer((q, r) => {
   const u = decodeURIComponent(q.url.slice(1)), html = (body, title = u) => { r.setHeader('content-type', 'text/html; charset=utf-8'); r.end(`<!doctype html><meta charset=utf-8><title>${title}</title>${body}`); };
-  if (/^tt\./.test(q.headers.host) && !/clip/.test(u)) return html(TT_PAGE);
+  if (/^tt\./.test(q.headers.host) && !/clip/.test(u)) return html(/one/.test(u) ? TT_ONE : TT_PAGE);
   if (/clip\.mp4/.test(u)) { r.setHeader('content-type', 'video/mp4'); return r.end(fs.readFileSync(path.join(LIB, 'video.mp4'))); }
   if (/^i\//.test(u)) { if (!/^i\/(w_\d+,c_limit\/)?[ab]\.svg$/.test(u)) { r.statusCode = 404; return r.end(); } r.setHeader('content-type', 'image/svg+xml'); return r.end(svg); }
   if (u === 'file.zip') { r.setHeader('content-type', 'application/zip'); r.setHeader('content-disposition', 'attachment; filename="file.zip"'); return r.end('PK'); }
@@ -125,6 +125,11 @@ const closeAll = async () => { await tb.ev(`ui.send('tab', 'new'), 1`); await sl
 {
   await b.go(`http://tt.localhost:${PORT}/`); const c = await connect(await b.find('tt.localhost', 40)), title = () => c.ev(`(document.getElementById('tzt-toggle') || {}).title`);
   ok("TikTok's eye button speaks the language of the browser", await poll(title, 15000) === 'Show the buttons', String(await title())); c.close(); await closeAll();
+  // the second design of its page of one video: everything in a box that holds what is fixed in it
+  await b.go(`http://tt.localhost:${PORT}/one`); const o = await connect(await b.find('tt.localhost', 40)), where = async () => JSON.parse(await o.ev(`JSON.stringify([document.documentElement.classList.contains('tzt-placed'), ...['[data-tzt-part="actions"]', '[data-tzt-part="caption"]', '#tzt-toggle', '#v'].map(s => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(); return { id: e.id, seen: getComputedStyle(e).visibility === 'visible', l: r.left, r: r.right, t: r.top, b: r.bottom }; })])`));
+  await poll(async () => (await where())[0], 10000); await sleep(900); const was = await where(); await o.ev(`document.getElementById('tzt-toggle').click(), 1`); await sleep(1200); const [on, act, cap, eye, v] = await where(), near = (x, y) => Math.abs(x - y) <= 3;
+  ok("TikTok's page of one video, second design: buttons and caption in the corner of the video, away until the eye is pressed", was[0] && !was[1].seen && !was[2].seen && on && act.id === 'column' && act.seen && cap.id === 'words' && cap.seen && near(act.r, v.r - 12) && near(cap.r, v.r - 12) && cap.l >= v.l && cap.b <= v.b && eye.b <= cap.t + 2 && act.b <= eye.t, JSON.stringify([was, [on, act, cap, eye, v]].flat().map(x => x && x.r ? Object.values(x).map(y => +y ? Math.round(y) : y).join() : x)));
+  o.close(); await closeAll();
 }
 
 /* ---------- a tab closed while its video goes to the small window ---------- */

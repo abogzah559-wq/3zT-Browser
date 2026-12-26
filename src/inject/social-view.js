@@ -90,10 +90,10 @@
     el = shared(icons);
     return el && !el.querySelector('video') && el.getBoundingClientRect().width < 160 ? el : null;
   }
-  function findCaption(v) {
+  function findCaption(v, actions) {
     let el = nearest(all(TT.caption), v);
     if (el) return el;
-    const inner = nearest(all(TT.captionInside), v);
+    const inner = nearest(all(TT.captionInside).filter((e) => !actions || !actions.contains(e)), v);   // (the author's picture can be among the buttons)
     // climb while the box stays a caption (no video, no buttons column, not most of the screen)
     for (el = inner; el && el.parentElement; el = el.parentElement) {
       const p = el.parentElement;
@@ -129,16 +129,30 @@
     marked[part] = el;
     if (el) el.setAttribute('data-tzt-part', part);
   }
-  // would a part land at the window's edges? (not inside a box with a transform; "no" counts for a second). Tried with a box of our own
-  const tried = new WeakMap();
-  function lands(el) {
-    const box = el.parentElement, size = root.clientWidth + 'x' + window.innerHeight, was = tried.get(box);
-    if (was && was.size === size && (was.yes || performance.now() - was.at < 1000)) return was.yes;
-    const t = document.createElement('i'); t.style.cssText = 'position:fixed;inset:0;visibility:hidden;pointer-events:none';
-    box.append(t); const r = t.getBoundingClientRect(); t.remove();
-    const yes = Math.abs(r.left) + Math.abs(r.top) + Math.abs(r.right - root.clientWidth) + Math.abs(r.bottom - window.innerHeight) < 40;   // (scroll bars)
-    tried.set(box, { size, yes, at: performance.now() }); return yes;
+  // the box a part would be placed in: how far its edges are inside the window's. 0 for most. A box that holds what is
+  // fixed in it but stands still (CSS containment: TikTok's page of one video) has a place of its own; one with a
+  // transform goes its own ways: null (this counts for a second). Tried with a box of our own
+  const tried = new WeakMap(), HERE = { left: 0, top: 0, right: 0, bottom: 0 };
+  const near = (r, l, t, w, h) => Math.abs(r.left - l) + Math.abs(r.top - t) + Math.abs(r.right - w) + Math.abs(r.bottom - h) < 40;   // (scroll bars)
+  function inside(el) {
+    const box = el.parentElement, size = root.clientWidth + 'x' + window.innerHeight; let was = tried.get(box);
+    if (!was || was.size !== size || (!was.yes && performance.now() - was.at > 1000)) {
+      const t = document.createElement('i'); t.style.cssText = 'position:fixed;inset:0;visibility:hidden;pointer-events:none';
+      box.append(t); const r = t.getBoundingClientRect(); t.remove();
+      was = { size, at: performance.now(), yes: near(r, 0, 0, root.clientWidth, window.innerHeight), holder: null, cut: [] };
+      if (!was.yes) for (let p = box; p && p !== root; p = p.parentElement) {
+        const s = getComputedStyle(p), q = p.getBoundingClientRect();
+        if (s.transform !== 'none') { was.holder = null; break; }
+        if (!was.holder && /layout|paint|strict|content/.test(s.contain) && near(r, q.left, q.top, q.right, q.bottom)) was.holder = p;
+        if (was.holder && (s.overflow !== 'visible' || /paint|strict|content/.test(s.contain))) was.cut.push(p);   // (what is outside of these does not show)
+      }
+      tried.set(box, was);
+    }
+    if (was.yes) return HERE;
+    const r = was.holder && was.holder.getBoundingClientRect();
+    return r && { left: r.left, top: r.top, right: root.clientWidth - r.right, bottom: window.innerHeight - r.bottom, cut: was.cut };
   }
+  const shows = (at, x, y) => (at.cut || []).every((p) => { const r = p.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; });
 
   // ------------------------------------------------------------- Instagram
   // Instagram's class names are random, so its parts are found by structure and tagged:
@@ -223,7 +237,7 @@
   const TOGGLE_SIZE = 40, EDGE = 12, NAV_LEFT = 28;   // the up/down arrows: fixed at the screen's left edge (social-view.css)
   const LEAST = [900, 430];   // a smaller window keeps TikTok's own layout, until it is 40 px larger than this again
 
-  const px = (n) => `${Math.round(n)}px`, shown = () => root.classList.contains('tzt-show-actions');
+  const px = (n) => (n == null ? '' : `${Math.round(n)}px`), shown = () => root.classList.contains('tzt-show-actions');
   let small = false, failed = [];
   const roomy = () => !(small = root.clientWidth < LEAST[0] + small * 40 || window.innerHeight < LEAST[1] + small * 40);
 
@@ -245,29 +259,34 @@
     collapseSidebar();
     const v = ttVideo();
     const actions = v && outermost(findActions(v));
-    const caption = v && outermost(findCaption(v));
+    const caption = v && outermost(findCaption(v, actions));
     const nav = v && outermost(findNav());
     // nothing of ours without the video and at least one part: TikTok keeps its own layout
     if (!v || (!actions && !caption)) return null;
     // the state of the page this layout belongs to: the video, the window's size (to 8 px) and the eye
     const parts = { actions, caption, nav: nav && !nav.querySelector('video') ? nav : null }, at = [v.el, root.clientWidth >> 3, window.innerHeight >> 3, shown()];
-    if (Object.values(parts).some((el) => el && !lands(el)) || at.every((x, i) => x === failed[i])) return null;
+    const box = {}; for (const k in parts) if (parts[k] && !(box[k] = inside(parts[k]))) return null;
+    if (at.every((x, i) => x === failed[i])) return null;
 
     const W = root.clientWidth, H = window.innerHeight;
     // the corner the parts sit in: bottom-right, just above TikTok's video bar (progress bar and play controls).
     // That bar is the same on every video, wide or tall, so the parts never move from one video to the next.
     // Without the bar (an older design): the bottom-right corner of the video itself.
-    let edgeRight, floor;
+    let edgeRight, floor, wide = Math.max(260, Math.min(440, W * 0.32));
     const ctl = first(TT.controls);
     const c = ctl && ctl.getBoundingClientRect();
     if (c && c.width > 200 && c.height && c.top > H / 2) { edgeRight = c.right; floor = c.top; }
-    else { edgeRight = v.right; floor = Math.min(v.bottom, H); }
+    else { edgeRight = v.right; floor = Math.min(v.bottom, H); wide = Math.min(wide, v.width - 2 * EDGE); }
     // distances from the window's right and bottom edges: right while the window changes size, too
     const right = W - edgeRight + EDGE, capUp = H - floor + 6;
     const up = capUp + (shown() && caption ? caption.getBoundingClientRect().height + 6 : 0);
+    const a = box.actions || HERE, d = box.caption || HERE, n = box.nav || HERE;
+    if (!shows(a, edgeRight - EDGE, floor - 6) || !shows(d, edgeRight - EDGE, floor - 6)) return null;
+    if (!shows(n, NAV_LEFT, H / 2)) parts.nav = null;   // (the arrows stay where TikTok has them)
     return { parts, at, right, vars: {
-      'cap-right': right, 'cap-bottom': capUp, 'cap-width': Math.max(260, Math.min(440, W * 0.32)),
-      'toggle-right': right, 'toggle-bottom': up, 'act-right': right, 'act-bottom': up + TOGGLE_SIZE + 8,
+      'cap-right': right - d.right, 'cap-bottom': capUp - d.bottom, 'cap-width': wide,
+      'toggle-right': right, 'toggle-bottom': up, 'act-right': right - a.right, 'act-bottom': up + TOGGLE_SIZE + 8 - a.bottom,
+      'nav-left': n === HERE ? null : NAV_LEFT - n.left, 'nav-top': n === HERE ? null : H / 2 - n.top,
     } };
   }
   // a part that is not where it was put all the same: TikTok's own layout for this state of the page
