@@ -24,6 +24,12 @@ const PAGES = {
   'any/script': `<script>if (!location.search) location.replace('?utm_source=x')</script>script`,
   'www.youtube.com/watch': `<div id=movie_player></div><script>movie_player.getPlayerResponse = () => ({ playabilityStatus: { status: 'ERROR', errorCode: 'PLAYABILITY_ERROR_CODE_VIDEO_BLOCK_BY_MRM' } })</script>`
 };
+// a part of the page that a script adds, made in every way there is: with an address, with its text, written into, looked into before its page is there, and one where no script may run
+const INSIDE = '<style>a,button{display:block;width:300px;height:40px;margin:0}</style>' + link('leads', 'https://far.test/there') + button('opens', `window.open('https://far.test/ad')`);
+const FRAMES = { address: `f.src = '/inside'`, text: `f.srcdoc = T`, written: '', early: `f.src = '/inside'`, still: `f.sandbox = 'allow-same-origin allow-popups'; f.srcdoc = T` };
+PAGES['mail.test/inside'] = INSIDE;
+for (const [k, how] of Object.entries(FRAMES)) PAGES['mail.test/' + k] = `<body style="margin:0"><script>const T = ${JSON.stringify(INSIDE)}, f = document.createElement('iframe'); ${how}; f.style = 'border:0;width:400px;height:200px'; document.body.append(f);
+  ${k === 'early' ? 'f.contentWindow.mine = 1' : k === 'written' ? 'f.contentDocument.write(T); f.contentDocument.close()' : ''}</script>`;
 const asked = [], count = u => asked.filter(x => x.url === u).length;
 const srv = await serve((q, r) => {
   const { host } = q.headers, u = new URL(q.url, 'https://' + host), at = u.pathname; asked.push({ url: host + q.url, host, cookie: q.headers.cookie || '' });
@@ -51,10 +57,10 @@ async function visit(bar, url) {
   const had = (await web()).map(t => t.id); await bar.ev(`ui.send('tab','go',${JSON.stringify({ text: 'https://' + url, newTab: true })}),1`);
   const t = await poll(async () => (await web()).find(x => !had.includes(x.id)), 20000, 200), c = await connect(t); await poll(() => c.ev(`document.readyState === 'complete'`), 15000, 100); await sleep(700); return c;
 }
-/* a real click, and what it leaves open */
-async function click(c, id) {
-  const had = (await web()).map(t => t.id), box = JSON.parse(await c.ev(`(r => JSON.stringify({ x: r.x + 20, y: r.y + 20 }))(document.getElementById('${id}').getBoundingClientRect())`));
-  await c.send('Page.bringToFront'); for (const type of ['mousePressed', 'mouseReleased']) await c.send('Input.dispatchMouseEvent', { type, ...box, button: 'left', clickCount: 1 });
+/* a real click, and what it leaves open. `inside`: in the first frame of the page */
+async function click(c, id, inside) {
+  const had = (await web()).map(t => t.id), box = JSON.parse(await c.ev(`(r => JSON.stringify({ x: r.x + 20, y: r.y + 20 }))(document${inside ? `.querySelector('iframe').contentDocument` : ''}.getElementById('${id}').getBoundingClientRect())`));
+  await c.send('Page.bringToFront'); await c.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x + 3, y: box.y }); await sleep(200); for (const type of ['mousePressed', 'mouseReleased']) await c.send('Input.dispatchMouseEvent', { type, ...box, button: 'left', clickCount: 1 });
   await sleep(2500); return (await web()).filter(t => !had.includes(t.id)).map(t => at(t.url)).join() || '-';
 }
 const state = (bar, k) => bar.ev(`S.${k}`), ran = c => c.ev('(window.ran || []).join()');
@@ -71,6 +77,9 @@ try {
   await show(); await press(bar); const on = await state(bar, 'adSiteOff'), off = [await click(news, 'pop'), await click(news, 'opens'), await click(news, 'sends'), await click(news, 'fills')];
   ok('"Off for this site" is for what its pages open as well', off.join() === 'popads.test/x,adserver.test/ad,shop.test/offer,popads.test/later', `${off.join(', ')}; off ${on}`);
   await show(); await press(bar);
+
+  const f = {}; for (const k of Object.keys(FRAMES)) { const c = await visit(bar, 'mail.test/' + k); f[k] = [await click(c, 'leads', true)]; await bar.ev(`ui.send('tab','activate',S.tabs.find(t => t.url.endsWith('mail.test/${k}')).id),1`); await sleep(400); f[k].push(await click(c, 'opens', true)); c.close(); }
+  ok('a link in a part of the page that a script has added opens, however it was made; what a script opens there does not', Object.values(f).every(x => x.join() === 'far.test/there,-'), JSON.stringify(f));
 
   const need = [await ran(await visit(bar, 'news.test/need')), await ran(await visit(bar, 'other.test/need'))];
   ok('what the lists let through for one website runs there, and nowhere else', need.join(' | ') === 'player.js | ', need.join(' | '));

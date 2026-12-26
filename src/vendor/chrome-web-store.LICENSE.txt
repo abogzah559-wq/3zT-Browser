@@ -1,12 +1,3 @@
-Chrome Web Store support for 3zT, bundled from:
-  electron-chrome-web-store 0.13.0 (MIT) - https://github.com/samuelmaddock/electron-browser-shell (commit 3817c42)
-Changes: packages are read by src/crx.js instead of the libraries adm-zip and pbf.
-         installer calls globalThis.__tztCwsUnpacked(dir, manifest) before loading, so 3zT can add its compatibility shim.
-         downloads go through Electron net.fetch (Chromium network stack, system proxy) instead of Node fetch.
-         a failed update check (offline) no longer becomes an unhandled promise rejection.
-         installed extensions are loaded at the same time; what they were loaded for tells when their workers have started.
-
-=== electron-chrome-web-store ===
 MIT License
 
 Copyright (c) 2021 Samuel Maddock

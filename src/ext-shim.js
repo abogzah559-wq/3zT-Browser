@@ -3,7 +3,7 @@
 (function () {
   try {
     // Chromium has the same APIs under two names, as two objects (what is in them can be the same): extensions use either
-    var names = [globalThis.chrome, globalThis.browser].filter(function (c) { return c; }), ls = [], done = [], nativeFired = false;
+    var names = [globalThis.chrome, globalThis.browser].filter(function (c) { return c; }), ls = [], done = [], nativeFired = false, stay = [];
     var ret = function (v) {
       return function () {
         var a = Array.prototype.slice.call(arguments);
@@ -17,8 +17,8 @@
     var def = function (obj, key, val) { try { Object.defineProperty(obj, key, { value: val, configurable: true, writable: true }); } catch (e) {} };
 
     names.forEach(function (c) {
-    // storage.sync exists in Electron but every call fails ("sync is not available"): always use local
-    if (c.storage && c.storage.local) def(c.storage, 'sync', c.storage.local);
+    // `sync` was `local` under another name up to 0.25.1. It stays that where more was saved than `sync` can hold (extensions.js)
+    if (c.storage && c.storage.local && c.runtime && stay.indexOf(c.runtime.id) >= 0) def(c.storage, 'sync', c.storage.local);
     // keyboard shortcuts list
     if (!c.commands) def(c, 'commands', { getAll: ret([]), onCommand: ev() });
     // one browser window

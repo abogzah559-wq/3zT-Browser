@@ -36,9 +36,9 @@ SOFTWARE.
 
 By Samuel Maddock - <https://github.com/samuelmaddock/electron-browser-shell>
 
-`src/vendor/chrome-web-store/` - bundled; small changes listed in `LICENSES.txt` there.
+`src/webstore.js` and `src/page/webstore.js` are derived from it (commit 3817c42).
 
-License text: `src/vendor/chrome-web-store/LICENSES.txt`.
+License text: `src/vendor/chrome-web-store.LICENSE.txt`.
 
 ## tldts 7.4.19
 

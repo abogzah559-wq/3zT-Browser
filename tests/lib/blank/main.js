@@ -16,7 +16,7 @@ const open = url => {
 };
 app.whenReady().then(async () => {
   const kept = path.join(process.env.TZT_PROFILE, 'webstore');
-  for (const id of fs.existsSync(kept) ? fs.readdirSync(kept) : []) for (const v of fs.readdirSync(path.join(kept, id))) await session.defaultSession.extensions.loadExtension(path.join(kept, id, v)).catch(e => console.log(e.message));
+  for (const id of fs.existsSync(kept) ? fs.readdirSync(kept) : []) for (const v of fs.readdirSync(path.join(kept, id))) await session.defaultSession.extensions.loadExtension(path.join(kept, id, v)).then(() => session.defaultSession.serviceWorkers.startWorkerForScope(`chrome-extension://${id}`)).catch(e => console.log(e.message));
   win = new BaseWindow({ width: 1366, height: 768 });
   const urls = process.argv.filter(a => /^(https?|about):/.test(a));
   for (const u of urls.length ? urls : ['about:blank']) open(u);

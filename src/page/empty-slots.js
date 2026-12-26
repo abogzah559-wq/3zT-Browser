@@ -77,7 +77,7 @@
   };
   /* the boxes a site keeps for Google's and Taboola's ads: their scripts are stopped, so the box stays empty and
      only leaves a blank space (often with a dark or grey background) where the ad was meant to be */
-  const SLOT = '[id^="div-gpt-ad"], ins.adsbygoogle, [id^="google_ads_iframe_"], [data-google-query-id], [id^="taboola-"], .trc_related_container';
+  const SLOT = '.ad-slot, [id^="div-gpt-ad"], ins.adsbygoogle, [id^="google_ads_iframe_"], [data-google-query-id], [id^="taboola-"], .trc_related_container';
   const holdsSomething = el => {
     if ((el.innerText || '').trim().length > 40) return true;
     for (const m of el.querySelectorAll('img, video, canvas, iframe, embed, object, picture')) {

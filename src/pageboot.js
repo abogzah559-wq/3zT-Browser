@@ -6,13 +6,13 @@
  *   all     for the page itself: passkeys, fingerprinting protection, what it reads about the browser. Frames of the same
  *           site in it take theirs from it (preload-newtab.js), and ask nothing
  *   own     for this page and not for frames in it: its site's own parts
- *   beside  for the preload script's side (it sees the page's elements, not its scripts): YouTube's features
+ *   beside  for the preload script's side (it sees the page's elements, not its scripts): YouTube's features, the store's
  *   css     style sheets
  * What a page needs later or perhaps never (passwords, translation, empty ad slots, reader view, cookie popups) is asked
  * for then (`page:part`), and nothing waits for it.
  *   host: what it needs of the browser (main.js)
  */
-const { ipcMain, session, powerMonitor } = require('electron');
+const { app, ipcMain, session, powerMonitor } = require('electron');
 const crypto = require('crypto');
 const Kept = require('./kept');
 const fs = require('fs');
@@ -23,6 +23,7 @@ const { hostname } = require('./urls');
 const FEAT = require('./features');
 const DARK = require('./darkmode');
 const EXT = require('./extensions');
+const { STORE } = require('./ext-import');
 
 module.exports = host => {
 /* the files of src/page/, kept in memory; the comment at their top stays here */
@@ -31,7 +32,7 @@ function file(name) {
   if (!files.has(name)) files.set(name, bare(fs.readFileSync(at(name), 'utf8')));
   return files.get(name);
 }
-const code = (name, ...values) => `try{(${file(name + '.js')}\n)(${values.map(v => JSON.stringify(v)).join()})}catch(e){}\n`;
+const call = (name, ...values) => `(${file(name + '.js')}\n)(${values.map(v => JSON.stringify(v)).join()})`, code = (...a) => `try{${call(...a)}}catch(e){}\n`;
 
 const senderHost = e => hostname(e.senderFrame && e.senderFrame.url);
 const topFrame = e => { try { return e.senderFrame.parent === null; } catch (x) { return false; } };
@@ -103,19 +104,19 @@ function boot(e, named) {
   const out = { all: [], own: [], css: '' }, win = winOf(e.sender);
   // frames follow the page you are on: its site decides the protection's changes, and whether it is shown as it was made
   const page = top ? h : hostname(e.senderFrame.top && e.senderFrame.top.url);
-  let own = top ? code('click') : '', all = '';
+  let own = top ? code('click') : '';
   // YouTube's ads, also in a player another site shows: AdGuard's rules (main.js, YTR), and in YouTube's own pages our part
   if (tab && (top ? isYT(h) : isYTAny(h)) && noAds('youtube.com', 'ytAds', win)) {
     const rules = host.ytRules(h);
     if (rules) { out.all.push(rules); if (process.env.TZT_E2E) console.log('[3zT] yt rules injected', h); }
     if (top) { own += code('youtube-ads', !!rules); out.css += file(rules ? 'youtube-ads-feed.css' : 'youtube-ads.css'); }
   }
-  const seed = fpSeed(page, win); if (seed) all += code('fingerprint', seed);
-  all += code('chrome', refused(e, tab));
-  const ua = host.signInHost.test(h) ? host.firefoxUA : '', mode = host.pkMode();
-  if (mode !== 'nofix' || ua) all += code('passkeys', mode, ua);
-  out.all.push(all);
+  const seed = fpSeed(page, win), ua = host.signInHost.test(h) ? host.firefoxUA : '', mode = host.pkMode(), parts = [call('chrome', refused(e, tab))];
+  if (seed) parts.unshift(call('fingerprint', seed));
+  if (mode !== 'nofix' || ua) parts.push(call('passkeys', mode, ua));
+  out.all.push(`try{(${file('kit.js')}\n)([${parts}])}catch(e){}\n`);
   if (tab && top) own += siteParts(h, out, win);
+  if (top && 'https://' + h === STORE && e.sender.session === session.defaultSession) out.beside = { code: file('webstore.js'), cfg: { app: app.getName(), chrome: process.versions.chrome } };
   if (own) out.own.unshift(own);
   if (!top) out.dark = !host.darkPages ? '' : DARK.chosen(page, win && win.darkSites) ? 'light' : 'new';
   else { out.dark = darkOf(win, h); if (tab) tab.dark = { state: out.dark, sure: false }; }
@@ -163,7 +164,7 @@ ipcMain.handle('sb:get', (e, id) => (isYT(senderHost(e)) && settings.data.sponso
 return {
   senderHost, isYTAny, darkOf, allowed, winOf,
   /* what every page needs is read while nothing waits */
-  warm() { for (const n of ['click.js', 'fingerprint.js', 'chrome.js', 'passkeys.js', 'empty-slots.js', 'after-load.js', 'ahead.js']) fs.readFile(at(n), 'utf8', (e, text) => { if (!e && !files.has(n)) files.set(n, bare(text)); }); },
+  warm() { for (const n of ['click.js', 'kit.js', 'fingerprint.js', 'chrome.js', 'passkeys.js', 'empty-slots.js', 'after-load.js', 'ahead.js']) fs.readFile(at(n), 'utf8', (e, text) => { if (!e && !files.has(n)) files.set(n, bare(text)); }); },
   /* tell open YouTube tabs about changed switches */
   push(tabs) { for (const t of tabs) if (t.view && !t.view.webContents.isDestroyed() && isYT(hostname(t.url))) t.view.webContents.send('site:update', ytCfg()); }
 };

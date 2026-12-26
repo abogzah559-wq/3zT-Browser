@@ -3,27 +3,12 @@
    - unanswered permissions read as "ask" (Notification.permission "default", permissions.query "prompt"), not
      "denied"; the actual request is still handled by main.js (setPermissionRequestHandler).
      look.blocked: the permissions this site was refused permanently.
-   Applied to the page and to same-origin frames; replaced functions keep their native appearance. */
+   The page may not see the difference (kit.js). */
 (function (BLOCKED) {
   'use strict';
   const ASKED = ['notifications', 'push', 'geolocation', 'camera', 'microphone', 'clipboard-read', 'midi', 'window-management', 'idle-detection', 'local-fonts', 'persistent-storage', 'captured-surface-control'];
-  const src = f => { try { return Object.getPrototypeOf(f).toString.call(f); } catch (e) { return 'function () { [native code] }'; } };
-  const native = new WeakMap(), done = new WeakSet(), asked = new WeakSet();
-  const nat = (f, name, len, text) => {
-    native.set(f, text || 'function ' + name + '() { [native code] }');
-    try { Object.defineProperty(f, 'name', { value: name, configurable: true }); Object.defineProperty(f, 'length', { value: len, configurable: true }); } catch (e) {}
-    return f;
-  };
-  const install = w => {
-    let FP; try { FP = w.Function.prototype; } catch (e) { return; }   // another site's frame: its own copy runs there
-    if (!FP || done.has(FP)) return;
-    done.add(FP);
-    try {
-      const fts = FP.toString;
-      const ts = ({ toString() { return native.has(this) ? native.get(this) : fts.call(this); } }).toString;
-      native.set(ts, src(fts));
-      Object.defineProperty(FP, 'toString', { value: ts, configurable: true, writable: true, enumerable: false });
-    } catch (e) {}
+  const asked = new WeakSet(), CODE = 'function () { [native code] }';
+  return (w, { look, setFn, setGet }) => {
     try {
       let c = w.chrome;
       if (!c || typeof c !== 'object') { c = {}; Object.defineProperty(w, 'chrome', { value: c, writable: true, configurable: true, enumerable: true }); }
@@ -33,7 +18,7 @@
           installState(cb) { if (typeof cb === 'function') w.setTimeout(() => cb('not_installed'), 0); }
         };
         const app = { isInstalled: false };   // (in Chrome's order)
-        for (const k of ['getDetails', 'getIsInstalled', 'installState', 'runningState']) app[k] = nat(m[k], k, 0);
+        for (const k of ['getDetails', 'getIsInstalled', 'installState', 'runningState']) app[k] = look(m[k], k, 0, `function ${k}() { [native code] }`);
         app.InstallState = { DISABLED: 'disabled', INSTALLED: 'installed', NOT_INSTALLED: 'not_installed' };
         app.RunningState = { CANNOT_RUN: 'cannot_run', READY_TO_RUN: 'ready_to_run', RUNNING: 'running' };
         c.app = app;
@@ -41,44 +26,23 @@
       const perf = w.performance;
       const nav = () => { try { return perf.getEntriesByType('navigation')[0] || {}; } catch (e) { return {}; } };
       const at = ms => (perf.timeOrigin + (ms || 0)) / 1000;
-      if (!('csi' in c)) c.csi = nat(({ csi() { const n = nav(); return { startE: Math.round(perf.timeOrigin), onloadT: Math.round(perf.timeOrigin + (n.domContentLoadedEventEnd || 0)), pageT: perf.now(), tran: 15 }; } }).csi, '', 0, 'function () { [native code] }');
-      if (!('loadTimes' in c)) c.loadTimes = nat(({ loadTimes() {
+      if (!('csi' in c)) c.csi = look(({ csi() { const n = nav(); return { startE: Math.round(perf.timeOrigin), onloadT: Math.round(perf.timeOrigin + (n.domContentLoadedEventEnd || 0)), pageT: perf.now(), tran: 15 }; } }).csi, '', 0, CODE);
+      if (!('loadTimes' in c)) c.loadTimes = look(({ loadTimes() {
         const n = nav(), proto = n.nextHopProtocol || '', h2 = proto === 'h2' || proto === 'h3';
         let paint = 0; try { const p = perf.getEntriesByName('first-paint')[0]; if (p) paint = at(p.startTime); } catch (e) {}
         return { requestTime: at(n.requestStart || 0), startLoadTime: at(0), commitLoadTime: at(n.responseStart), finishDocumentLoadTime: at(n.domContentLoadedEventEnd),
           finishLoadTime: at(n.loadEventEnd), firstPaintTime: paint, firstPaintAfterLoadTime: 0, navigationType: 'Other', wasFetchedViaSpdy: h2,
           wasNpnNegotiated: h2, npnNegotiatedProtocol: h2 ? proto : 'unknown', wasAlternateProtocolAvailable: false, connectionInfo: proto || 'http/1.1' };
-      } }).loadTimes, '', 0, 'function () { [native code] }');
+      } }).loadTimes, '', 0, CODE);
     } catch (e) {}
-    try {
-      const N = w.Notification, d = N && Object.getOwnPropertyDescriptor(N, 'permission');
-      if (d && d.get && !BLOCKED.includes('notifications')) {
-        const g = d.get;
-        Object.defineProperty(N, 'permission', Object.assign({}, d, { get: nat(({ get permission() { const v = g.call(this); return v === 'denied' ? 'default' : v; } }).__lookupGetter__('permission'), 'get permission', 0, src(g)) }));
-      }
-    } catch (e) {}
-    try {
-      const PP = w.Permissions && w.Permissions.prototype, q = PP && PP.query;
-      const SP = w.PermissionStatus && w.PermissionStatus.prototype, sd = SP && Object.getOwnPropertyDescriptor(SP, 'state');
-      if (typeof q === 'function' && sd && sd.get) {
-        const sg = sd.get;
-        Object.defineProperty(PP, 'query', { value: nat(({ query(desc) {
-          const r = q.apply(this, arguments);
-          const k = desc && desc.name;
-          if (!ASKED.includes(k) || BLOCKED.includes(k === 'push' ? 'notifications' : k) || !r || typeof r.then !== 'function') return r;
-          return r.then(st => { try { asked.add(st); } catch (e) {} return st; });
-        } }).query, 'query', 1, src(q)), configurable: true, writable: true, enumerable: true });
-        Object.defineProperty(SP, 'state', Object.assign({}, sd, { get: nat(({ get state() { const v = sg.call(this); return v === 'denied' && asked.has(this) ? 'prompt' : v; } }).__lookupGetter__('state'), 'get state', 0, src(sg)) }));
-      }
-    } catch (e) {}
-    // frames of this page get the same as soon as the page can reach them
-    try {
-      const IP = w.HTMLIFrameElement.prototype, cd = Object.getOwnPropertyDescriptor(IP, 'contentWindow');
-      if (cd && cd.get) {
-        const cg = cd.get;
-        Object.defineProperty(IP, 'contentWindow', Object.assign({}, cd, { get: nat(({ get contentWindow() { const r = cg.call(this); if (r) { try { install(r); } catch (e) {} } return r; } }).__lookupGetter__('contentWindow'), 'get contentWindow', 0, src(cg)) }));
-      }
-    } catch (e) {}
+    if (!BLOCKED.includes('notifications')) setGet(w.Notification, 'permission', g => ({ f() { const v = g.call(this); return v === 'denied' ? 'default' : v; } }).f);
+    const SP = w.PermissionStatus && w.PermissionStatus.prototype, sd = SP && Object.getOwnPropertyDescriptor(SP, 'state');
+    if (!sd || !sd.get) return;
+    setFn(w.Permissions && w.Permissions.prototype, 'query', q => ({ query(desc) {
+      const r = q.apply(this, arguments), k = desc && desc.name;
+      if (!ASKED.includes(k) || BLOCKED.includes(k === 'push' ? 'notifications' : k) || !r || typeof r.then !== 'function') return r;
+      return r.then(st => { try { asked.add(st); } catch (e) {} return st; });
+    } }).query);
+    setGet(SP, 'state', g => ({ f() { const v = g.call(this); return v === 'denied' && asked.has(this) ? 'prompt' : v; } }).f);
   };
-  install(window);
 })

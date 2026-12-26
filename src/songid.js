@@ -160,6 +160,25 @@ function parseAnswer(j) {
 // how loud a recording is (0..1, the loudest sample): nearly 0 means no sound was playing
 function peak(pcm) { let m = 0; for (let i = 0; i < pcm.length; i++) { const v = Math.abs(pcm[i]); if (v > m) m = v; } return m / 32768; }
 
+/* listens longer and longer until the song is known. heard(seconds): the recording so far (null: the tab is gone);
+   ask(recording): Shazam's answer. When it is too busy (429) or out of order, the next, longer recording may get through */
+async function recognize(heard, ask, tries = [4, 7.5, 11]) {
+  let trouble = null, sound = false, asked = false;
+  for (const secs of tries) {
+    const pcm = await heard(secs); if (!pcm) return { status: 'silent' };
+    if (pcm.length < RATE * 2) { sound = true; continue; }
+    if (peak(pcm) < 0.0015) continue;   // (digital silence, not a quiet passage)
+    sound = true;
+    try {
+      const r = await ask(pcm); if (!r.ok) throw new Error('recognition: HTTP ' + r.status);
+      const found = parseAnswer(await r.json()); asked = true;
+      if (found) return { status: 'found', secs, ...found };
+    } catch (e) { trouble = e; }
+  }
+  if (trouble && !asked) throw trouble;
+  return { status: sound ? 'none' : 'silent' };
+}
+
 // the sites that say themselves what song is playing (their player sets the media session: title and artist)
 const MUSIC_SITES = ['music.youtube.com', 'open.spotify.com', 'soundcloud.com', 'anghami.com', 'deezer.com', 'music.apple.com', 'tidal.com'];
 function musicSite(host) {
@@ -167,4 +186,4 @@ function musicSite(host) {
   return MUSIC_SITES.some(s => host === s || host.endsWith('.' + s));
 }
 
-module.exports = { SongId, parseAnswer, peak, musicSite, FILES, RATE };
+module.exports = { SongId, parseAnswer, peak, recognize, musicSite, FILES, RATE };

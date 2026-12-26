@@ -600,7 +600,12 @@ function makeView(tab, fromOpener) {
   wc.on('did-navigate-in-page', (e, url, isMain) => { if (isMain) nav(e, url, true); });
   wc.on('audio-state-changed', upd);
   wc.on('context-menu', (e, p) => { for (const k of ['linkURL', 'srcURL']) p[k] = DISK.open(p[k], wc.getURL()); MENUS.page(tab, p); });
-  wc.on('input-event', (e, i) => { if (NOTES.press(i)) tab.win.note.away(); if (extPopup && (i.type === 'mouseDown' || i.type === 'keyDown')) closeExtPopup(); });
+  let over = '';   // the link under the mouse, or the one the keyboard is on
+  wc.on('update-target-url', (e, url) => { over = url; });
+  wc.on('input-event', (e, i) => {
+    if (NOTES.press(i)) tab.win.note.away(); const press = i.type === 'mouseDown'; if (extPopup && (press || i.type === 'keyDown')) closeExtPopup();
+    if (press || i.key === 'Enter' && i.type !== 'keyUp') tab.gesture = { href: over, t: Date.now() };   // (preload-newtab.js then says which link it was, but not in frames a page has written)
+  });
   wc.on('before-input-event', (e, input) => { if (MENUS.key(tab.win, input) || DRAG.key(input) || COMMANDS.key(tab.win, input)) e.preventDefault(); });
   COMMANDS.wheel(wc, () => tab.win);
   wc.on('did-create-window', win => SMALL.add(win, tab));
@@ -1486,7 +1491,6 @@ function applySiteFont(tab) {
 // for up to 11 seconds (src/ui/songid.html); at 4, 7.5 and 11 seconds what it heard so far is fingerprinted and
 // the fingerprint sent to Shazam, until a song is found. Nothing runs before the button is pressed.
 const SONG_FILE = path.join(SRC, 'ui', 'songid.html');
-const SONG_TRIES = [4, 7.5, 11];      // seconds heard when a fingerprint is sent
 const songRec = new Map();            // hidden listener webContents id -> { target: the tab webContents it may hear, shown }
 let songId = null, songBusy = false;
 const songid = () => require('./songid');
@@ -1541,24 +1545,19 @@ async function songListen(t) {
     if (st !== 'ok') throw new Error('listening: ' + st);
     await lib;
     const tz = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch (e) { return 'UTC'; } })();
-    const started = Date.now();
-    for (const sec of SONG_TRIES) {
+    const started = Date.now(), heard = async sec => {
       // wait until that much was heard (a tab that stopped or closed: at most a little longer)
       while (!rec.isDestroyed() && Date.now() - started < (sec + 2) * 1000 && (await run('rec.seconds()')) < sec) await new Promise(r => setTimeout(r, 200));
       if (rec.isDestroyed()) throw new Error('listener closed');
       const pcm = new Int16Array(new Uint8Array(Buffer.from(await run('rec.take()'), 'base64')).buffer);
-      if (pcm.length < songid().RATE * 2) { if (target.isDestroyed()) return { status: 'silent' }; continue; }
-      // nothing heard yet (digital silence, not a quiet passage): keep listening; still nothing at the end: say so
-      if (songid().peak(pcm) < 0.0015) { if (sec === SONG_TRIES[SONG_TRIES.length - 1]) return { status: 'silent' }; continue; }
+      return pcm.length < songid().RATE * 2 && target.isDestroyed() ? null : pcm;
+    };
+    return await songid().recognize(heard, async pcm => {
       const req = await sid.request(pcm, tz);
       const headers = {};
       for (const [k, v] of Object.entries(req.headers || {})) if (!/^(accept-encoding|content-length|host)$/i.test(k)) headers[k] = String(v);
-      const r = await target.session.fetch(req.url, { method: 'POST', headers, body: req.body, cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(10000) });
-      if (!r.ok) throw new Error('recognition: HTTP ' + r.status);
-      const found = songid().parseAnswer(await r.json());
-      if (found) return Object.assign({ status: 'found', secs: sec }, found);
-    }
-    return { status: 'none' };
+      return target.session.fetch(req.url, { method: 'POST', headers, body: req.body, cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(10000) });
+    });
   } finally {
     songRec.delete(rid);
     try { await run('rec.stop()'); } catch (e) {}
@@ -1623,7 +1622,7 @@ function setupIpc() {
     x.activate(t.id);   // the page itself is not loaded again
     if (x !== w) { if (x.win.isMinimized()) x.win.restore(); x.win.focus(); }
   });
-  // the link a click was on (src/preload-newtab.js): pop-up blocking
+  // the link a click was on, with what is inside links too (src/preload-newtab.js): pop-up blocking
   ipcMain.on('pop:gesture', (e, href) => { const t = tabOfWc(e.sender) || SMALL.of(e.sender); if (t) t.gesture = { href: String(href || '').slice(0, 2048), t: Date.now() }; });
   ipcMain.on('pip:back', e => { const w = uiWin(e); const t = w && w.active(); if (t && t.pip && pip) pip.exit({ focus: true }); });
   // the bar's page is there (again, after its process ended): the site's colour, the state, and what waits for an answer
@@ -1678,14 +1677,10 @@ function setupIpc() {
     const r = await dialog.showOpenDialog(w.win, { title: T('اختر مجلد الإضافة', 'Choose the extension folder'), properties: ['openDirectory'] });
     if (r.canceled || !r.filePaths[0]) return { ok: false };
     try {
-      const dst = await EXT.addExtensionFolder(r.filePaths[0]);
-      const ext = await EXT.loadExtensionDir(dst);
-      const list = settings.data.extensions.filter(p => p !== ext.path); list.push(ext.path);
-      settings.data.extensions = list; settings.save();
-      return { ok: true, name: ext.name };
+      return { ok: true, name: await EXT.addExtensionFolder(r.filePaths[0]) };
     } catch (err) { return { ok: false, error: String(err.message || err) }; }
   });
-  ipcMain.handle('ext:remove', (e, id) => (uiWin(e) ? EXT.removeExtension(id) : false));
+  ipcMain.handle('ext:remove', (e, id) => (uiWin(e) ? EXT.askRemove(e.sender, id) : false));
   ipcMain.on('ext:popup', (e, a) => { const w = uiWin(e); if (w && a && a.id) openExtPopup(w, a.id, a.rect || { x: 0, y: 0, w: 0, h: 40 }); });
   ipcMain.on('ext:popupClose', e => { if (uiWin(e)) closeExtPopup(); });
   ipcMain.on('ext:pin', (e, id) => {
@@ -1955,7 +1950,7 @@ async function prepareForWeb() {
   socialLayout = new (require('./sociallayout').SocialLayout)(userDir('social-layout'), log);
   await Promise.all([
     adblock.load().catch(e => logError('ad blocker', e)), dl.store.ready, DARK.store.ready,
-    EXT.loadAll({ ask: (wc, q) => { const t = wc && tabOfWc(wc); return MENUS.ask(t && t.win, q); }, logError, changed: () => { pushAll(); settingsChanged(); } })
+    EXT.loadAll({ ask: (wc, q) => { const t = tabOfWc(wc); return MENUS.ask(t ? t.win : winOfUi(wc), q); }, logError, changed: () => { pushAll(); settingsChanged(); } })
   ]);
 }
 

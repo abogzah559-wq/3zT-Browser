@@ -145,7 +145,7 @@ async function open() {
   const hand = spawn(copy, ['/SP-', '/LANG=en', '/LOG=' + log], { stdio: 'ignore' });
   await poll(() => { if (!asked()) for (const b of ['Next', 'Install']) if ((last = press(b)).pressed) break; return asked(); }, 60000, 1500);
   ok('by hand: the setup asks for the open browser to be closed', asked() === 1, JSON.stringify(press('?')).slice(0, 600));
-  press('OK'); await sleep(8000);
+  press('OK'); await poll(() => asked() === 2, 30000);   // (after 25 looks, 200 ms apart: a slow computer takes longer over each of them)
   ok('by hand: OK while it is still open asks again, and nothing was changed', asked() === 2 && version() === was && !!await opened(9340, 5000), `asked ${asked()} times`);
   await close(); press('OK');   // (at once: its helper programs may still be ending)
   ok('by hand: the browser closed, it goes on', await poll(() => version() === nextVer && /Installation process succeeded/.test(said()), 120000), version());

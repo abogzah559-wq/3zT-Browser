@@ -134,7 +134,7 @@ async function storeInstall(ext) {
   await shot(c, `store-${ext.id}-before`);
   ok(`store install button shows for ${ext.name}`, !!ready, ready ? '' : String(await c.ev('document.body && document.body.innerText.slice(0, 300)')));
   if (!ready) { c.close(); return; }
-  await c.ev(`(${btn}).click(), 1`);
+  await c.ev(`(${btn}).click(), 1`, true);   // (as a person does it: without that the store's page may ask for nothing)
   const installed = await poll(async () => (await extList()).includes(ext.id), 120000, 1500);
   await sleep(2500); await shot(c, `store-${ext.id}-after`);
   const label = await c.ev(`[...document.querySelectorAll('button')].map(b => b.textContent.trim()).filter(t => /chrome|3zt|remove|إزالة/i.test(t)).join(' / ')`);
@@ -162,7 +162,13 @@ async function asking() {
   const bar = () => t.ev(`$('perm').hidden ? '' : $('perm').innerText.replace(/\\s+/g, ' ')`), asked = (ms = 4000) => poll(bar, ms, 60), say = async a => { await t.ev(`permAnswer('${a}'), 1`); await sleep(500); };
   const open = async (u, from) => {
     if (!from) await go(at + u, true);
-    else { await from.ev(`document.body.insertAdjacentHTML('afterbegin', '<a href="${u}" style="position:fixed;left:0;top:0;width:90px;height:40px">x</a>'), 1`); for (const type of ['mousePressed', 'mouseReleased']) await from.send('Input.dispatchMouseEvent', { type, x: 20, y: 20, button: 'middle', clickCount: 1 }); }   // (the middle button: a tab in the background)
+    else {   // (the middle button: a tab in the background)
+      await from.ev(`document.body.insertAdjacentHTML('afterbegin', '<a href="${u}" style="position:fixed;left:0;top:0;width:90px;height:40px">x</a>'), 1`);
+      for (let i = 0, there = false; i < 3 && !there; i++) {   // (a press that comes before the link is drawn meets nothing)
+        await sleep(300); for (const type of ['mousePressed', 'mouseReleased']) await from.send('Input.dispatchMouseEvent', { type, x: 20, y: 20, button: 'middle', clickCount: 1 });
+        there = await poll(() => t.ev(`S.tabs.some(x => x.url === '${at + u}')`), 4000, 100);
+      }
+    }
     const c = await connect(await find(x => x === at + u, 30)); await poll(() => c.ev(`typeof files === 'function'`), 8000, 100); await sleep(500); return c;
   };
   const front = u => t.ev(`ui.send('tab', 'activate', S.tabs.find(x => x.url === '${at + u}').id), 1`), now = () => t.ev('S.url');
@@ -1005,6 +1011,9 @@ async function privacy() {
     window.fp = () => { const off = draw(Object.assign(document.createElement('canvas'), { width: 200, height: 60 })); const on = draw(document.getElementById('on'));
       return JSON.stringify({ off1: off.toDataURL(), off2: off.toDataURL(), on: on.toDataURL(), px: Array.from(on.getContext('2d').getImageData(0, 0, 200, 60).data.slice(0, 64)).join(','),
         native: /\[native code\]/.test(HTMLCanvasElement.prototype.toDataURL.toString()) && HTMLCanvasElement.prototype.toDataURL.name === 'toDataURL' }); };
+    // the same drawing in a part of the page that a script adds: at once, and when its page is there
+    window.inside = async how => { const f = document.createElement('iframe'), read = () => draw(Object.assign(f.contentDocument.createElement('canvas'), { width: 200, height: 60 })).toDataURL(); how(f);
+      const there = new Promise(r => { f.onload = () => setTimeout(r, 300); setTimeout(r, 3000); }); document.body.append(f); const once = /blank/.test(how) ? read() : ''; await there; const later = read(); f.remove(); return [once || later, later]; };
   </script></body>`;
   const srv = http.createServer((q, r) => { r.setHeader('Content-Type', 'text/html; charset=utf-8'); r.end(page); }).listen(8800);
   try {
@@ -1019,6 +1028,9 @@ async function privacy() {
     const a = JSON.parse(await c.ev('fp()'));
     ok('fingerprinting protection: a hidden canvas reads back changed and stable, the page\'s own canvas untouched',
       a.off1 === a.off2 && a.off1 !== a.on && a.native, `stable ${a.off1 === a.off2}, differs from page canvas ${a.off1 !== a.on}, looks built in ${a.native}`);
+    const kinds = { blank: `f => { f.blank = 1; }`, 'without scripts': `f => { f.blank = 1; f.sandbox = 'allow-same-origin'; }`, text: `f => { f.srcdoc = 'x'; }`, address: `f => { f.src = '/in'; }` }, seen = {};
+    for (const [k, how] of Object.entries(kinds)) { const r = await c.ev(`inside(${how}).then(r => JSON.stringify(r))`, true); seen[k] = JSON.parse(r || '[]').map(x => (x === a.off1 ? 'the same' : x === a.on ? 'as drawn' : 'other')).join(); }
+    ok('fingerprinting protection: the same in every kind of frame a page makes', Object.values(seen).every(x => x === 'the same,the same'), JSON.stringify(seen));
     c.close();
     // another site: other changes
     await go('http://localhost:8800/p2', true);
