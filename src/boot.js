@@ -6,6 +6,8 @@
  *   - a light update (updater.js) leaves the version it replaced in resources/app.old until the new one has shown its
  *     toolbar. Two starts in a row without it: that version is put back, the new one is not downloaded again
  */
+process.env.UV_THREADPOOL_SIZE = 1;   // (Node reads and writes files beside the program in threads: four of them, and on Windows each takes 8 MB
+                                      // at once, needed or not. Our files are small and few: one does it. Before anything reads one)
 const fs = require('fs');
 const path = require('path');
 const { app } = require('electron');
