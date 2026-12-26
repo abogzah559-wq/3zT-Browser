@@ -961,7 +961,7 @@ async function ytIdle() {
   const clip = fs.readFileSync(path.join(OUT, 'clip.mp4'));
   const page = `<!doctype html><title>yt</title><body>
     <div id=movie_player><video id=v src="/clip.mp4" muted playsinline style="width:320px"></video></div>
-    <button id=mine onclick="v.pause(); ask()">pause and ask</button>
+    <button id=mine onclick="v.pause(); ask()">pause and ask</button> <button id=own onclick="ask()">ask</button>
     <ytd-popup-container></ytd-popup-container>
     <script>
       window.answered = 0;
@@ -983,12 +983,15 @@ async function ytIdle() {
     const r1 = await poll(async () => { const j = JSON.parse(await c.ev(`JSON.stringify({ a: answered, playing: !v.paused })`)); return j.a === 1 && j.playing ? j : null; }, 8000);
     ok('YouTube: "Continue watching?" after it paused by itself is answered and the video goes on', !!r1, await c.ev(`JSON.stringify({ a: answered, playing: !v.paused })`));
     // your own click that pauses and opens a question: left for you
-    const b = JSON.parse(await c.ev(`JSON.stringify((r => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 }))(mine.getBoundingClientRect()))`));
-    await c.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: b.x, y: b.y, button: 'left', clickCount: 1 });
-    await c.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: b.x, y: b.y, button: 'left', clickCount: 1 });
-    await sleep(3000);
-    const r2 = JSON.parse(await c.ev(`JSON.stringify({ a: answered, paused: v.paused, open: !!document.querySelector('yt-confirm-dialog-renderer') })`));
+    const press = async id => { const b = JSON.parse(await c.ev(`JSON.stringify((r => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 }))(${id}.getBoundingClientRect()))`));
+      for (const type of ['mousePressed', 'mouseReleased']) await c.send('Input.dispatchMouseEvent', { type, x: b.x, y: b.y, button: 'left', clickCount: 1 }); };
+    const now = async () => JSON.parse(await c.ev(`JSON.stringify({ a: answered, paused: v.paused, open: !!document.querySelector('yt-confirm-dialog-renderer') })`));
+    await press('mine'); await sleep(3000); const r2 = await now();
     ok('YouTube: a question after your own click is left alone', r2.a === 1 && r2.paused && r2.open, JSON.stringify(r2));
+    // and while you read it the video comes to its end
+    await c.ev(`document.querySelector('ytd-popup-container').innerHTML = '', v.loop = true, v.play().then(() => 1)`, true); await sleep(1500);
+    await press('own'); await sleep(3500); const before = await now(); await c.ev('v.pause(), 1'); await sleep(2500); const r3 = await now();
+    ok('YouTube: also when the video stops by itself while you read the question', !before.paused && before.open && r3.a === 1 && r3.paused && r3.open, `${JSON.stringify(before)}, then ${JSON.stringify(r3)}`);
     c.close();
   } finally { srv.close(); }
 }
