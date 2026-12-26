@@ -14,7 +14,7 @@ const { MediaEngine } = createRequire(import.meta.url)('../src/media/engine.js')
 const root = fs.mkdtempSync(path.join(os.tmpdir(), '3zt-tools-')), says = path.join(root, 'says.jsonl'), sleep = ms => new Promise(r => setTimeout(r, ms));
 /* a yt-dlp that writes down how it was called and fails or works as told by the link: need=account (only with it),
    need=2 (only the second version or a newer one), broken (never), slow, long (reading
-   the page takes long), two (a post with two videos).
+   the page takes long), two (a post with two videos), mp3 (it comes, then it takes a while to be made).
    What it saves holds the link's file=…, for `shell` */
 const tool = v => `#!${process.execPath}
 const fs = require('fs'), path = require('path'), a = process.argv.slice(2), at = n => a[a.indexOf(n) + 1], url = a.includes('--') ? a.at(-1) : JSON.parse(fs.readFileSync(at('--load-info-json'))).asked;
@@ -23,9 +23,10 @@ fs.appendFileSync(${JSON.stringify(says)}, JSON.stringify({ v: ${v}, url, cookie
 const no = t => { console.error('ERROR: [test] ' + t); process.exit(1); };
 if (q.get('need') === 'account' && !cookies) no('Private video. Sign in if you have been granted access');
 if (+q.get('need') > ${v} || q.has('broken') || q.has('only') && !a.includes('-J')) no('Unable to download API page');
+if (q.has('mp3') && !a.includes('-J')) { console.log('3ZTP 10 10'); for (const t of a.filter(x => /^postprocess:/.test(x))) console.log(t.slice(12)); }
 const names = !q.has('two') ? ['clip'] : at('-I') === '1' ? ['first'] : ['first', 'second'];
 if (a.includes('-J')) { const [one, ...more] = names.map(title => ({ title, duration: 5, formats: [{ height: 720, vcodec: 'avc1', acodec: 'mp4a', url: 'https://x/', protocol: 'https' }] })); setTimeout(() => { console.log(JSON.stringify({ ...(q.has('two') ? { _type: 'playlist', title: 'post', entries: [one, ...more] } : one), asked: url })); process.exit(0); }, q.has('long') ? 3000 : 0); }
-else setTimeout(() => { for (const n of names) { const f = path.join(at('-P'), n + '.mp4'); fs.writeFileSync(f, 'video ' + (q.get('file') || ${v})); console.log('3ZTF ' + f); } }, q.has('slow') ? 2500 : 0);
+else setTimeout(() => { for (const n of names) { const f = path.join(at('-P'), n + '.mp4'); fs.writeFileSync(f, 'video ' + (q.get('file') || ${v})); console.log('3ZTF ' + f); } }, q.has('slow') ? 2500 : q.has('mp3') ? 300 : 0);
 `;
 /* an FFmpeg that says of a file what is written in it, and is never done with cutting a "film" */
 const shell = `#!${process.execPath}
@@ -126,6 +127,7 @@ calls(); m = engine(dir); m.o.outDir = () => path.join(packed, 'yt-dlp', 'films'
   ok('cancelled while it is copied: nothing of it is left there', during === 'clip.mp4.part,film.mp4' && there() === 'film.mp4' && m.get(id).state === 'cancelled', `${during} | ${there()} | ${m.get(id).state}`);
   await m.startVideo({ url: YT, cookies: [] }); m.trimExisting(to, { start: 1, end: 3 }).catch(() => {}); for (let n = 0; n < 200 && there().split(',').length < 3; n++) await sleep(20); const two = there(); m.close(); ok('the browser closes meanwhile, and while a film is cut: the same', two === 'clip.mp4.part,film (clip).mp4,film.mp4' && there() === 'film.mp4', `${two} | ${there()}`);
   [fs.renameSync, fs.promises.copyFile] = real; calls(); }
+{ const said = []; m = engine(dir); m.o.onChange = j => j && said.push(j.stage); r = await get(m, YT + '&mp3', { mode: 'audio' }); ok('while the MP3 is made the row says that the file is being finished', r.state === 'done' && said.includes('') && said.indexOf('finishing') > said.indexOf(''), [...new Set(said)].join()); calls(); m.close(); }
 /* ---------- stopped at a bad moment ---------- */
 { m = engine(dir); const starts = async what => { for (let n = 0; n < 300 && ![...m.procs].some(p => p.spawnfile.includes(what)); n++) await sleep(10); }, out = () => (fs.existsSync(m.outDir()) ? fs.readdirSync(m.outDir()).length : 0), had = out();
   let id = (await m.startVideo({ url: YT + '&file=late', cookies: [], start: 1, end: 4 })).id; await starts('ffprobe'); m.cancel(id); await sleep(1200);

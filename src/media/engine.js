@@ -189,7 +189,7 @@ class MediaEngine {
     job.stage = 'preparing';
     const args = ['--ignore-config', '--no-playlist', '-I', '1', '--retry-sleep', 'exp=1:20', '--newline', '--no-warnings', '--no-mtime', '--color', 'never',
       '-P', job.dir, '-o', '%(title).80B [%(id)s].%(ext)s',
-      '--progress', '--progress-template', 'download:3ZTP %(progress.downloaded_bytes)s %(progress.total_bytes,progress.total_bytes_estimate)s',
+      '--progress', '--progress-template', 'download:3ZTP %(progress.downloaded_bytes)s %(progress.total_bytes,progress.total_bytes_estimate)s', '--progress-template', 'postprocess:3ZTM',
       '--print', 'before_dl:3ZTT %(title)s', '--print', 'after_move:3ZTF %(filepath)s',
       '--ffmpeg-location', p.ffmpegDir];
     // YouTube needs a JavaScript runtime: this program works as Node.js (ELECTRON_RUN_AS_NODE)
@@ -249,7 +249,7 @@ class MediaEngine {
         if (Date.now() - last > 400) { last = Date.now(); this.changed(job); }
       } else if (l.startsWith('3ZTT ')) { job.title = l.slice(5).trim(); this.changed(job); }
       else if (l.startsWith('3ZTF ')) final = l.slice(5).trim();
-      else if (/^\[(Merger|ExtractAudio|FixupM3u8|VideoConvertor)\]/.test(l)) { job.pct = 99; job.stage = 'finishing'; this.changed(job); }
+      else if (l.startsWith('3ZTM')) { job.pct = 99; job.stage = 'finishing'; this.changed(job); }
       else if (/ERROR/i.test(l)) err = (err + '\n' + l).slice(-1500);
     };
     this.lines(pr.stdout, onLine);
