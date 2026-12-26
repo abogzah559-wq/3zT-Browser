@@ -81,6 +81,10 @@ try {
   const dark = []; for (let i = 0; i < 2; i++) { await bar.ev(`ui.send('tab','darkSite'),1`); await sleep(1200); dark.push(await state(bar, 'asMade')); }
   ok('and "as it was made" shows there that it is on', dark.join() === 'true,false', dark.join(' · '));
 
+  const loops = [];
+  for (const how of ['server', 'script']) { const c = await visit(bar, `loop.test/${how}?utm_source=x`); await sleep(2500); loops.push(`${how}: ${at(await c.ev('location.href') || '-')}, asked ${count(`loop.test/${how}`) + count(`loop.test/${how}?utm_source=x`)} times`); }
+  ok('a website that puts the parts back that are cleaned off its address opens', loops.every(x => /: loop\.test\/\w+\?utm_source=x, asked [23] times$/.test(x)), loops.join(' · '));
+
   // a private window: nothing of it stays, nothing of the others goes with it
   await bar.ev(`ui.send('tab','incognito'),1`); const first = (await bars())[0].id; let own; await poll(async () => { for (const t of await bars()) { const c = await connect(t); if (await c.ev('S.private')) { own = c; return true; } c.close(); } }, 15000);
   const shut = await visit(own, 'secret.test/ad'), s = [await ran(shut)]; await press(own); s.push(await ran(shut), await state(own, 'adSiteOff'));
