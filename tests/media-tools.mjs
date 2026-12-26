@@ -127,7 +127,8 @@ calls(); m = engine(dir); m.o.outDir = () => path.join(packed, 'yt-dlp', 'films'
   ok('cancelled while it is copied: nothing of it is left there', during === 'clip.mp4.part,film.mp4' && there() === 'film.mp4' && m.get(id).state === 'cancelled', `${during} | ${there()} | ${m.get(id).state}`);
   await m.startVideo({ url: YT, cookies: [] }); m.trimExisting(to, { start: 1, end: 3 }).catch(() => {}); for (let n = 0; n < 200 && there().split(',').length < 3; n++) await sleep(20); const two = there(); m.close(); ok('the browser closes meanwhile, and while a film is cut: the same', two === 'clip.mp4.part,film (clip).mp4,film.mp4' && there() === 'film.mp4', `${two} | ${there()}`);
   [fs.renameSync, fs.promises.copyFile] = real; calls(); }
-{ const said = []; m = engine(dir); m.o.onChange = j => j && said.push(j.stage); r = await get(m, YT + '&mp3', { mode: 'audio' }); ok('while the MP3 is made the row says that the file is being finished', r.state === 'done' && said.includes('') && said.indexOf('finishing') > said.indexOf(''), [...new Set(said)].join()); calls(); m.close(); }
+{ const said = []; m = engine(dir); m.o.onChange = j => j && said.push(j.stage); r = await get(m, YT + '&mp3', { mode: 'audio' }); ok('while the MP3 is made the row says that the file is being finished', r.state === 'done' && said.includes('') && said.indexOf('finishing') > said.indexOf(''), [...new Set(said)].join()); calls();
+  m.close(); }
 /* ---------- stopped at a bad moment ---------- */
 { m = engine(dir); const starts = async what => { for (let n = 0; n < 300 && ![...m.procs].some(p => p.spawnfile.includes(what)); n++) await sleep(10); }, out = () => (fs.existsSync(m.outDir()) ? fs.readdirSync(m.outDir()).length : 0), had = out();
   let id = (await m.startVideo({ url: YT + '&file=late', cookies: [], start: 1, end: 4 })).id; await starts('ffprobe'); m.cancel(id); await sleep(1200);
@@ -147,5 +148,9 @@ const post = async url => { const { id } = await m.startImages({ url, cookies: a
 r = await post('https://www.instagram.com/p/x/'); ok('the photos of a post are found', r.state === 'done' && r.items.length === 2, `${r.state} ${r.error} ${(r.items || []).length}`); m.close();
 c = calls(); ok('what the same tools are told to do elsewhere on this computer, by a settings file, changes nothing here', c.length === 4 && c.every(x => x.alone), JSON.stringify(c.map(x => x.alone)));
 c = c.filter(x => !x.read && !x.photos); ok('a lost connection is waited for, longer each time (the tool alone uses up all its tries at once)', c.length === 2 && c.every(x => x.waits === 'exp=1:20'), JSON.stringify(c.map(x => x.waits)));
+/* ---------- Windows' own programs are started by their full name ---------- */
+{ const cp = createRequire(import.meta.url)('node:child_process'), started = [], was = [cp.execFile, cp.execFileSync, process.platform], win = v => Object.defineProperty(process, 'platform', { value: v }), file = createRequire(import.meta.url).resolve('../src/media/engine.js'), cache = createRequire(import.meta.url).cache;
+  cp.execFile = cp.execFileSync = f => started.push(f); win('win32'); delete cache[file]; const W = createRequire(import.meta.url)(file).MediaEngine; for (const wait of [false, true]) W.prototype.killTree({ pid: 1, exitCode: null }, wait); [cp.execFile, cp.execFileSync] = was; win(was[2]);
+  ok('a tool is stopped with the program of Windows, by its full name', started.length === 2 && started.every(f => /System32.taskkill\.exe$/.test(f)), started.join()); }
 srv.close(); fs.rmSync(root, { recursive: true, force: true });
 process.exit(report('media tools'));

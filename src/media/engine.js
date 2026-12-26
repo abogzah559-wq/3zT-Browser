@@ -14,7 +14,7 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const { spawn, execFile, execFileSync } = require('child_process');
-const { Tools, exe, DAY, HOUR } = require('./tools');
+const { Tools, exe, ofWindows, DAY, HOUR } = require('./tools');
 
 const isWin = process.platform === 'win32';
 const QUALITIES = ['best', '2160', '1440', '1080', '720', '480', '360'];
@@ -89,8 +89,8 @@ class MediaEngine {
   killTree(p, wait) {
     if (!p || p.exitCode !== null) return;
     if (isWin) {
-      const a = ['/PID', String(p.pid), '/T', '/F'];
-      try { wait ? execFileSync('taskkill', a, { windowsHide: true, stdio: 'ignore', timeout: 5000 }) : execFile('taskkill', a, { windowsHide: true }, () => {}); } catch (e) {}
+      const kill = ofWindows('taskkill.exe'), a = ['/PID', String(p.pid), '/T', '/F'];
+      try { wait ? execFileSync(kill, a, { windowsHide: true, stdio: 'ignore', timeout: 5000 }) : execFile(kill, a, { windowsHide: true }, () => {}); } catch (e) {}
     } else { try { p.kill('SIGKILL'); } catch (e) {} }
   }
   lines(stream, cb) {

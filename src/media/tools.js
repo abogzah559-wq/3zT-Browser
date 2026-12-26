@@ -14,6 +14,7 @@ const { pipeline } = require('stream/promises');
 
 const isWin = process.platform === 'win32';
 const exe = n => n + (isWin ? '.exe' : '');
+const ofWindows = f => path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', f);   // (never by its bare name)
 const MINE = /^(yt-dlp|gallery-dl)-[0-9a-f]{8}(\.exe)?$/;   // the name of a newer one
 const DAY = 24 * 3600e3, HOUR = 3600e3, SOON = 5 * 60e3;
 const FROM = {
@@ -126,8 +127,7 @@ class Tools {
       await this.fetch('ffmpeg', zip, await this.newest('ffmpeg'));
       this.setupState = { stage: 'ffmpeg', pct: 96 }; this.o.changed();
       fs.rmSync(work, { recursive: true, force: true }); fs.mkdirSync(work);
-      const tar = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
-      await new Promise((res, rej) => { const pr = this.o.run(tar, ['-xf', zip, '-C', work]); pr.on('error', e => rej(new Error('ffmpeg unpack: ' + e.message))); pr.on('close', code => (code === 0 ? res() : rej(new Error('ffmpeg unpack failed (' + code + ')')))); });
+      await new Promise((res, rej) => { const pr = this.o.run(ofWindows('tar.exe'), ['-xf', zip, '-C', work]); pr.on('error', e => rej(new Error('ffmpeg unpack: ' + e.message))); pr.on('close', code => (code === 0 ? res() : rej(new Error('ffmpeg unpack failed (' + code + ')')))); });
       const top = fs.readdirSync(work).find(d => fs.statSync(path.join(work, d)).isDirectory()), bin = top && path.join(work, top, 'bin');
       if (!bin || !fs.existsSync(path.join(bin, 'ffmpeg.exe'))) throw new Error('ffmpeg: unexpected package');
       const next = p.ffmpegDir + '.new';
@@ -174,4 +174,4 @@ class Tools {
   }
 }
 
-module.exports = { Tools, exe, DAY, HOUR };
+module.exports = { Tools, exe, ofWindows, DAY, HOUR };
