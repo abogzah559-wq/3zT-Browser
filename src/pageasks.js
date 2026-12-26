@@ -27,27 +27,34 @@ module.exports = ({ perms, at, own, tabOf, quitting }) => {
   });
   /* the question. show: somebody just did something with this page, so it comes to the front */
   function question(tab, wc, show) {
+    const { q: { since = Date.now() } } = standing(wc.id) || { q: {} };   // (asked anew: × once more still is a yes)
     perms().cancel(tab); asking.set(wc.id, tab);
     if (show) { const { win } = tab.win; if (tab.win.activeId !== tab.id) tab.win.activate(tab.id); if (win.isMinimized()) win.restore(); if (tab.view && tab.view.webContents === wc && !win.isFocused()) win.focus(); }
-    return perms().ask(tab, { leave: wc.id, since: Date.now(), over: { site: true, title: T('تطلع من هذي الصفحة؟', 'Leave this page?'),
+    return perms().ask(tab, { leave: wc.id, since, show, over: { site: true, title: T('تطلع من هذي الصفحة؟', 'Leave this page?'),
       detail: T('اللي سويته فيها يمكن ما انحفظ.', 'What you did on it may not be saved.'), ok: T('اطلع', 'Leave'), cancel: T('خلني فيها', 'Stay') } }).then(a => a.choice);
   }
   const standing = id => ((asking.get(id) || {}).permQueue || []).find(x => x.q.leave === id);
   const can = t => !!t.view && !own(t.url);
   const agreed = new Set();   // pages that may go, while others of the same window are still asked about
-  let turn = Promise.resolve();   // ("Close other tabs": one question after the other)
+  const lines = new WeakMap();   // window -> { end: of its last question ("Close other tabs": one after the other), id: whose stands }
+  const queued = new Set();   // pages whose turn is still to come
+  const lineOf = w => lines.get(w) || lines.set(w, { end: Promise.resolve() }).get(w);
   /* may these pages go? Those that ask are shown one after the other, until somebody wants to stay */
   async function leave(tabs) {
     const open = [];
     for (const t of tabs.filter(can)) {
-      const wc = t.view.webContents, on = tabOf(wc), x = standing(wc.id), up = x && on && on.win.permUp === x;
+      const wc = t.view.webContents, on = tabOf(wc); if (queued.has(wc)) return false;
+      // (somebody is at another page now: the question that stands for the one before holds nothing up)
+      if (on) { const { id } = lineOf(on.win), y = id && standing(id); if (y && !tabs.some(t => t.view && t.view.webContents.id === id)) perms().finish(y, 'other'); }
+      const x = standing(wc.id), up = x && on && on.win.permUp === x;
       if (up && Date.now() - x.q.since < TWICE) return false;
       if (up) agreed.add(wc);   // (pressed again while its question stands: that is a yes)
       if (x) perms().finish(x, 'again');
       if (on && !agreed.has(wc)) open.push([wc, would(wc)]);
     }
     for (const [wc, asks] of open) if (await asks) {
-      const a = await (turn = turn.then(() => (tabOf(wc) ? question(tabOf(wc), wc, true) : 'allow')));
+      const on = tabOf(wc), line = on && lineOf(on.win); queued.add(wc);
+      const a = await (on ? line.end = line.end.catch(() => {}).then(() => { queued.delete(wc); if (!tabOf(wc)) return 'allow'; line.id = wc.id; return question(tabOf(wc), wc, true); }) : 'allow'); queued.delete(wc);
       if (a === 'allow') agreed.add(wc); else { if (a !== 'again') agreed.clear(); return false; }
     }
     agreed.clear(); return true;
@@ -55,11 +62,16 @@ module.exports = ({ perms, at, own, tabOf, quitting }) => {
 
   /* a page goes somewhere else. When it asks, it stays until there is an answer, and then what was wanted is done again */
   function watch(wc) {
-    const h = wc.navigationHistory, id = wc.id; let wants = null, itself = null, sent = 0, sure = 0, begun = false;
+    const h = wc.navigationHistory, id = wc.id; let wants = null, itself = null, wish = null, sent = 0, sure = 0, begun = false;
     for (const [o, names] of [[wc, ['loadURL', 'reload', 'reloadIgnoringCache']], [h, ['goBack', 'goForward', 'goToIndex']]]) {
       for (const name of names) { const run = o[name].bind(o); o[name] = (...a) => { wants = { go: () => run(...a), t: Date.now() }; return run(...a); }; }
     }
-    const ask = async (show, go, stay) => { if (await question(tabOf(wc), wc, show) === 'allow') { sure = Date.now(); if (!wc.isDestroyed()) go(); } else if (stay && !wc.isDestroyed()) stay(); };
+    const ask = async (show, go, stay) => {
+      // (the page itself, again and again while its question stands: nothing new is asked, and its last wish counts)
+      if (!show && standing(id)) { if (stay) stay(); else if (wish && !wish.stay) wish.go = go; return; }
+      const mine = wish = { go, stay }, yes = await question(tabOf(wc), wc, show) === 'allow'; if (wish === mine) wish = null;
+      if (yes) { sure = Date.now(); if (!wc.isDestroyed()) mine.go(); } else if (stay && !wc.isDestroyed()) stay();
+    };
     wc.on('will-prevent-unload', e => {
       const tab = tabOf(wc), w = wants; wants = null;
       if (!tab || quitting() || lately(sure)) return e.preventDefault();

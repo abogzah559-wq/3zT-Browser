@@ -16,6 +16,12 @@ const w = await website({
 });
 const read = b => (b.read('session.json') || { windows: [] }).windows.flatMap(x => x.tabs.map(t => t.url.replace(w.base, '')));
 
+/* ---------- one from last time that was stopped before anything came ---------- */
+if (ONLY.includes('address')) {
+  const b = await start(side, 'slow', { settings: { restoreTabs: true }, files: { 'session.json': { windows: [{ tabs: [{ url: w.base + '/slow', title: 'mine' }, { url: w.base + '/two', title: 'two' }], active: 0 }] } } }); await until(() => b.S('loading')); await sleep(600);
+  await b.bar.ev(`ui.send('tab', 'stop'), 1`); await sleep(500); await b.go(w.base + '/page'); await b.page('/page'); await until(() => /page/.test(read(b)), 8000); const now = read(b).join(); ok('a tab of last time, stopped before its page came, is there again the next time', now === '/slow,/two,/page', now); await b.stop();
+}
+
 /* ---------- its address and its name ---------- */
 if (ONLY.includes('address')) {
   let b = await start(side, 'tabs', { settings: { restoreTabs: true } }); const url = async () => (await b.S('url')).replace(w.base, ''), here = async () => [await url(), (await b.tabs()).at(-1)].join(' ');

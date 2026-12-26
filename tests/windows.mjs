@@ -124,5 +124,9 @@ if (ONLY.includes('small')) {
   ok('it asks before unsaved text goes', /Leave this page/.test(q) && stays === 1 && await until(async () => !(await smalls()).length, 3000), `${q}; ${stays}`);
   await open(); await s.ev(`setTimeout(() => window.close(), 50), 1`, true); ok('it can close itself', await until(async () => !(await smalls()).length, 3000)); await b.tab('opener', 'close'); await sleep(400);
   await open(); await click(s, 60, 40); await type(s, 'x'); await s.ev(`addEventListener('beforeunload', e => e.preventDefault()), 1`); await b.win('close'); const last = await b.asks(); await b.answer(true); ok('3zT is closed: it is asked about, and holds nothing up', /Leave this page/.test(last) && await until(() => !!b.ended, 15000), last); await b.stop();
+  // the window it came from is gone, only a private one is left: its link brings the tabs of last time back
+  { const c = await start(side, 'smalls', { files: { 'session.json': { windows: [{ tabs: [...four, '/opener'].map(u => ({ url: w.base + u, title: u })), active: 4 }] } }, settings: { restoreTabs: true } }), o = await c.page('/opener'); await sleep(1200); await click(o, 60, 50); const k = await c.page('/small'); await sleep(600);
+    await c.bar.ev(`ui.send('tab', 'incognito'), 1`); await bars(c, 2); await c.win('close'); await bars(c, 1); await sleep(1200); await click(k, 40, 180); await until(() => /target/.test(saved(c).join()), 8000); const now = saved(c).map(x => x.slice().sort().join()).join(' + ');
+    ok('its link, when the window it came from was closed and a private one is left: the tabs of last time are there with it', now === [...four, '/opener', '/target'].sort().join(), now); await c.stop(); }
 }
 w.close(); process.exit(report('Windows'));

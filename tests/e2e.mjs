@@ -816,9 +816,14 @@ async function nextPage() {
 /* a password is offered to be kept, and is there with the first click in the box the next time */
 async function passwordBox() {
   const form = '<title>in</title><form action=/in style="padding:60px"><input name=user autocomplete=username><input name=pass type=password><button>go</button></form>';
+  const slide = `<title>in</title><style>dialog{animation:s .5s} @keyframes s{from{transform:translateY(90px)}to{transform:none}}</style><dialog id=d style="width:420px;height:300px">${form}</dialog><script>d.showModal()</script>`;
+  // (a site that signs in without another page, and takes its time; ones with their box at the edge, and with rules for popovers)
+  const app = form.replace('<form', `<form onsubmit="event.preventDefault(); fetch('/slow').then(() => { document.body.textContent = 'welcome'; history.pushState(0, '', '/in'); })"`), side = (dir, at) => form.replace('style="padding:60px"', `dir=${dir} style="position:absolute;top:60px;${at}:20px;width:170px"`);
   // (a wrong password: the same form again. /strict: a site that allows no HTML from text and no style of others)
   const srv = http.createServer((q, r) => {
     r.setHeader('Content-Type', 'text/html'); if (q.url.startsWith('/strict')) r.setHeader('Content-Security-Policy', "default-src 'self'; require-trusted-types-for 'script'; style-src 'none'");
+    if (q.url === '/slow') return setTimeout(() => r.end('ok'), 3500);
+    const other = { app, slide, right: side('ltr', 'right'), left: side('rtl', 'left'), rules: form + '<style>[popover]{width:900px;height:600px;background:#fff}</style>' }[(q.url.match(/^\/(\w+)/) || [])[1]]; if (other) return r.end(other);
     r.end(/^\/in(?!.*mistyped)/.test(q.url) ? '<title>welcome</title>' : q.url.startsWith('/dialog') ? `<title>in</title><dialog id=d style="width:420px;height:300px">${form}</dialog><script>d.showModal()</script>` : form + (q.url.startsWith('/faded') ? '<style>html > div { opacity: 0 !important }</style>' : ''));
   }).listen(8794, '127.0.0.1'), at = 'http://127.0.0.1:8794';
   try {
@@ -846,7 +851,7 @@ async function passwordBox() {
       for (const type of ['mousePressed', 'mouseReleased']) await c.send('Input.dispatchMouseEvent', { type, x, y: y + down, button: 'left', clickCount: 1 });
       await sleep(600); return c.ev(`document.forms[0].user.value + ' ' + document.forms[0].pass.value`);
     };
-    const visit = async u => { await go(at + u, true); const c = await connect(await find(at + u, 30)); await sleep(1200); return c; };
+    const visit = async (u, of = at) => { await go(of + u, true); const c = await connect(await find(of + u, 30)); await sleep(1200); return c; };
     c = await visit('/strict'); await press(c, '[name=user]'); await sleep(900); const strict = await choose(c); ok('also in a site with the strictest rules for its own page', strict === 'someone a-secret-of-the-test', strict); c.close();
     c = await visit('/dialog'); await press(c, '[name=user]'); await sleep(900); const inside = await choose(c); ok('also where the form is in a dialog', inside === 'someone a-secret-of-the-test', inside); c.close();
     c = await visit('/faded'); await press(c, '[name=user]'); await sleep(900); const faded = await choose(c); ok('a list that cannot be seen fills nothing in', faded === ' ', faded); c.close();
@@ -856,18 +861,24 @@ async function passwordBox() {
 
     // what is offered to be kept
     const toast = () => t.ev(`!$('toast').hidden && $('toast').textContent`), clear = () => t.ev(`hideToast(), 1`);
-    const enter = async (name, pass) => { c = await visit('/login?' + name + pass); await press(c, '[name=user]'); await sleep(600); await c.send('Input.insertText', { text: name }); await press(c, '[name=pass]'); await c.send('Input.insertText', { text: pass }); await press(c, 'button'); return poll(() => c.ev(`location.pathname === '/in'`), 6000, 60); };
+    const enter = async (name, pass, of) => { c = await visit('/login?' + name + pass, of); await press(c, '[name=user]'); await sleep(600); await c.send('Input.insertText', { text: name }); await press(c, '[name=pass]'); await c.send('Input.insertText', { text: pass }); await press(c, 'button'); return poll(() => c.ev(`location.pathname === '/in'`), 6000, 60); };
     const saved = async name => { await go('3zt://passwords', true); const p = await connect(await find('passwords.html', 30)); await sleep(500); const v = await p.ev(`tzt.pwList().then(async l => { const e = l.entries.find(x => x.username === '${name}'); return e ? tzt.pwReveal(e.id) : 'none'; })`); p.close(); return v; };
     await clear(); const sent = await enter('someone', 'mistyped'), slip = await poll(toast, 4000, 100); ok('a password the site did not take is not offered in place of the saved one', sent && !slip, String(slip || 'nothing offered')); c.close();
     await clear(); await enter('someone', 'the-new-one'); const next = await poll(toast, 6000, 100); await t.ev(`document.querySelector('#toast button').click(), 1`); await sleep(400); c.close(); const kept = await saved('someone');
     ok('one it took is', /someone/.test(next || '') && kept === 'the-new-one', `${next} → ${kept}`);
+    await clear(); c = await visit('/app'); await press(c, '[name=user]'); await sleep(600); await c.send('Input.insertText', { text: 'someone' }); await press(c, '[name=pass]'); await c.send('Input.insertText', { text: 'the-newest' }); await press(c, 'button');
+    const slow = await poll(toast, 12000, 100); await t.ev(`document.querySelector('#toast button').click(), 1`); await sleep(400); c.close(); const kept2 = await saved('someone'); ok('also by a site that stays on its page and takes its time', /someone/.test(slow || '') && kept2 === 'the-newest', `${slow} → ${kept2}`);
     await clear(); c = await visit('/self'); await c.ev(`document.forms[0].pass.focus(), 1`); await sleep(800); await c.ev(`document.forms[0].user.value = 'nobody', document.forms[0].pass.value = 'x', document.forms[0].requestSubmit(), 1`);
     const self = await poll(toast, 2500, 100); ok('only what you did yourself is offered', !self && await c.ev(`location.pathname === '/in'`), String(self || 'nothing offered')); c.close();
     for (let i = 10; i < 20; i++) { await clear(); await enter('person-' + i, 'pass-' + i); await poll(toast, 6000, 60); await t.ev(`document.querySelector('#toast button').click(), 1`); c.close(); }
     c = await visit('/many'); await press(c, '[name=user]'); await sleep(900); const [mx, my] = JSON.parse(await c.ev(`(r => JSON.stringify([r.left + 60, r.bottom + 150]))(document.forms[0].user.getBoundingClientRect())`));
     await c.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: mx, y: my, deltaX: 0, deltaY: 3000 }); await sleep(900); const last = await choose(c, '[name=user]', 4 + 340 - 30);
     ok('with eleven accounts the last one is reached too', last === 'person-19 pass-19', last);
-    await t.ev(`S.tabs.filter(x => x.url.startsWith('${at}')).forEach(x => ui.send('tab', 'close', x.id)), 1`); c.close(); t.close();
+    // a long name makes the list wide: at the edge of the page all of it can still be pressed; it goes with a form that slides in
+    await clear(); const far = at.replace('127.0.0.1', 'localhost'), long = 'mohammed.alabdullah.1990@example-mail.com'; await enter(long, 'its-secret', far); await poll(toast, 6000, 60); await t.ev(`document.querySelector('#toast button').click(), 1`); c.close(); const all = [];
+    for (const u of ['/right', '/left', '/slide']) { c = await visit(u, far); await press(c, '[name=user]'); await sleep(900); all.push(u + ' ' + await choose(c)); c.close(); } ok('at both edges of the page, and in a form that slid in', all.every(x => x.endsWith(`${long} its-secret`)), all.join(', '));
+    c = await visit('/rules', far); await press(c, '[name=user]'); await sleep(900); const free = await c.ev(`document.elementFromPoint(500, 400) === document.documentElement || document.elementFromPoint(500, 400) === document.body`); ok("a page's rules for its own popovers do not make it larger", free && await choose(c) === `${long} its-secret`, String(free)); c.close();
+    await t.ev(`S.tabs.filter(x => /:8794/.test(x.url)).forEach(x => ui.send('tab', 'close', x.id)), 1`); c.close(); t.close();
   } finally { srv.close(); }
 }
 

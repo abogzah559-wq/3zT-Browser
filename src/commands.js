@@ -103,7 +103,7 @@ module.exports = host => {
     beside: (w, t, wc, n) => { const e = n ? step(wc, n) : t; if (e && e.url) w.createTab(e.url, { activate: false, after: t.id }); },
     home: (w, t) => { if (!t) return; host.load(t, url.newtab); w.layout(); w.focusAddress(); },
     fullscreen: w => w.win.setFullScreen(w.f11 = !w.win.isFullScreen()),
-    reload: (w, t, wc) => wc && wc.reload(), hardReload: (w, t, wc) => wc && wc.reloadIgnoringCache(), stop: (w, t, wc) => wc && wc.isLoading() && wc.stop(),
+    reload: (w, t, wc) => wc && wc.reload(), hardReload: (w, t, wc) => wc && wc.reloadIgnoringCache(), stop: (w, t, wc) => { if (wc && wc.isLoading()) { t.stopped = true; wc.stop(); } },
     go: (w, t, wc, a) => {   // { text, newTab, newWindow, tab: into this one }
       const at = a && a.tab && w.tab(a.tab); if (at) w.activate(at.id);
       if (a && a.newWindow) { const to = host.toUrl(a.text); if (to) host.newWindow({ url: to, like: w }); } else host.navigate(w, a && a.text, a && a.newTab);

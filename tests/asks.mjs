@@ -1,17 +1,20 @@
 // What a page asks before it goes on: to be left while something typed on it is not saved, and a name and a password;
 // and what it can do to the person: its messages, and links for the mail program.
-//   node tests/asks.mjs <3zT source folder with Electron>      ONLY=leave,close,sleep,login,says
+//   node tests/asks.mjs <3zT source folder with Electron>      ONLY=leave,close,loop,sleep,login,says
 import http from 'node:http';
-import { website, html, start, click, type, until, asked, sleep } from './lib/drive.mjs';
+import { website, html, start, click, type, until, asked, sleep, probe } from './lib/drive.mjs';
 import { sidesOf } from './lib/sides.mjs';
 import { ok, report } from './lib/report.mjs';
 
-const ONLY = (process.env.ONLY || 'leave,close,sleep,login,says').split(','), [side] = sidesOf([process.argv[2]]);
+const ONLY = (process.env.ONLY || 'leave,close,loop,sleep,login,says').split(','), [side] = sidesOf([process.argv[2]]);
 const ASK = '<script>addEventListener("beforeunload", e => e.preventDefault())</script>';
 const FORM = `<body style="margin:0"><input id=i style="position:absolute;left:20px;top:20px;width:300px;height:40px"><a href="/next" style="position:absolute;left:300px;top:150px;font-size:30px">link</a><form method=post action="/posted"><input name=a value=b><button style="position:absolute;left:20px;top:250px;width:200px;height:50px">send</button></form>${ASK}`;
 const basic = (user, pass, realm) => (q, r) => { if (q.headers.authorization === 'Basic ' + Buffer.from(user + ':' + pass).toString('base64')) return html(r, `<title>inside</title>inside`); r.writeHead(401, { 'WWW-Authenticate': `Basic realm="${realm}"`, 'Content-Type': 'text/html' }); r.end('<title>refused</title>refused'); };
 const w = await website({
   '/form': (q, r) => html(r, `<title>${q.url.slice(1)}</title>` + FORM), '/frame': (q, r) => html(r, '<title>frame</title><body style="margin:0"><iframe src="/form" style="border:0;width:700px;height:400px"></iframe>'),
+  // one that goes somewhere else again and again once it was touched, and one that does it after a while
+  '/loop': (q, r) => html(r, `<title>loop</title>${FORM}<script>addEventListener('input', () => setInterval(() => { location.href = '/loop?' + Math.random(); }, 150), { once: true })</script>`),
+  '/later': (q, r) => html(r, `<title>later</title>${FORM}<script>addEventListener('input', () => setTimeout(() => { location.href = '/next'; }, 5000), { once: true })</script>`),
   '/plain': (q, r) => html(r, `<title>plain</title>${FORM.replace(ASK, '')}`), '/posted': (q, r) => { let b = ''; q.on('data', d => { b += d; }).on('end', () => html(r, `<title>posted</title>${b}`)); },
   '/stuck': (q, r) => html(r, `<title>stuck</title>${FORM}<script>addEventListener('beforeunload', () => { for (;;); })</script>`),
   '/router': basic('admin', 'secret', 'router'), '/shop': (q, r) => html(r, `<title>shop</title><img src="http://localhost:${w.port}/router"><img src="/router">`), '/inner': (q, r) => html(r, '<title>inner</title><iframe src="/router"></iframe>'),
@@ -39,6 +42,23 @@ if (ONLY.includes('leave')) {
     ok(`left by ${name}: with "Leave" it goes on as it would have`, said && now.endsWith(to) && there !== 'my work' && (to !== '/posted' || there === 'a=b') && (!/back/.test(name) || await b.S('canGoForward')), `${now}: ${String(there).slice(0, 40)}`);
   }
   await b.stop();
+}
+
+/* ---------- a page cannot keep itself open, or in the way of others ---------- */
+if (ONLY.includes('loop')) {
+  let b = await start(side, 'loop'); const here = async (name = 'loop') => (await b.tabs()).includes(name), gone = name => until(async () => !await here(name), 3000), press = async () => { const at = await b.bar.ev(`(b => { const r = b && b.getBoundingClientRect(); return r && [r.left + r.width / 2, r.top + r.height / 2]; })(document.querySelector('dialog.ask button'))`); if (at) await click(b.bar, ...at); };
+  await b.go(w.base + '/other'); await b.page('/other'); await typed(b, '/loop'); await b.asks(); await sleep(1200); await b.tab('loop', 'close'); await sleep(900); if (await here()) await b.tab('loop', 'close');
+  ok('a page that keeps going somewhere else: its tab closes with × once more', await gone('loop'), String(await b.tabs()));
+  let p = await typed(b, '/loop'); await b.asks(); await sleep(1200); await press(); ok('  and "Leave" can be pressed', await until(async () => await text(p) !== 'my work', 3000), await b.S('url')); await b.tab('loop', 'close'); await gone('loop'); p.close();
+  // two pages that ask: a question nobody answered is not in the way of the other one
+  await typed(b, '/form?A'); await typed(b, '/form?B'); await b.tab('form?A', 'close'); await b.asks(); await b.tab('form?B', 'activate'); await sleep(700); const none = await b.asks(1);
+  await b.tab('form?B', 'close'); const q = await b.asks(1500), at = await until(async () => (await b.S('url')).endsWith('?B'), 1500); for (let i = 0; i < 2; i++) { await b.tab('form?B', 'close'); await sleep(100); } await b.answer(false); await sleep(900);
+  ok('a question that stands in another tab does not hold this one up, and × pressed three times asks once', !none && /Leave/.test(q) && at && !await b.asks(400) && await here('form?A') && await here('form?B'), `${none} | ${q} | ${await b.tabs()}`);
+  // in a window behind: it waits there, and the window in front keeps the keyboard
+  await typed(b, '/later'); await b.bar.ev(`ui.send('tab', 'newWindow'), 1`); await until(async () => (await b.bars()).length === 2, 8000); const two = (await b.bars())[1], front = async () => (await probe('state')).windows.filter(x => x.focused).map(x => x.id).join(); await sleep(1500); const was = await front();
+  const asks = await b.asks(8000); await sleep(400); ok('a page in a window behind asks there, and the window in front keeps the keyboard', /Leave/.test(asks) && was !== '' && await front() === was, `${was} > ${await front()}`); await b.win('close', two); await sleep(500); await b.stop();
+  // the whole browser
+  b = await start(side, 'loop'); await typed(b, '/loop'); await b.asks(); await sleep(1200); for (let i = 0; i < 2 && !b.ended; i++) { await b.win('close').catch(() => {}); await sleep(1100); } ok('  and the browser ends', await until(() => !!b.ended, 15000), b.ended || 'still open'); await b.stop();
 }
 
 /* ---------- a tab, a window and the browser are closed ---------- */

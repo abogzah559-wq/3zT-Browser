@@ -436,7 +436,7 @@ function onScreen(b) {
 }
 /* like: a window whose private session it shares, if it has one. (With no normal window left, those of last time come back) */
 function newWindow({ like, ...opts } = {}) {
-  if (opts.url !== null && !opts.private && !(like && like.private) && wins.every(w => w.private)) return SESSION.open(opts.url);
+  if (!opts.private && !(like && like.private) && wins.every(w => w.private)) return SESSION.open(opts.url);
   const w = new Win(like ? { ...opts, private: like.private } : opts);
   if (like && like.private) { w.partition = like.partition; w.darkSites = like.darkSites; w.adSites = like.adSites; }
   if (opts.url !== null) w.createTab(opts.url || NEWTAB_URL);
@@ -545,9 +545,9 @@ function makeView(tab, fromOpener) {
   wc.ipc.on('ext:closeSelf', () => { if (tab.view === view && /^chrome-extension:/.test(wc.getURL())) tab.win.closeTab(tab.id); });   // (preload-newtab.js)
   doors(tab, wc); ASKS.watch(wc);
   const upd = () => tab.win.pushState();
-  wc.on('did-start-loading', () => { tab.loading = true; upd(); });
+  wc.on('did-start-loading', () => { tab.loading = true; tab.stopped = false; upd(); });
   wc.on('did-stop-loading', () => {
-    tab.loading = !!tab.waiting; if (!tab.waiting && !wc.isLoading()) { tab.want = ''; tab.empty = !tab.committed && !tab.failed; }   // (what did not come, a file or an empty answer, is not where the tab is)
+    tab.loading = !!tab.waiting; if (!tab.waiting && !wc.isLoading()) { tab.want = ''; tab.empty = !tab.committed && !tab.failed && !tab.stopped; }   // (what did not come, a file or an empty answer, is not where the tab is)
     upd();
   });
   wc.on('page-title-updated', (e, title) => {
@@ -574,7 +574,7 @@ function makeView(tab, fromOpener) {
   const nav = (e, url, inPage) => {
     if (url && url !== 'about:blank') tab.committed = true;
     if (wc.getURL() === 'view-source:' + url) url = wc.getURL();   // (the event leaves that out)
-    if (!inPage) fresh(false);
+    if (!inPage) { fresh(false); perms.cancel(tab); }
     tab.media = knownMediaPage(url);
     at(url); if (!inPage) entitle(false);
     if (isInternal(url)) { tab.favicon = ''; tab.title = ''; }
@@ -592,7 +592,7 @@ function makeView(tab, fromOpener) {
   wc.on('did-redirect-navigation', popHop);
   wc.on('did-start-navigation', d => {
     popHop(d);
-    if (d.isMainFrame && !d.isSameDocument) { tab.blocked = 0; tab.permDenied = null; cancelPermissionsOf(tab); tab.win.pushState(); }
+    if (d.isMainFrame && !d.isSameDocument) { tab.blocked = 0; tab.permDenied = null; perms.cancel(tab, true); tab.win.pushState(); }
   });
   wc.on('dom-ready', () => {
     if (!tab.titled && !tab.failed) { entitle(true); upd(); }   // (Chromium says nothing of a title that stayed the same, or of a page without one)
@@ -1245,9 +1245,18 @@ function setupDownloadIpc() {
 
 /* ---------- passwords ---------- */
 const pwOffers = new Kept(20);
-/* another password than the saved one can be a slip of the finger: has the site taken it? Its next page is there (or two
-   seconds went by in one that stays), and no box for a password is left */
-const taken = wc => new Promise(r => setTimeout(r, 2000)).then(() => wc.executeJavaScriptInIsolatedWorld(990, [{ code: `![...document.querySelectorAll('input[type=password]')].some(x => x.checkVisibility({ visibilityProperty: true, opacityProperty: true }))` }])).catch(() => false);
+/* another password than the saved one can be a slip of the finger: has the site taken it? Its answer can take a while, and
+   can be another page or the same one: no box for a password is left then. (One in the page that came: it was not taken) */
+const tries = new WeakMap();
+async function taken(wc) {
+  const mine = {}, page = () => (tabOfWc(wc) || {}).navSeq, was = page(); tries.set(wc, mine);
+  for (let i = 0; i < 8; i++) {
+    await new Promise(r => setTimeout(r, 2000)); if (tries.get(wc) !== mine || wc.isDestroyed()) return false;   // (it was tried again since)
+    if (await wc.executeJavaScriptInIsolatedWorld(990, [{ code: `![...document.querySelectorAll('input[type=password]')].some(x => x.checkVisibility({ visibilityProperty: true, opacityProperty: true }))` }]).catch(() => false)) return true;
+    if (page() !== was) return false;
+  }
+  return false;
+}
 function setupPasswordIpc() {
   // web pages (top frame of a normal tab) — the origin comes from Chromium, never from the page
   const pageOrigin = e => {
