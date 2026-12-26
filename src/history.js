@@ -10,7 +10,7 @@
 const fs = require('fs');
 const path = require('path');
 const { app } = require('electron');
-const { Writer } = require('./store');
+const { Writer, read } = require('./store');
 
 const KEEP = 8000, MANY = 12000, SOON = 250, LATER = 3000;
 
@@ -42,10 +42,9 @@ class History {
     this.whole = new Writer(this.file, () => this.list.map(x => line(x)).join(''), { again: () => this.rewrite() });
     this.ready = this.load().catch(e => { console.error('history', e.message); this.list = this.list || []; });
   }
-  /* both files; one that is held by another program for a moment is asked for again */
+  /* both files */
   async read() {
-    const one = async f => { for (let i = 0; ; i++) try { return await fs.promises.readFile(f, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return ''; if (i === 5) throw e; await new Promise(r => setTimeout(r, 300)); } };
-    const [text, old] = await Promise.all([one(this.file), one(this.before)]), { list, lines } = parse(text);
+    const [text, old] = (await Promise.all([read(this.file), read(this.before)])).map(t => t || ''), { list, lines } = parse(text);
     return { list: old ? this.merge(list, old) : list, lines, old, cut: !!text && !text.endsWith('\n') };
   }
   async load() {

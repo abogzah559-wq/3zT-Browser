@@ -5,6 +5,7 @@
  * the toolbar's process. A press anywhere else, or Escape, takes it away and still does what it was meant for.
  */
 const { ipcMain, screen, WebContentsView } = require('electron');
+const { T } = require('./settings');
 
 const UP = 22;   // from the window's bottom edge
 // Windows' messages for presses no page of ours hears of: where the bar moves the window, and in a frame of another website
@@ -78,4 +79,10 @@ function setup({ windowOf, tabOf, restore, newtabs }) {
     if (to) to.send('note:undo', u.was); else undone = u;
   });
 }
-module.exports = { Note, setup, press, undone: of => { if (!undone || undone.of !== of) return null; const { was } = undone; undone = null; return { undo: was }; } };
+/* what to say once at the start about files that could not be read (store.js, `lost`). list: [store, its name] */
+function unread(list) {
+  const held = list.filter(([s]) => s.lost === 'held'), of = (held.length ? held : list.filter(([s]) => s.lost)).map(([, name]) => name).join(T(' و', ' and '));
+  return !of ? '' : held.length ? T(`ما قدرت أقرأ ${of}، لأن برنامج ثاني ماسك الملف. ما ضاع شي: أقفل 3zT وافتحه من جديد. واللي تغيّره فيها الحين ما ينحفظ.`, `3zT could not read your ${of}: another program is using the file. Nothing is lost: close 3zT and open it again. What you change there until then is not kept.`)
+    : T(`ملف ${of} خربان، فبدت من جديد. الملف القديم محفوظ جنب الجديد في مجلد 3zT (‎.bad).`, `The file with your ${of} is damaged, so 3zT began a new one. The old one is kept beside it in 3zT's folder (.bad).`);
+}
+module.exports = { Note, setup, press, unread, undone: of => { if (!undone || undone.of !== of) return null; const { was } = undone; undone = null; return { undo: was }; } };

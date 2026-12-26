@@ -2160,11 +2160,13 @@ app.whenReady().then(async () => {
   pushAll();
 
   // just updated: a short green note in the bar, with the release notes behind "Details"
-  const u = UPD.takeUpdated(settings.data.lang === 'en' ? 'en' : 'ar');
-  if (u && !ui.webContents.isDestroyed()) {
-    const send = () => setTimeout(() => { if (!ui.webContents.isDestroyed()) ui.webContents.send('updated', u); }, 700);
+  const u = UPD.takeUpdated(settings.data.lang === 'en' ? 'en' : 'ar'), unread = NOTES.unread([[settings, T('الإعدادات', 'settings')], [sessionStore, T('التبويبات', 'tabs')], [bookmarks, T('المفضلة', 'bookmarks')]]);
+  const tell = (...a) => {
+    if (ui.webContents.isDestroyed()) return;
+    const send = () => setTimeout(() => { if (!ui.webContents.isDestroyed()) ui.webContents.send(...a); }, 700);
     if (ui.webContents.isLoading()) ui.webContents.once('did-finish-load', send); else send();
-  }
+  };
+  if (u) tell('updated', u); if (unread) tell('note', unread, false, 12000);
   UPD.start({ log });   // looks for updates in the background (installed copies only)
   WINDOWS.watch(pushAll);
   keepRulesFresh();
