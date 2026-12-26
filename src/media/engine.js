@@ -54,7 +54,7 @@ class MediaEngine {
     this.asked = new Map();       // window -> its newest question about a link
     this.half = new Set();        // files in your own folders that are not whole yet: they go if the browser closes
     this.tools = new Tools({ dir: path.join(opts.dir, 'tools'), packedDir: opts.packedDir, from: opts.toolsFrom, fetch: opts.fetch, run: (bin, a) => this.run(bin, a),
-      log: (...a) => this.log(...a), changed: () => this.changed(null), quiet: opts.quiet });
+      log: (...a) => this.log(...a), quiet: opts.quiet });
   }
   log(...a) { try { this.o.log && this.o.log(...a); } catch (e) {} }
   changed(job) {
@@ -65,7 +65,7 @@ class MediaEngine {
   /* ---------- tools ---------- */
   paths() { return this.tools.paths(); }
   async use() { await this.tools.ensure(); this.tools.refresh(DAY); }
-  toolsInfo() { return { ready: this.tools.ready(), setup: this.tools.setupState }; }
+  toolsInfo() { return { ready: this.tools.ready() }; }
   /* the button: the newest ones, now */
   async updateTools() {
     await this.tools.ensure();
@@ -221,7 +221,7 @@ class MediaEngine {
     }
     p = this.paths();
     const t = job.tries.shift();
-    if (!t) { job.state = 'error'; job.error = job.lastErr || 'failed'; fs.rm(job.dir, { recursive: true, force: true }, () => {}); return this.changed(job); }
+    if (!t) { job.state = 'error'; job.error = job.lastErr || 'failed'; return this.left(job); }
     // what an earlier try left behind goes
     try { for (const f of fs.readdirSync(job.dir)) fs.rmSync(path.join(job.dir, f), { recursive: true, force: true }); } catch (e) {}
     job.pct = 0; job.raw = null; job.stage = 'preparing'; this.changed(job);

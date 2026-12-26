@@ -53,13 +53,13 @@ const srv = http.createServer((q, r) => {
   if (web.down) { r.writeHead(503); return r.end(); }
   if (web.hang) return void (web.held = [...web.held || [], r]);
   if (q.url === '/sums') { web.asked++; return r.end(`${'0'.repeat(64)}  yt-dlp\n${web.sum || sha(web.yt)}  yt-dlp.exe\n`); }
-  if (q.url === '/yt') { web.taken++; if (web.stall) { r.setHeader('Content-Length', web.yt.length); return r.write(web.yt.slice(0, 50)); } return r.end(web.yt); }
+  if (q.url === '/yt') { web.taken++; if (web.flow) { const go = setInterval(() => r.write(Buffer.alloc(65536)), 20); web.closed = false; return r.on('close', () => { clearInterval(go); web.closed = true; }); } if (web.stall) { r.setHeader('Content-Length', web.yt.length); return r.write(web.yt.slice(0, 50)); } return r.end(web.yt); }
   if (q.url === '/api') return setTimeout(() => r.end(JSON.stringify({ assets: [{ name: 'gallery-dl.exe', browser_download_url: `${at}/g` }, { name: 'SHA256SUMS', browser_download_url: `${at}/gsum` }] })), web.slowPhotos || 0);
   if (q.url === '/gsum') return r.end(`${sha(photos)} gallery-dl.exe\n`);
   r.writeHead(404); r.end();
 });
 await new Promise(done => srv.listen(0, '127.0.0.1', done)); const at = `http://127.0.0.1:${srv.address().port}`;
-const from = { ytdlp: { name: 'yt-dlp.exe', url: at + '/yt', sums: at + '/sums', share: [0, 15] }, gallerydl: { name: 'gallery-dl.exe', api: at + '/api', share: [15, 30] } };
+const from = { ytdlp: { name: 'yt-dlp.exe', url: at + '/yt', sums: at + '/sums' }, gallerydl: { name: 'gallery-dl.exe', api: at + '/api' } };
 let n = 0; const engine = (dir = path.join(root, 'p' + n++), more) => new MediaEngine({ ...more, dir, packedDir: packed, outDir: () => path.join(root, 'out'), fetch, toolsFrom: from });
 const account = [{ name: 'SAPISID', value: 'x', domain: '.youtube.com', path: '/', secure: true }], calls = () => { const t = fs.existsSync(says) ? fs.readFileSync(says, 'utf8').trim() : ''; fs.rmSync(says, { force: true }); return t ? t.split('\n').map(l => JSON.parse(l)) : []; };
 const how = l => l.map(c => (c.read ? 'read' : c.info ? 'known' : 'get') + (c.part ? '-part' : '') + (c.cookies ? '+account' : '') + (c.v > 1 ? ' v' + c.v : '')).join(', ');
@@ -103,7 +103,8 @@ ok('a download of the tool that stands still is given up, and the error is shown
 m.tools.failed = 0; web.hang = true; [x, ms] = await since(() => m.info({ url: YT + '&need=6', cookies: [], key: 1 })); ok('nobody answers: the error does not wait for it', !!x.error && ms < 1500, `${ms} ms`);
 for (const q of web.held || []) q.end(); web.hang = false; await look(m); m.tools.failed = 0; fs.mkdirSync(path.join(T, 'ytdlp.new')); [x, ms] = await since(() => get(m, YT + '&need=6')); fs.rmdirSync(path.join(T, 'ytdlp.new'));
 ok('a tool that cannot be written: the error is shown', x.state === 'error' && ms < 3000, `${ms} ms`);
-await look(m); m.tools.failed = 0; web.slowPhotos = 4000; [x, ms] = await since(() => get(m, YT + '&need=6')); ok('a video does not wait for the photo tool', x.state === 'done' && ms < 3000, `${ms} ms ${x.error}`); web.slowPhotos = 0; await look(m);
+await look(m); m.tools.failed = 0; web.flow = true; fs.mkdirSync(path.join(T, 'ytdlp.new')); await get(m, YT + '&need=6'); await look(m); await sleep(300); fs.rmdirSync(path.join(T, 'ytdlp.new')); ok('... and its connection does not stay open', web.closed === true, String(web.closed)); web.flow = false;
+m.tools.failed = 0; web.slowPhotos = 4000; [x, ms] = await since(() => get(m, YT + '&need=6')); ok('a video does not wait for the photo tool', x.state === 'done' && ms < 3000, `${ms} ms ${x.error}`); web.slowPhotos = 0; await look(m);
 const lost = (await m.startVideo({ url: YT + '&slow', mode: 'video', cookies: [] })).id; await sleep(600); for (const d of fs.readdirSync(m.tmp)) fs.rmSync(path.join(m.tmp, d), { recursive: true, force: true });
 for (let i = 0; i < 160 && m.get(lost).state === 'running'; i++) await sleep(50); ok('its temporary folder is deleted while it downloads: it ends with an error', m.get(lost).state === 'error', `${m.get(lost).state} ${m.get(lost).error || ''}`);
 m.writeCookies = () => { throw new Error('ENOSPC: no space left on device'); }; const full = [await m.startVideo({ url: YT, mode: 'video', cookies: account }), await m.startImages({ url: 'https://www.instagram.com/p/x/', cookies: account })].map(j => m.get(j.id)); delete m.writeCookies;
