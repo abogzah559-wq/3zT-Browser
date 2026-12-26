@@ -1,0 +1,34 @@
+name: Keys, clicks and closing
+
+# What somebody does with the browser, pressed and clicked as they would: every shortcut, the first look at the bookmarks,
+# links and pop-ups, its own pages, and the ways it closes. Part of the quick checks and of every release.
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  hands:
+    name: ${{ matrix.name }}
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { id: shortcuts, name: Every shortcut of the keyboard and the mouse, run: node tests/shortcuts.mjs . }
+          - { id: firsttiles, name: The bookmarks and their icons in the first picture, run: node tests/firsttiles.mjs . }
+          - { id: blocking, name: Links and pop-ups, run: node tests/blocking.mjs electron-bin/electron.exe . }
+          - { id: controls, name: Pages of the browser, run: node tests/controls.mjs electron-bin/electron.exe . }
+          - { id: ending, name: Files that cannot be read, Windows shut down, run: node tests/ending.mjs . }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/electron
+      - env:
+          TZT_PROFILE: ${{ runner.temp }}\profile
+        run: ${{ matrix.run }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: '${{ matrix.id }}', path: tests/out/ }

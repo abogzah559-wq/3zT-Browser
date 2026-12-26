@@ -1,7 +1,7 @@
 name: Build, test and release
 
 # build     the app folder and the setup
-# e2e, dark, modules, update, upgrade, contract     tests of that setup, at the same time, on both Windows images
+# e2e, dark, modules, update, upgrade, cut, contract     tests of that setup, at the same time, on both Windows images
 # compare   3zT next to Chrome and Brave (for the release text; never stops a release)
 # lightness this version next to the last release: memory, processor, disk (started by hand, some hours)
 # publish   only for a push to main or a version tag, and only when every test passed
@@ -118,6 +118,14 @@ jobs:
         run: node tests/crx.mjs
       - name: Downloads (names, and what they leave behind)
         run: node tests/downloads.mjs
+      - name: History and the icons of websites (kept apart, written whole, cleared whole)
+        run: |
+          node tests/history.mjs
+          node tests/icons.mjs
+      - name: The files of the profile (held by another program, damaged, in the middle of being written)
+        run: node tests/stores.mjs
+      - name: Updates (what is downloaded, when it goes in, what happens when it can't)
+        run: node tests/updater.mjs
       - name: One look for every interface (colours, corners, times and sizes of text from tokens.css alone)
         run: |
           npm install --ignore-scripts --no-package-lock --no-audit --no-fund --loglevel=error
@@ -309,7 +317,7 @@ jobs:
         os: [windows-2022, windows-2025]
         # the latest release, the last one with another program file (it always gets the full setup), and the oldest
         # one whose update check can be pointed at a test
-        from: [v0.25.0, v0.23.0, v0.22.1, v0.16.3, v0.12.0]
+        from: [v0.25.1, v0.25.0, v0.23.0, v0.22.1, v0.16.3, v0.12.0]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -328,6 +336,27 @@ jobs:
         with:
           name: upgrade-${{ matrix.from }}-${{ matrix.os }}
           path: tests/out/
+
+  cut:
+    name: The computer goes off while a full update goes in
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - uses: actions/download-artifact@v4
+        with: { name: 3zT-windows, path: built }
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.22.1 -p 3zT-Browser-Setup.exe -D older
+          node tests/setup-cut.mjs older/3zT-Browser-Setup.exe built/3zT-Browser-Setup.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: cut, path: tests/out/ }
 
   contract:
     name: Every release accepts this one
@@ -417,6 +446,10 @@ jobs:
     name: Long use
     uses: ./.github/workflows/long.yml
 
+  hands:
+    name: Keys, clicks and closing
+    uses: ./.github/workflows/hands.yml
+
   # processor, memory and disk against the last release: fails when one of them got worse by more than chance. Run by
   # hand on the release branch before it goes to main: it takes hours
   lightness:
@@ -427,7 +460,7 @@ jobs:
 
   publish:
     name: Publish the release (once per version in package.json)
-    needs: [build, modules, tools, e2e, dark, looks, faces, menus, layout, update, upgrade, contract, long, compare]
+    needs: [build, modules, tools, e2e, dark, looks, faces, menus, layout, update, upgrade, cut, contract, long, hands, compare]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -485,7 +518,7 @@ jobs:
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      matrix: { from: [v0.25.0, v0.23.0, v0.22.1, v0.16.3] }
+      matrix: { from: [v0.25.1, v0.25.0, v0.23.0, v0.22.1, v0.16.3] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
