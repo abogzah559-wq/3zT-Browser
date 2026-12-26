@@ -449,7 +449,7 @@ async function openExternalAsk(tab, url) {
   try {
     let name = ''; try { name = (app.getApplicationNameForProtocol(url) || '').replace(/\.exe$/i, ''); } catch (e) {}
     const shown = name || scheme;
-    const r = await MENUS.ask(tab.win, { ok: T(`فتح ${shown}`, `Open ${shown}`), title: T(`تبي تفتح ${shown}؟`, `Open ${shown}?`),
+    const r = await MENUS.ask(tab.win, { site: true, ok: T(`فتح ${shown}`, `Open ${shown}`), title: T(`تبي تفتح ${shown}؟`, `Open ${shown}?`),
       detail: T(`${site} يبي يفتح هذا البرنامج.`, `${site} wants to open this application.`),
       check: T(`اسمح لـ ${site} يفتح روابط ${shown} دايماً`, `Always allow ${site} to open ${shown} links`)
     });

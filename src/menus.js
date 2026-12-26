@@ -35,7 +35,7 @@ module.exports = host => {
   });
 
   /* ---------- a question ---------- */
-  // q: { title, detail, check, ok, cancel, risky, icon }; the answer: { ok, check }. Without a window nobody can say yes.
+  // q: { title, detail, check, ok, cancel, risky, site, icon }; the answer: { ok, check }. Without a window nobody can say yes.
   function ask(w, q) {
     const ui = uiOf(w) || uiOf(w = host.windows()[0]); if (!ui || ui.isCrashed()) return Promise.resolve({ ok: false, check: false });
     return new Promise(done => {

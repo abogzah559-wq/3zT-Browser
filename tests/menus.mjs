@@ -95,7 +95,7 @@ await press(tb, 'Escape'); ok('Escape closes a tab\'s menu', !(await menu())); a
 /* questions */
 const click = async (c, sel) => { await mouse(c, ...(await middle(c, sel))); await sleep(500); };
 c.close(); c = await open('/asks'); await click(c, '#prog'); let q = await poll(() => asked(), 5000, 80); await shot(tb, 'menus-question-en');
-ok('a link that belongs to a program asks first', q && q.title === 'Open tztnothing?' && q.box && q.seen && q.on === 'main', JSON.stringify(q)); await press(tb, 'Escape'); await sleep(300);
+ok('a link that belongs to a program asks first, and starts on "Cancel"', q && q.title === 'Open tztnothing?' && q.box && q.seen && q.on === 'Cancel', JSON.stringify(q)); await press(tb, 'Escape'); await sleep(300);
 n = await tabs(); await click(c, '#prog'); await poll(() => asked(), 5000, 80); await tb.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', modifiers: 2, key: 't', code: 'KeyT', windowsVirtualKeyCode: 84, nativeVirtualKeyCode: 84 }); await sleep(400); ok('Ctrl+T waits for the answer', await tabs() === n && !!(await asked())); await press(tb, 'Escape'); await sleep(300);
 ok('Escape is a no, and the page has the keyboard again', !(await asked()) && await c.ev(`document.hasFocus()`));
 await click(c, '#prog'); await poll(() => asked(), 5000, 80); await click(tb, '.ask input'); await click(tb, '.ask .main'); await sleep(1500);

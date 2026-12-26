@@ -106,7 +106,7 @@ async function setupWebStore() {
       if (process.env.TZT_E2E === '1') return { action: 'allow' };   // automated tests only
       const perms = [...new Set([...(d.manifest.permissions || []), ...(d.manifest.host_permissions || [])])].filter(x => typeof x === 'string');
       let page = null; try { page = webContents.fromFrame(d.frame); } catch (e) {}
-      const r = await ask(page, { icon: d.icon && !d.icon.isEmpty() ? d.icon.resize({ width: 96 }).toDataURL() : '', ok: T('إضافة الإضافة', 'Add extension'),
+      const r = await ask(page, { site: true, icon: d.icon && !d.icon.isEmpty() ? d.icon.resize({ width: 96 }).toDataURL() : '', ok: T('إضافة الإضافة', 'Add extension'),
         title: T(`إضافة "${d.localizedName}"؟`, `Add "${d.localizedName}"?`),
         detail: perms.length ? T('تقدر الإضافة: ', 'It can: ') + perms.slice(0, 8).join('، ') + (perms.length > 8 ? ' …' : '') : ''
       });
