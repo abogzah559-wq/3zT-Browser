@@ -259,4 +259,4 @@ function start(opts = {}) {
   return true;
 }
 
-module.exports = { start, check, install, settled, takeUpdated, installed, newer };
+module.exports = { start, check, install, settled, takeUpdated, installed };

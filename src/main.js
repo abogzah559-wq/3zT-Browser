@@ -969,7 +969,7 @@ function togglePin(w, t) {
   w.tabs.splice(i, 1);
   t.pinned = !t.pinned;
   const pins = w.tabs.filter(x => x.pinned).length;
-  w.tabs.splice(t.pinned ? pins : pins, 0, t);
+  w.tabs.splice(pins, 0, t);
   w.pushState(); saveSessionSoon();
 }
 function toggleMute(t) {
