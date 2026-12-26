@@ -25,7 +25,7 @@ for (const [n, t] of Object.entries({ 'lists/a.json': many('a'), 'lists/b.json':
   'manifest.json': JSON.stringify({ manifest_version: 3, name: 'Rules', version: '1.0', key: m.key.toString('base64'), permissions: ['declarativeNetRequest'], host_permissions: ['<all_urls>'], background: { service_worker: 'bg.js' }, declarative_net_request: { rule_resources: [{ id: 'a', enabled: true, path: 'lists/a.json' }, { id: 'b', enabled: false, path: 'lists/b.json' }] } }) })) fs.writeFileSync(path.join(own, n), t);
 
 const open = a => launch({ exe, app: a, port: 9453, log: 'extrules.log', args: [...JSON.parse(process.env.E2E_ARGS || '[]'), '--no-proxy-server', '--host-resolver-rules=MAP one.test 127.0.0.1, MAP *.doubleclick.net 127.0.0.1'], profile: dir });
-const worker = async b => connect(await poll(async () => (await b.targets()).find(t => t.type === 'service_worker' && t.url.includes(m.id)), 20000, 200));
+const worker = async b => { const w = await connect(await poll(async () => (await b.targets()).find(t => t.type === 'service_worker' && t.url.includes(m.id)), 20000, 200)); await poll(() => w.ev('!!self.first'), 20000, 100); return w; };   // (its script has run)
 const D = 'chrome.declarativeNetRequest', js = (w, text) => w.ev(`(async () => JSON.stringify(await (async d => { ${text} })(${D})))()`, true).then(t => (t === undefined ? t : JSON.parse(t)));
 let b;
 try {
