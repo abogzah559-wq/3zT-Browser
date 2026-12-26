@@ -35,10 +35,10 @@ function user(settings = {}) {
     start: quiet(start)
   };
   async function start() {
-    const loaded = new Map(), doors = new Map(), sent = [], idOf = (m, p) => name(hash(m.key ? Buffer.from(m.key, 'base64') : p));
+    const onLoad = [], loaded = new Map(), doors = new Map(), sent = [], idOf = (m, p) => name(hash(m.key ? Buffer.from(m.key, 'base64') : p));
     const extensions = {
-      getExtension: id => loaded.get(id) || null, getAllExtensions: () => [...loaded.values()], removeExtension: id => { loaded.delete(id); }, on() {},
-      async loadExtension(p) { const m = JSON.parse(read(path.join(p, 'manifest.json'))), why = u.cannotLoad(m); if (why) throw new Error(why); const e = { id: idOf(m, p), path: p, name: m.name, version: m.version, manifest: m }; loaded.set(e.id, e); return e; }
+      getExtension: id => loaded.get(id) || null, getAllExtensions: () => [...loaded.values()], removeExtension: id => { loaded.delete(id); }, on: (k, f) => { if (k === 'extension-loaded') onLoad.push(f); },
+      async loadExtension(p) { const m = JSON.parse(read(path.join(p, 'manifest.json'))), why = u.cannotLoad(m); if (why) throw new Error(why); const e = { id: idOf(m, p), path: p, name: m.name, version: m.version, manifest: m }; loaded.set(e.id, e); for (const f of onLoad) f(0, e); return e; }
     };
     let asks = 0, over; const timer = globalThis.setTimeout;   // (the end of the start does not take 20 seconds here)
     const fetch = async (url, o = {}) => {
@@ -154,6 +154,11 @@ const inChrome = (u, m, version, more, files) => put(path.join(u.chrome, 'Extens
   ok('more than `sync` takes, or something in both already: nothing is moved, and the extension goes on with the one place it had', !fs.existsSync(at('Sync', B)) && f('Local', B).length === 3 * 32768 && f('Sync', C).equals(log(500)) && stay().slice().sort().join() === [B.id, C.id].sort().join() && read(u.store(B.id, '1.0_0', 'tzt_shim.js')).includes(`stay = ${JSON.stringify(stay())}`), stay().length + ' stay');
   fs.rmSync(at('Sync', A), { recursive: true }); await once(u, async r => { r.EXT.removeExtension(B.id); }); ok('that is done once, and forgotten for one that is removed', !fs.existsSync(at('Sync', A)) && stay().join() === C.id, stay().join()); }
 
+/* ---------- one is removed, and Windows does not let go of what it saved before 3zT ends ---------- */
+{ const u = user(), kept = m => path.join(u.profile, 'Local Extension Settings', m.id, 'log'), save = m => put(u.profile, { [`Local Extension Settings/${m.id}/log`]: 'mine' }); for (const m of [A, B, C]) { u.has(m, '1.0'); save(m); }
+  await once(u, async r => { for (const m of [A, B]) r.EXT.removeExtension(m.id); u.offers(B, '1.0'); await r.install(B, manifest('1.0')); await sleep(1700); }); const there = [A, B, C].map(m => fs.existsSync(kept(m))).join(); save(A);
+  const left = u.saved().extGone; await once(u); ok('what a removed one saved goes at once, or with the next start; that of others and of one that is back stays', there === 'false,true,true' && String(left) === A.id && [A, B, C].map(m => fs.existsSync(kept(m))).join() === 'false,true,true' && !(u.saved().extGone || []).length, `${there} ${left} ${[A, B, C].map(m => fs.existsSync(kept(m)))}`); }
+
 /* ---------- the changes made to a copy ---------- */
 { const { patch } = require('../src/ext-import.js'), dir = path.join(tmp, 'patch'), at = f => read(path.join(dir, f)), m = () => JSON.parse(at('manifest.json'));
   const page = { 'a.html': '<!doctype html><header><p>x</header><script src="own.js"></script>', 'b.html': '<HEAD lang="en"><script src="own.js"></script></HEAD>' }, own = { 'js/bg.js': 'importScripts("lib.js")', 'js/lib.js': '' };
@@ -169,6 +174,9 @@ const inChrome = (u, m, version, more, files) => put(path.join(u.chrome, 'Extens
   const was = put(path.join(tmp, 'legacy'), { ...manifest('1.0', { background: { service_worker: 'zeus_bg.js', type: 'module' }, content_scripts: [{ matches: ['http://a.test/*'], js: ['zeus_shim.js', 'c.js'] }] }), 'zeus_bg.js': "import './zeus_store.js';\nimport './zeus_shim.js';\nimport './sw/main.mjs';\n", 'zeus_shim.js': '', 'zeus_store.js': '', 'sw/main.mjs': '', 'p.html': '<head><script src="/zeus_shim.js"></script></head>' });
   patch(was, ''); const w = JSON.parse(read(path.join(was, 'manifest.json'))), all = list(was).concat(list(path.join(was, 'sw'))).sort().join();
   ok('a copy from before 0.22.0 is brought to the names of now, and is still updated', !/zeus/.test(all + JSON.stringify(w) + read(path.join(was, 'p.html'))) && w.update_url === UPDATES && /sw\/main\.mjs['"];$/.test(read(path.join(was, w.background.service_worker)).trim()), all);
+  // names in a manifest that lead out of the folder: nothing outside is written or taken away
+  const near = put(path.join(tmp, 'near'), { 'tzt_bg_12345678.js': "importScripts('/own.js');", 'zeus_bg.js': "importScripts('own.js');" }), wild = ['../near/tzt_bg_12345678.js', '..\\near\\tzt_bg_12345678.js', '../near/zeus_bg.js', '..\\..\\near/x.js', '/../near/x.js'].map((name, i) => { const d = put(path.join(tmp, 'wild' + i), { ...manifest('1.0', { background: { service_worker: name } }), 'near/x.js': '' }); try { patch(d, '', { store: true }); return JSON.parse(read(path.join(d, 'manifest.json'))).background?.service_worker || ''; } catch (e) { return e.code; } });
+  ok('a name that leads out of its folder stays in it', list(near).sort().join() === 'tzt_bg_12345678.js,zeus_bg.js' && wild.every(x => !/\.\.|\\/.test(x)), `${list(near)} | ${wild.join(' ')}`);
   // one that asks where pages go: the part that tells it is in every page and frame, once, and not in the store's; and it goes with the wish
   const nav = put(path.join(tmp, 'nav'), manifest('1.0', { permissions: ['webNavigation'], background: { service_worker: 'bg.js' } })), nm = () => JSON.parse(read(path.join(nav, 'manifest.json'))), shim = () => read(path.join(nav, 'tzt_shim.js'));
   for (let i = 0; i < 2; i++) patch(nav, '/* shim */', { store: true }); const [first, ...others] = nm().content_scripts; const there = [others.length, first.all_frames, first.run_at, first.js.join(), (first.exclude_matches || []).includes(STORE + '/*'), nm().permissions.join(), /webNavigation/.test(shim())].join(' ');

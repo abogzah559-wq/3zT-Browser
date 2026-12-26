@@ -71,9 +71,10 @@ async function moveDir(from, to) {
 
 /* a copy that was patched before: points its manifest back at the extension's own worker, so the patch below does it anew.
    Returns the files that patch had made for it (3zT's names from before 0.22.0 too) */
+const within = name => path.posix.normalize('/' + String(name).replace(/\\/g, '/')).slice(1);   // (a name in its manifest never leads out of its folder)
 const ADDED = [LEGACY.EXT_BG, LEGACY.EXT_SHIM, LEGACY.EXT_STORE, 'tzt_shim.js', 'tzt_store.js'];
 function unpatch(dir, m) {
-  const bg = m.background && m.background.service_worker || '';
+  const bg = within(m.background && m.background.service_worker || '');
   if (path.posix.basename(bg) !== LEGACY.EXT_BG && !/^tzt_bg(_\w+)?\.js$/.test(path.posix.basename(bg))) return [];
   const own = [...fs.readFileSync(path.join(dir, bg), 'utf8').matchAll(/['"]\.?\/?([^'"]+)['"]/g)].map(x => x[1]).filter(n => !ADDED.includes(n)).at(-1);
   if (own) m.background.service_worker = own; else delete m.background;
@@ -94,7 +95,7 @@ function patch(dir, shimSource, { store, key } = {}) {
   put('tzt_shim.js', shimSource);
   // background: load the shim first. In the folder of the extension's own worker, which looks for its other files beside itself
   if (m.background && m.background.service_worker) {
-    const own = path.posix.normalize('/' + m.background.service_worker), files = [...(store ? ['/tzt_store.js'] : []), '/tzt_shim.js', own].map(f => JSON.stringify(f));
+    const own = '/' + within(m.background.service_worker), files = [...(store ? ['/tzt_store.js'] : []), '/tzt_shim.js', own].map(f => JSON.stringify(f));
     // (Chromium knows a worker by its address. After it was ended from outside it goes on with the script it had: other contents, another name)
     bg = path.posix.join(path.posix.dirname(own), `tzt_bg_${crypto.createHash('sha256').update(files + m.version + shimSource).digest('hex').slice(0, 8)}.js`).slice(1);
     if (store) put('tzt_store.js', 'self.__tztStore = true;\n');
