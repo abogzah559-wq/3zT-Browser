@@ -139,8 +139,9 @@ const adblock = new AdBlocker(path.join(app.getPath('userData'), 'adblock'));
 let dl = null;             // downloads (src/downloads.js)
 let socialLayout = null;   // where TikTok's parts are (src/sociallayout.js)
 let linkCleaner = null;    // tracking parts off addresses (src/cleanlinks.js)
-let passwordStore = null;
-const passwords = () => passwordStore || (passwordStore = new (require('./passwords').PasswordStore)(path.join(app.getPath('userData'), 'passwords.json'), safeStorage));
+let passwordStore = null, opening = null;
+/* read when first needed; one that could not be read is tried again by the next who needs it */
+const passwords = () => opening || (opening = require('./passwords').PasswordStore.open(path.join(app.getPath('userData'), 'passwords.json'), safeStorage).then(s => (passwordStore = s), e => { opening = null; throw e; }));
 
 /* websites wait for this at the start: the full block lists, the extensions and the cookie popup rules are there for
    the very first page. The browser's own pages do not wait */
@@ -1407,52 +1408,61 @@ function setupPasswordIpc() {
     const t = tabOfWc(e.sender); if (!t || t.win.private) return '';
     try { if (e.senderFrame !== e.sender.mainFrame) return ''; const o = e.senderFrame.origin; return /^https?:\/\//.test(o) ? o : ''; } catch (x) { return ''; }
   };
-  ipcMain.handle('pw:query', e => {
+  ipcMain.handle('pw:query', async e => {
     const o = pageOrigin(e); if (!o) return [];
-    return passwords().forOrigin(o).slice(0, 8).map(x => ({ id: x.id, username: x.username, host: hostOf(x.origin) }));
+    return (await passwords()).forOrigin(o).slice(0, 8).map(x => ({ id: x.id, username: x.username, host: hostOf(x.origin) }));
   });
-  ipcMain.handle('pw:get', (e, id) => {
+  ipcMain.handle('pw:get', async (e, id) => {
     const o = pageOrigin(e); if (!o) return null;
-    const x = passwords().forOrigin(o).find(v => v.id === id); if (!x) return null;
-    passwords().touch(id);
-    return { username: x.username, password: passwords().reveal(id) };
+    const p = await passwords(), x = p.forOrigin(o).find(v => v.id === id), password = x && p.reveal(id);
+    if (!password) return null;   // (it cannot be read on this computer: what is in the box stays)
+    p.touch(id);
+    return { username: x.username, password };
   });
-  ipcMain.on('pw:offer', (e, a) => {
-    const o = pageOrigin(e); if (!o || !a || !a.password || a.password.length > 512) return;
+  ipcMain.on('pw:offer', async (e, a) => {
+    const o = pageOrigin(e), wc = e.sender; if (!o || !a || typeof a.password !== 'string' || !a.password || a.password.length > 512) return;
     const site = AdBlocker.site(hostOf(o) || '');
     if ((settings.data.pwNever || []).includes(site)) return;
+    const p = await passwords().catch(() => null); if (!p || !p.encrypted) return;   // (nothing can be saved: nothing is offered)
     const un = String(a.username || '').slice(0, 256);
-    const ex = passwords().find(o, un);
-    if (ex && passwords().reveal(ex.id) === a.password) return;
+    const ex = p.find(o, un), old = ex && p.reveal(ex.id);
+    if (old === a.password) return;
     const id = require('crypto').randomUUID();
     pwOffers.set(id, { origin: o, username: un, password: a.password, update: !!ex });
     setTimeout(() => pwOffers.delete(id), 120000);
-    const t = tabOfWc(e.sender);
+    const t = tabOfWc(wc);
     if (t && !t.win.ui.webContents.isDestroyed()) t.win.ui.webContents.send('pw-offer', { id, host: hostOf(o).replace(/^www\./, ''), username: un, update: !!ex });
   });
   ipcMain.on('pw:answer', (e, a) => {
     if (!uiWin(e) || !a) return;
     const off = pwOffers.get(a.id); pwOffers.delete(a.id); if (!off) return;
-    if (a.choice === 'save') passwords().upsert(off.origin, off.username, off.password);
+    if (a.choice === 'save') passwords().then(p => p.upsert(off.origin, off.username, off.password));
     if (a.choice === 'never') { const l = settings.data.pwNever || (settings.data.pwNever = []); l.push(AdBlocker.site(hostOf(off.origin) || '')); settings.save(); }
   });
   // the passwords page
-  ipcMain.handle('pw:list', e => (passwordsPage(e) ? { entries: passwords().list().map(x => Object.assign(x, { favicon: cachedFavicon(x.origin) })), encrypted: passwords().encrypted, never: settings.data.pwNever || [] } : null));
-  ipcMain.handle('pw:reveal', (e, id) => (passwordsPage(e) ? passwords().reveal(id) : ''));
-  ipcMain.handle('pw:delete', (e, id) => (passwordsPage(e) ? passwords().remove(id) : false));
+  ipcMain.handle('pw:list', async e => {
+    if (!passwordsPage(e)) return null;
+    const p = await passwords().catch(() => null);
+    return { entries: p ? p.list().map(x => Object.assign(x, { favicon: cachedFavicon(x.origin) })) : [], held: !p, encrypted: !p || p.encrypted, never: settings.data.pwNever || [] };
+  });
+  ipcMain.handle('pw:reveal', async (e, id) => (passwordsPage(e) ? (await passwords()).reveal(id) : ''));
+  ipcMain.handle('pw:delete', async (e, id) => (passwordsPage(e) ? (await passwords()).remove(id) : false));
   ipcMain.handle('pw:unnever', (e, site) => { if (!passwordsPage(e)) return false; settings.data.pwNever = (settings.data.pwNever || []).filter(x => x !== site); settings.save(); return true; });
   // the file picked for the last import: the only file the page may then move to the recycle bin (for 10 minutes)
   let importedFile = null;
   ipcMain.handle('pw:import', async e => {
-    if (!passwordsPage(e) && !uiWin(e)) return null;
-    const t = tabOfWc(e.sender), w = (t && t.win) || uiWin(e) || focusedWin();
+    if (!passwordsPage(e)) return null;
+    const w = tabOfWc(e.sender).win;
     const r = await dialog.showOpenDialog(w.win, { title: T('اختر ملف كلمات السر من كروم (CSV)', 'Choose the Chrome passwords file (CSV)'), properties: ['openFile'], filters: [{ name: 'CSV', extensions: ['csv'] }] });
-    if (r.canceled || !r.filePaths[0]) return null;
+    const file = r.filePaths[0]; if (r.canceled || !file) return null;
     try {
-      const res = passwords().importCSV(fs.readFileSync(r.filePaths[0], 'utf8'));
-      importedFile = { path: r.filePaths[0], t: Date.now() };
-      res.file = r.filePaths[0];
-      return res;
+      const p = await passwords(), text = fs.readFileSync(file, 'utf8'), res = p.importCSV(text);
+      importedFile = { path: file, t: Date.now() };
+      if (res.other && (await MENUS.ask(w, { risky: true, ok: T('بدّلها', 'Replace'), cancel: T('خل اللي عندي', 'Keep mine'),
+        title: T('تبدّل كلمات السر المحفوظة باللي في الملف؟', 'Replace saved passwords with the ones in the file?'),
+        detail: T(`الحسابات اللي كلمة سرها في الملف غير المحفوظة عندك: ${res.other}. الملف ما يقول أي وحدة أجدد.`, `Accounts with another password in the file than the one saved here: ${res.other}. The file does not say which one is newer.`)
+      })).ok) { p.importCSV(text, true); res.updated += res.other; res.other = 0; }
+      return Object.assign(res, { file });
     } catch (err) { return { error: String(err.message || err) }; }
   });
   ipcMain.handle('pw:deleteFile', async (e, file) => {

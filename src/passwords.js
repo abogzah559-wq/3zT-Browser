@@ -1,9 +1,9 @@
 'use strict';
 /*
  * Password store.
- * Passwords are encrypted with Electron safeStorage: on Windows that is DPAPI, tied to the
- * user's Windows account (the same protection Chrome uses). The file never holds plain text
- * unless the OS offers no encryption at all (then they are only obfuscated, and the UI says so).
+ * Passwords, and the notes that came with them, are encrypted with Electron safeStorage: on Windows
+ * that is DPAPI, tied to the user's Windows account (the same protection Chrome uses). The file never
+ * holds them as plain text: where the OS offers no encryption nothing is saved, and the UI says so.
  */
 const fs = require('fs');
 const crypto = require('crypto');
@@ -23,7 +23,7 @@ function parseCSV(text) {
     if (q) {
       if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; }
       else cell += ch;
-    } else if (ch === '"') q = true;
+    } else if (ch === '"' && !cell) q = true;   // (in the middle of a cell it is a letter like any other)
     else if (ch === ',') { row.push(cell); cell = ''; }
     else if (ch === '\n' || ch === '\r') {
       if (ch === '\r' && text[i + 1] === '\n') i++;
@@ -37,49 +37,47 @@ function parseCSV(text) {
 }
 
 class PasswordStore {
-  constructor(file, safeStorage) {
+  /* Another program can hold the file for a moment: it is tried for a second. After that there is no store, and so nothing
+     is written over what could not be read. What is no list of passwords (any more) is put aside, never thrown away */
+  static async open(file, safeStorage) {
+    let text = '', data = null;
+    for (let n = 1; ; n++) {
+      try { text = await fs.promises.readFile(file, 'utf8'); break; } catch (e) { if (e.code === 'ENOENT') break; if (n === 5) throw e; }
+      await new Promise(r => setTimeout(r, 250));
+    }
+    try { data = JSON.parse(text); } catch (e) {}
+    if (!data || !Array.isArray(data.entries)) {
+      data = { entries: [] };
+      let n = ''; while (fs.existsSync(file + '.broken' + n)) n = (n || 1) + 1;
+      if (text) await fs.promises.rename(file, file + '.broken' + n);
+    }
+    return new PasswordStore(file, safeStorage, data);
+  }
+  constructor(file, safeStorage, data) {
     this.ss = safeStorage;
-    this.data = { entries: [] };
-    try { this.data = JSON.parse(fs.readFileSync(file, 'utf8')); if (!Array.isArray(this.data.entries)) this.data.entries = []; } catch (e) {}
+    this.data = data;
     this.disk = new Writer(file, () => JSON.stringify(this.data), { wait: 300 });
-    // entries an older version kept unencrypted: encrypt them now
-    try {
-      if (this.encrypted) {
-        let n = 0;
-        for (const e of this.data.entries) if (typeof e.password === 'string' && e.password.startsWith('b64:')) { const p = this.dec(e.password); if (p) { e.password = this.enc(p); n++; } }
-        if (n) this.save();
-      }
-    } catch (e) {}
+    // what an older version kept readable (every note, and passwords where there was no encryption) is encrypted now
+    for (const e of data.entries) for (const k of ['password', 'note']) {
+      const v = e[k]; if (!v || v.startsWith('dpapi:')) continue;
+      const sealed = this.enc(v.startsWith('b64:') ? Buffer.from(v.slice(4), 'base64').toString('utf8') : v);
+      if (sealed) { e[k] = sealed; this.save(); }
+    }
   }
   get encrypted() { try { return this.ss.isEncryptionAvailable(); } catch (e) { return false; } }
-  enc(s) {
-    // only ever stored encrypted (Windows DPAPI); without encryption nothing is saved
-    if (this.encrypted) return 'dpapi:' + this.ss.encryptString(s).toString('base64');
-    return null;
-  }
-  dec(s) {
-    try {
-      if (s.startsWith('dpapi:')) return this.ss.decryptString(Buffer.from(s.slice(6), 'base64'));
-      if (s.startsWith('b64:')) return Buffer.from(s.slice(4), 'base64').toString('utf8');
-    } catch (e) {}
-    return '';
-  }
+  // only ever stored encrypted (Windows DPAPI); without encryption nothing is saved
+  enc(s) { try { return 'dpapi:' + this.ss.encryptString(s).toString('base64'); } catch (e) { return null; } }
+  dec(s) { try { return this.ss.decryptString(Buffer.from(s.slice(6), 'base64')); } catch (e) { return ''; } }   // ('': not of this Windows account)
   save() { this.disk.save(); }
 
   find(origin, username) { return this.data.entries.find(e => e.origin === origin && e.username === username); }
-  upsert(url, username, password, opts = {}) {
-    const origin = originOf(url); if (!origin || !password) return null;
-    const sealed = this.enc(password); if (!sealed) return null;   // encryption not available: refuse
-    let e = this.find(origin, username || '');
-    if (e) {
-      if (this.dec(e.password) === password) return { entry: e, changed: false };
-      e.password = sealed; e.updated = Date.now();
-    } else {
-      e = { id: crypto.randomUUID(), origin, url: opts.keepUrl ? url : origin, username: username || '', password: sealed, created: Date.now(), used: 0, note: opts.note || '' };
-      this.data.entries.push(e);
-    }
+  upsert(url, username, password, note) {
+    const origin = originOf(url), sealed = origin && password ? this.enc(password) : null; if (!sealed) return null;
+    let e = this.find(origin, username);
+    if (e) { e.password = sealed; e.updated = Date.now(); }
+    else this.data.entries.push(e = { id: crypto.randomUUID(), origin, username, password: sealed, created: Date.now(), used: 0, note: note ? this.enc(note) : '' });
     this.save();
-    return { entry: e, changed: true };
+    return e;
   }
   remove(id) { const n = this.data.entries.length; this.data.entries = this.data.entries.filter(e => e.id !== id); this.save(); return n !== this.data.entries.length; }
   get(id) { return this.data.entries.find(e => e.id === id) || null; }
@@ -98,30 +96,33 @@ class PasswordStore {
   }
   touch(id) { const e = this.get(id); if (e) { e.used = Date.now(); this.save(); } }
 
-  /* Chrome / Edge / Firefox export: name,url,username,password,note (column order may differ) */
-  importCSV(text) {
-    const rows = parseCSV(text);
-    if (!rows.length) return { added: 0, updated: 0, skipped: 0 };
+  /* Chrome / Edge / Firefox export: name,url,username,password,note (column order may differ).
+     The file does not say which password is the newer one: an account that is here with another one is only counted
+     (`other`), or gets the one in the file with `replace` */
+  importCSV(text, replace) {
+    const res = { added: 0, updated: 0, skipped: 0, other: 0 }, rows = parseCSV(text);
+    if (!rows.length) return res;
     const head = rows[0].map(h => h.trim().toLowerCase());
     const col = n => head.findIndex(h => n.includes(h));
     const iu = col(['url', 'website', 'origin', 'login_uri']), iun = col(['username', 'login', 'user', 'login_username']),
       ip = col(['password', 'login_password']), inote = col(['note', 'notes']);
     if (iu < 0 || ip < 0) throw new Error('not a passwords CSV');
-    let added = 0, updated = 0, skipped = 0;
+    const done = new Set(), other = new Set();   // (an account can be in the file more than once: the last one counts)
     for (const r of rows.slice(1)) {
       const url = (r[iu] || '').trim(), pw = r[ip] || '', un = iun >= 0 ? (r[iun] || '') : '';
-      if (!originOf(url) || !pw) { skipped++; continue; }
-      const before = this.find(originOf(url), un);
-      const res = this.upsert(url, un, pw, { note: inote >= 0 ? r[inote] || '' : '' });
-      if (!res) skipped++; else if (!before) added++; else if (res.changed) updated++;
+      const had = this.find(originOf(url), un), old = had && this.dec(had.password);
+      if (old && old === pw) continue;
+      if (old && pw && !replace && !done.has(had)) { other.add(had); continue; }
+      const e = this.upsert(url, un, pw, r[inote]);
+      if (!e) res.skipped++; else if (!done.has(e)) { done.add(e); res[had ? 'updated' : 'added']++; }
     }
-    this.save();
-    return { added, updated, skipped };
+    res.other = other.size;
+    return res;
   }
   list() {
-    return this.data.entries.map(e => ({ id: e.id, origin: e.origin, host: hostOf(e.origin), username: e.username, created: e.created, used: e.used || 0 }))
+    return this.data.entries.map(e => ({ id: e.id, origin: e.origin, host: hostOf(e.origin), username: e.username }))
       .sort((a, b) => a.host.localeCompare(b.host) || a.username.localeCompare(b.username));
   }
 }
 
-module.exports = { PasswordStore, originOf, site };
+module.exports = { PasswordStore };
