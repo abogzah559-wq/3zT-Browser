@@ -4,7 +4,7 @@
 // time from the start to that first picture is compared too, ROUNDS turns each (default 1). tests/out/firsttiles.json
 import fs from 'node:fs';
 import path from 'node:path';
-import { sleep, poll, launch, connect, profileDir } from './lib/browser.mjs';
+import { sleep, poll, launch, connect, profileDir, median } from './lib/browser.mjs';
 import { makeProfile, icon, random } from './lib/profiles.mjs';
 import { sidesOf, turns } from './lib/sides.mjs';
 import { ok, report } from './lib/report.mjs';
@@ -45,4 +45,8 @@ for (const kind of KINDS) for (const n of COUNTS) for (const [turn, side] of tur
   if (side.name === 'now' && turn < sides.length) { ok(`${name}: with their icons in the first picture`, good(start, n), JSON.stringify(start)); ok(`${name}: and in a new tab`, good(row.tab, n), JSON.stringify(row.tab)); }
 }
 fs.writeFileSync('tests/out/firsttiles.json', JSON.stringify(all, null, 1));
+if (sides[1]) {   // when, after the start: the first picture, and the last icon that is in sight
+  const mid = (s, kind, n, f) => median(all.filter(r => r.side === s && r.kind === kind && r.n === n).map(r => f(r.start)));
+  console.log('\n| profile, bookmarks | first picture before | now | last icon before | now |\n|---|---|---|---|---|\n' + KINDS.flatMap(k => COUNTS.map(n => `| ${k}, ${n} | ${[r => r.at, r => r.at - r.first + r.last].flatMap(f => ['before', 'now'].map(s => mid(s, k, n, f))).join(' ms | ')} ms |`)).join('\n'));
+}
 process.exit(report('firsttiles'));

@@ -39,7 +39,7 @@ jobs:
         run: |
           what=$(echo "$WHAT" | sed -E 's#^check/##; s#-.*##')
           case $what in
-            measure) list='["start","start weak","link","second","pages","pages weak","browse","exit","speed"]' ;;
+            measure) list='["start","start weak","link","second","pages","pages weak","browse","exit","speed","first clean","first heavy"]' ;;
             lightness|noise) list='["L1 clean","L1 heavy","L2 clean","L2 heavy","L3","L4","L5","L6","L7","L8","rest"]' ;;
             soak) list='["clean","heavy"]' ;;
             left) list='["3zt clean HEAP=1","3zt heavy HEAP=1","blank clean","blank clean FLUSH=kill","3zt clean FLUSH=clear,kill","3zt heavy FLUSH=clear,kill","3zt clean FLUSH=kill FEATURES_ON=ReleaseVideoSourceProviderIfNotInUse","3zt clean FEATURES_ON=PartitionAllocSortActiveSlotSpans","3zt clean FEATURES_OFF=PartitionAllocLargeThreadCacheSize","3zt clean FEATURES_OFF=PartitionAllocLargeEmptySlotSpanRing"]' ;;
@@ -84,6 +84,7 @@ jobs:
           if ($env:WHAT -eq 'soak') { $env:PROFILE = $what; $env:MINUTES = 300; node tests/soak.mjs . }
           elseif ($env:WHAT -eq 'left') { $env:PROFILE = $kind; node tests/left.mjs $what . }
           elseif ($what -eq 'speed') { $env:PASSES = 3; node tests/speed.mjs dist\3zT\3zT.exe "$env:ProgramFiles\Google\Chrome\Application\chrome.exe" none base\dist\3zT\3zT.exe }
+          elseif ($what -eq 'first') { $env:ROUNDS = 10; node tests/firsttiles.mjs . base }
           elseif ($env:WHAT -eq 'measure') { node tests/measure.mjs $what . base }
           elseif ($what -eq 'rest') { node tests/rest.mjs . base }
           else { node tests/lightness.mjs $what . base }
