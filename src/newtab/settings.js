@@ -51,8 +51,11 @@ const SB = [
   ['preview', 'ملخص أول الفيديو', 'Preview / recap'], ['filler', 'كلام جانبي وحشو', 'Filler / tangents'], ['music_offtopic', 'أجزاء بدون موسيقى (في الأغاني)', 'Non-music parts in music videos']
 ];
 
+// (which control it is, whatever its state)
+const same = e => JSON.stringify(e.dataset).replace(/allow|block/g, '');
 function render() {
   if (!S) return;
+  const at = document.activeElement && same(document.activeElement);   // the keyboard stays on the control it was on
   setLang(S.lang);
   document.title = L('الإعدادات', 'Settings');
   $('nav').innerHTML = `<h1>${L('الإعدادات', 'Settings')}</h1>` + SECTIONS().map(([id, name]) =>
@@ -133,6 +136,7 @@ function render() {
     row(L('التحقق من وجود تحديث', 'Check for updates'), upd ? esc(upd.text) : L('المتصفح يتحدث لحاله بصمت، وهنا تدوّر على تحديث الحين بدون انتظار.', 'The browser updates itself quietly; this looks for one right now.'),
       upd && upd.state === 'ready' ? `<button class="pri" data-act="installUpdate">${L('أعد التشغيل للتحديث', 'Restart to update')}</button>` : `<button data-act="checkUpdate"${upd && upd.state === 'checking' ? ' disabled' : ''}>${upd && upd.state === 'checking' ? L('جاري البحث…', 'Checking…') : L('تحقق الحين', 'Check now')}</button>`));
   $('main').innerHTML = sec[cur] || sec.general;
+  const to = at !== '{}' && [...document.querySelectorAll('button, [data-grp]')].find(e => same(e) === at); if (to) to.focus({ preventScroll: true });
 }
 
 let upd = null;   // update check state
@@ -168,7 +172,7 @@ document.addEventListener('click', async e => {
       : { state: 'error', text: L('ما قدرت أتحقق (تأكد من الإنترنت): ', 'Could not check (check the connection): ') + ((r && r.error) || '') };
     render(); return;
   }
-  b.disabled = false;
+  b.disabled = false; if (document.activeElement === document.body) b.focus({ preventScroll: true });   // (a button that is off lets go of the keyboard)
   if (act === 'makeDefault') tzt.note(L('اختر "3zT" من صفحة ويندوز اللي فتحت', 'Pick "3zT" on the Windows page that opened'));
   if (act === 'importBookmarks') tzt.note(r ? L(`انضافت ${r} من مفضلة كروم`, `Bookmarks imported from Chrome: ${r}`) : L('تم تحديث الأيقونات، وما فيه مفضلة جديدة', 'Icons updated, no new bookmarks'));
   if (act === 'importLook') tzt.note(r ? L('تم. افتح تبويب جديد عشان تشوف الشكل', 'Done. Open a new tab to see it') : L('ما لقيت إعدادات بلاك كروم في كروم', 'Black Chrome settings not found'));

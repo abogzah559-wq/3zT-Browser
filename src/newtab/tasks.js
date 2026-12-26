@@ -16,7 +16,7 @@ const KIND = { browser: ['المتصفح', 'Browser'], gpu: ['رسوميات', '
 const ICON = { browser: '⌂', gpu: '▣', ui: '▭', util: '⚙', other: '◌' };
 
 async function refresh() {
-  const d = await tzt.tasks(); if (!d) return;
+  const d = await tzt.tasks(); if (!d || $('rows').matches(':active')) return;   // (a button drawn again under a press would not get it)
   $('vMem').innerHTML = esc(mb(d.total));
   $('vCpu').innerHTML = esc(d.cpu.toFixed(1)) + '<small>%</small>';
   $('vProc').textContent = d.procs;
