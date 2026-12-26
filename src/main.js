@@ -328,10 +328,6 @@ class Win {
       buttons: winLook(this.win),
       fullscreen: this.win.isFullScreen(), alone: !!this.htmlFs,
       lang: settings.data.lang,
-      memorySaverMin: settings.data.memorySaverMin,
-      restoreTabs: settings.data.restoreTabs,
-      hwAccel: settings.data.hwAccel !== false,
-      hwAccelActive: early.hwAccel !== false,
       zoom: wc ? Math.round(wc.getZoomFactor() * 100) : 100,
       closedCount: closedStack.length,
       adblock: settings.data.adblock !== false,
@@ -344,13 +340,10 @@ class Win {
         return { origin: o, site, asked, denied: t && t.permOrigin === o && t.permDenied ? [...t.permDenied] : [] };
       })(),
       asMade: DARK_PAGES && /^https?:/i.test(url) ? DARK.chosen(hostname(url), this.darkSites) : null,
-      ytAds: settings.data.ytAds !== false,
       media: !!(t && (t.media || t.mediaSeen) && /^https?:/i.test(url)),
       reader: !!(t && t.readerable && /^https?:/i.test(url) && settings.data.reader !== false), readerOn: isReader(url),
       dl: dlSummary(this),
-      isDefault: WINDOWS.isDefault(), canDefault: process.platform === 'win32',
-      pinned: webOpen ? EXT.pinnedExtensions() : [],
-      versions: { app: app.getVersion(), chrome: process.versions.chrome }
+      pinned: webOpen ? EXT.pinnedExtensions() : []
     };
   }
 
@@ -1712,7 +1705,6 @@ function setupIpc() {
     return out;
   });
   ipcMain.handle('ntp:take', e => { if (!newtabPage(e)) return null; const p = pendingImport || NOTES.undone(e.sender.session); pendingImport = null; return p; });
-  ipcMain.handle('ntp:import', e => (uiWin(e) ? prepareNewtabImport() : false));
 
   ipcMain.handle('history:search', async (e, text, max) => {
     if (!internalPage(e) && !uiWin(e)) return [];
@@ -1806,18 +1798,17 @@ function setupIpc() {
   ipcMain.on('download:show', (e, p) => { if (uiWin(e) && typeof p === 'string') shell.showItemInFolder(p); });
 }
 async function runMisc(w, cmd) {
-  {
-    const t = w.active();
-    if (cmd === 'makeDefault') WINDOWS.makeDefault();
-    if (['downloads', 'devtools', 'fullscreen'].includes(cmd)) COMMANDS.run(w, cmd);
-    if (cmd === 'relaunch' && await LEAVING.may(w)) { restarting = true; relaunch(); app.quit(); }
-    if (cmd === 'clearData') {
-      if (!(await MENUS.ask(w, { risky: true, ok: T('مسح', 'Clear'), title: T('مسح السجل والكاش والكوكيز؟', 'Clear history, cache and cookies?'), detail: T('بيطلعك من حساباتك في المواقع.', 'This signs you out of websites.') })).ok) return;
-      await clearHistory();
-      await session.defaultSession.clearCache();
-      await session.defaultSession.clearStorageData({ storages: ['cookies', 'cachestorage', 'serviceworkers', 'shadercache', 'websql'] });
-      return true;
-    }
+  if (['downloads', 'devtools', 'fullscreen'].includes(cmd)) COMMANDS.run(w, cmd);
+  if (cmd === 'relaunch' && await mayEnd(w)) { restarting = true; relaunch(); app.quit(); }
+  if (cmd === 'clearData') {
+    if (!(await MENUS.ask(w, { risky: true, ok: T('مسح', 'Clear'), title: T('مسح السجل والكاش والكوكيز؟', 'Clear history, cache and cookies?'), detail: T('بيطلعك من حساباتك في المواقع.', 'This signs you out of websites.') })).ok) return;
+    const ses = session.defaultSession;
+    await clearHistory();
+    await ses.clearCache(); await ses.clearAuthCache();
+    await ses.clearStorageData({ storages: ['cookies', 'cachestorage', 'serviceworkers', 'shadercache', 'websql'] });
+    // what websites keep besides; not what our own pages (the new tab page's settings) and the extensions do
+    await ses.clearData({ dataTypes: ['localStorage', 'indexedDB', 'fileSystems'], excludeOrigins: ['file://', ...EXT.extApi().getAllExtensions().map(x => 'chrome-extension://' + x.id)] });
+    return true;
   }
 }
 
