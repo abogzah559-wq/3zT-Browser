@@ -182,6 +182,7 @@ if (WEB && !(SUB && CAPTCHA_FRAME)) {
     first,
     getBookmarks: () => ipcRenderer.invoke('bm:get'),
     removeBookmarks: urls => ipcRenderer.invoke('bm:remove', urls),   // the new tab page alone; a number, for the note
+    removeFolder: (way, title) => ipcRenderer.invoke('bm:removeFolder', way, title),
     onBookmarks: fn => ipcRenderer.on('bookmarks', () => fn()),
     favicons: urls => ipcRenderer.invoke('fav:get', urls),
     searchHistory: (text, max) => ipcRenderer.invoke('history:search', text, max),
@@ -189,6 +190,7 @@ if (WEB && !(SUB && CAPTCHA_FRAME)) {
     clearHistory: () => ipcRenderer.invoke('history:clear'),
     suggest: (q, hl) => ipcRenderer.invoke('suggest', q, hl),
     getLang: () => ipcRenderer.invoke('lang:get'),
+    urlOf: text => ipcRenderer.invoke('url:of', text),   // what was typed: its address, or that of a search
     setLang: l => ipcRenderer.send('set', 'lang', l),
     onLang: fn => ipcRenderer.on('lang', (e, l) => fn(l)),
     takeImport: () => ipcRenderer.invoke('ntp:take'),

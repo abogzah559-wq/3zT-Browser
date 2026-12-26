@@ -198,6 +198,7 @@ class Win {
     this.win.contentView.addChildView(this.ui);
     this.note = new NOTES.Note(this, i => COMMANDS.key(this, i, true));
     this.ui.webContents.loadFile(UI_FILE, { query: { lang: settings.data.lang, look: JSON.stringify(winLook(this.win)) } });   // (its first picture is in the right direction)
+    this.ui.webContents.on('context-menu', (e, p) => { if (p.isEditable) MENUS.field(this, p); });
     this.ui.webContents.on('before-input-event', (e, input) => { if (MENUS.key(this, input) || DRAG.key(input) || COMMANDS.key(this, input, true)) e.preventDefault(); });
     require('./barback')(this, { log: logError, newtab: isNewtab, gone: () => { this.bar.stop(); MENUS.gone(this); DRAG.gone(this); this.note.close(); } });
     this.ui.webContents.once('dom-ready', () => REQ.askHints(this.ui.webContents).catch(e => console.error('client hints', e.message)));
@@ -1694,6 +1695,7 @@ function setupIpc() {
   NOTES.setup({ windowOf: e => uiWin(e), tabOf: e => (internalPage(e) ? tabOfWc(e.sender) : null), restore: id => BM.restore(id), newtabs });
   ipcMain.handle('bm:import', e => (uiWin(e) ? importChromeBookmarks() : 0));
   ipcMain.handle('bm:remove', async (e, urls) => { if (!newtabPage(e) || !Array.isArray(urls)) return 0; await bookmarks.ready; return BM.remove(urls.map(String)); });
+  ipcMain.handle('bm:removeFolder', async (e, way, title) => { if (!newtabPage(e) || !Array.isArray(way)) return null; await bookmarks.ready; return BM.removeFolder(way, title); });
   ipcMain.handle('bm:get', async e => { await bookmarks.ready; return internalPage(e) || uiWin(e) ? bookmarks.data : { children: [] }; });
   ipcMain.on('ntp:first', (e, urls) => { const t = newtabPage(e) && tabOfWc(e.sender); e.returnValue = t && Array.isArray(urls) ? [ICONS.first(urls.map(String)), overNewtab(t.win)] : null; });
   ipcMain.handle('fav:get', async (e, urls) => {
@@ -1780,6 +1782,8 @@ function setupIpc() {
     } catch (err) { return []; }
   });
   ipcMain.handle('lang:get', () => settings.data.lang);
+  // what somebody typed on one of our own pages: its address, or that of a search
+  ipcMain.handle('url:of', (e, text) => (internalPage(e) ? toUrl(String(text)) : null));
   ipcMain.handle('tasks:get', e => (internalPage(e) ? taskRows() : null));
   ipcMain.on('tab:typed', (e, v) => { const t = tabOfWc(e.sender), f = e.senderFrame; if (t && f) (t.typed ||= new Set())[v === true ? 'add' : 'delete'](f.frameToken); });   // (each document has its own: it goes with it)
   ipcMain.handle('tasks:sleep', (e, id) => {

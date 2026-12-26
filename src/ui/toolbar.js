@@ -8,6 +8,7 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&a
 const TIPS = {
   back: ['رجوع (Alt+←)، واضغط مطوّل للصفحات السابقة', 'Back (Alt+←), hold for the pages before'], forward: ['للأمام (Alt+→)، واضغط مطوّل للصفحات التالية', 'Forward (Alt+→), hold for the pages after'], reload: ['تحديث (F5)', 'Reload (F5)'],
   star: ['حفظ في المفضلة (Ctrl+D)', 'Bookmark (Ctrl+D)'], ext: ['الإضافات', 'Extensions'], menu: ['القائمة', 'Menu'], downloads: ['التنزيلات', 'Downloads'],
+  prev: ['السابق (Shift+F3)', 'Previous (Shift+F3)'], next: ['التالي (F3)', 'Next (F3)'], endfind: ['إغلاق البحث (Esc)', 'Close the search (Esc)'],
   newtab: ['تبويب جديد (Ctrl+T)', 'New tab (Ctrl+T)'], translate: ['ترجمة الصفحة', 'Translate page'],
   song: ['وش الأغنية الشغالة؟', 'What song is playing?'], reader: ['وضع القراءة', 'Reader view'], tabsearch: ['البحث في التبويبات (Ctrl+Shift+A)', 'Search tabs (Ctrl+Shift+A)'], media: ['تحميل الفيديو أو الصور من هذي الصفحة', 'Download the video or photos on this page']
 };
@@ -17,11 +18,9 @@ const ICO = {
   gear: '<svg viewBox="0 0 24 24"><path d="M9 12a3 3 0 1 1 6 0a3 3 0 1 1 -6 0zM12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg>',
   clock: '<svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 1 16 0a8 8 0 1 1 -16 0zM12 8v4l3 2"/></svg>',
   search: '<svg viewBox="0 0 24 24"><path d="M5 11a6 6 0 1 1 12 0a6 6 0 1 1 -12 0zM20 20l-4.5-4.5"/></svg>',
-  star: '<svg viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>',
   down: '<svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 19h14"/></svg>',
   full: '<svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
   code: '<svg viewBox="0 0 24 24"><path d="M9 7l-5 5 5 5M15 7l5 5-5 5"/></svg>',
-  trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>',
   win: '<svg viewBox="0 0 24 24"><path d="M5.5 5h13a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-13a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2zM3.5 9h17"/></svg>',
   incog: '<svg viewBox="0 0 24 24"><path d="M3 11h18M6 11l2-6h8l2 6M4.5 16a3 3 0 1 1 6 0a3 3 0 1 1 -6 0zM13.5 16a3 3 0 1 1 6 0a3 3 0 1 1 -6 0zM10.5 16h3"/></svg>',
   hist: '<svg viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6M3.5 4v4h4M12 8v4l3 2"/></svg>',
@@ -29,13 +28,10 @@ const ICO = {
   find: '<svg viewBox="0 0 24 24"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8zM9 13.5a2.5 2.5 0 1 1 5 0a2.5 2.5 0 1 1 -5 0zM13.5 15.5l2 2"/></svg>',
   tr: '<svg viewBox="0 0 24 24"><path d="M3 5h9M7.5 3v2M5 5c.6 3 2.6 5.6 5.5 7M10 5c-.6 3-3 6-6.5 7.5M12.5 21l4-10 4 10M14 17.5h5"/></svg>',
   chip: '<svg viewBox="0 0 24 24"><path d="M8 6h8a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2v-8a2 2 0 0 1 2 -2zM9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>',
-  brush: '<svg viewBox="0 0 24 24"><path d="M18.5 3.5l2 2-9 9-2-2zM9.5 12.5c-2 0-3.5 1.5-3.5 3.5 0 1.2-.8 2-2 2.5 1 1 2.5 1.5 4 1.5 2.5 0 4-1.8 4-4z"/></svg>',
   globe: '<svg viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 1 17 0a8.5 8.5 0 1 1 -17 0zM3.5 12h17M12 3.5c2.5 2.6 2.5 14.4 0 17M12 3.5c-2.5 2.6-2.5 14.4 0 17"/></svg>',
   vol: '<svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4zM15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></svg>',
   pin: '<svg viewBox="0 0 24 24"><path d="M9 4h6l-1 6 4 4H6l4-4zM12 14v7"/></svg>',
   key: '<svg viewBox="0 0 24 24"><path d="M4 15a4 4 0 1 1 8 0a4 4 0 1 1 -8 0zM11 12l9-9M16 7l3 3M14 9l2 2"/></svg>',
-  yt: '<svg viewBox="0 0 24 24"><path d="M6.5 6h11a3.5 3.5 0 0 1 3.5 3.5v5a3.5 3.5 0 0 1 -3.5 3.5h-11a3.5 3.5 0 0 1 -3.5 -3.5v-5a3.5 3.5 0 0 1 3.5 -3.5zM10.5 9.5v5l4-2.5z"/></svg>',
-  dl: '<svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 19h14"/></svg>',
   folder: '<svg viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg>',
   pause: '<svg viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></svg>',
   play: '<svg viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z"/></svg>',
@@ -52,7 +48,7 @@ try { placeButtons(JSON.parse(new URLSearchParams(location.search).get('look')))
 
 /* ---------- what the main process says, as it changes (uistate.js); S has all of it ---------- */
 const tabOf = new Map();   // id -> what is known of a tab
-ui.on('tabs:patch', p => { const t = tabOf.get(p.id); if (!t) tabOf.set(p.id, p); else { Object.assign(t, p); drawTab(t); if ('pinned' in p) sizeTabs(); } });
+ui.on('tabs:patch', p => { const t = tabOf.get(p.id); if (!t) tabOf.set(p.id, p); else { Object.assign(t, p); drawTab(t); if ('pinned' in p) sizeTabs(); if ('url' in p) t.typed = ''; } });   // (typed: in the address, before you left it)
 ui.on('tabs:order', ids => {
   S.tabs = ids.map(id => tabOf.get(id));
   for (const id of tabOf.keys()) if (!ids.includes(id)) tabOf.delete(id);
@@ -60,10 +56,14 @@ ui.on('tabs:order', ids => {
   updateFull();
 });
 ui.on('counters', c => { Object.assign(S, c); if (openKind === 'shield') renderMenu('shield'); });
-let addrTab = null, addrDirty = false;   // the tab the address bar text belongs to; dirty = you typed in it
+let addrTab = null, addrDirty = false, seen = '', going = false;   // the tab the address bar text belongs to; dirty = you typed in it; seen: its address as it is shown; going: a page is on its way to where something is looked for
+/* an address for the eye: letters and digits of every language as they are. Everything else stays in its %.. form, and so does the host */
+const eye = url => { const path = url.search(/[^:/?#][/?#]/) + 1; return !path ? url : url.slice(0, path) + url.slice(path).replace(/(%[89a-f][\da-f])+/gi, s => { try { return decodeURIComponent(s).replace(/[^\p{L}\p{M}\p{N}]|\p{DI}/gu, encodeURIComponent); } catch (e) { return s; } }); };
+// (with the keyboard in it: the address itself, to be changed or copied. true: it was another one)
+const address = () => { const a = $('addr'), to = document.activeElement === a && document.hasFocus() ? S.url : seen; addrDirty = false; if (a.value === to) return false; a.value = to; return true; };
 ui.on('page:state', p => {
   const langChanged = 'lang' in p && p.lang !== S.lang, tabChanged = 'activeId' in p, was = S.activeId;
-  Object.assign(S, p);
+  Object.assign(S, p); if ('url' in p) seen = eye(S.url);
   const d = document.documentElement;
   if (d.lang !== S.lang) { d.lang = S.lang; d.dir = en() ? 'ltr' : 'rtl'; }   // (written again, it makes the page work out the look of everything in it)
   const b = document.body.classList;
@@ -87,14 +87,15 @@ ui.on('page:state', p => {
   // the same tab: what you are typing is kept, otherwise it follows the page
   const focused = document.activeElement === $('addr') && document.hasFocus();
   if (S.activeId !== addrTab) {
-    addrTab = S.activeId; addrDirty = false;
-    if (openKind === 'sug') closeDrop();
-    if ($('addr').value !== S.url) $('addr').value = S.url;
-    if (focused) $('addr').select();
-  } else if (!focused || !addrDirty) { if ($('addr').value !== S.url) { const all = focused && $('addr').selectionStart === 0 && $('addr').selectionEnd === $('addr').value.length; $('addr').value = S.url; if (all) $('addr').select(); } }
+    const left = tabOf.get(addrTab), typed = tabOf.get(S.activeId)?.typed; if (left) left.typed = addrDirty && $('addr').value;
+    addrTab = S.activeId; if (openKind === 'sug') closeDrop(); closeFind(was);
+    address(); if (typed) { $('addr').value = typed; addrDirty = true; } else if (focused) $('addr').select();
+  } else if (!addrDirty || !focused && 'url' in p) { const all = focused && $('addr').selectionStart === 0 && $('addr').selectionEnd === $('addr').value.length; if (address() && all) $('addr').select(); }
+  if ('loading' in p) going = p.loading && $('omni').classList.contains('finding');
+  if ('url' in p && going) closeFind();   // (another page came: what was looked for was in the one before)
   asks();
   $('findq').placeholder = L('ابحث في الصفحة', 'Find in page');
-  if (langChanged) applyTips();
+  if (langChanged || 'readerOn' in p) applyTips();
   if (langChanged) { S.tabs.forEach(drawTab); sizeTabs(); }
   else if (tabChanged) { for (const id of [was, S.activeId]) { const t = tabOf.get(id); if (t) drawTab(t); } showOn(); }
   updateFull();
@@ -139,11 +140,12 @@ function updateFull() {
 
 /* ---------- tabs strip ---------- */
 const list = $('tabList');
+const letter = s => esc(([...s.trim()][0] || '?').toUpperCase());   // (whole: a small picture is two of JavaScript's letters)
 function favHtml(t) {
   if (t.loading && !t.discarded) return '<span class="spin"></span>';
   if (t.favicon === 'app') return '<img src="app.png" alt="">';
-  if (t.favicon) return `<img src="${esc(t.favicon)}" alt="" data-fb="${esc((t.title || '?').trim().charAt(0).toUpperCase())}">`;
-  return `<span class="glyph">${t.url ? esc((t.title || t.url).trim().charAt(0).toUpperCase()) : ''}</span>`;
+  if (t.favicon) return `<img src="${esc(t.favicon)}" alt="" data-fb="${letter(t.title || '')}">`;
+  return `<span class="glyph">${t.url ? letter(t.title || t.url) : ''}</span>`;
 }
 /* every tab keeps its element; only what changed in it is touched */
 const elOf = new Map();
@@ -170,13 +172,15 @@ function drawTab(t) {
 }
 /* the elements as the tabs are: new ones in, closed ones out, the rest in their order */
 function orderTabs() {
-  const first = !elOf.size, now = new Set(S.tabs.map(t => t.id));
-  for (const [id, el] of elOf) if (!now.has(id)) { el.remove(); elOf.delete(id); }
+  const first = !elOf.size, now = new Set(S.tabs.map(t => t.id)), gone = [...elOf].filter(([id]) => !now.has(id)), shut = gone.filter(([, el]) => el.shut);
+  // closed with the mouse, which is still there: the others keep their size until it leaves, so that the next ✕ comes to where this one was
+  if (shut.length && $('tabs').matches(':hover')) list.style.maxWidth = shut.reduce((w, [, el]) => w - (el === list.lastElementChild ? 0 : el.offsetWidth + 2), list.offsetWidth) + 'px';
+  for (const [id, el] of gone) { el.remove(); elOf.delete(id); }
   let at = list.firstElementChild;
   for (const t of S.tabs) {
     const fresh = !elOf.has(t.id), el = tabEl(t);
     if (el === at) at = at.nextElementSibling; else list.insertBefore(el, at);
-    if (fresh && !first) { el.classList.add('new'); setTimeout(() => el.classList.remove('new'), 200); }   // only a tab that just opened
+    if (fresh && !first) { list.style.maxWidth = ''; el.classList.add('new'); setTimeout(() => el.classList.remove('new'), 200); }   // only a tab that just opened
   }
   sizeTabs();
 }
@@ -187,11 +191,13 @@ function sizeTabs() {
   list.querySelectorAll('.tab.pin').forEach(el => el.classList.add('narrow'));
   const room = k => { tabs.forEach((el, i) => el.classList.toggle('narrow', i < k)); return k === n || tabs[k].offsetWidth >= 74; };
   if (!room(0)) { let lo = 1, hi = n; while (lo < hi) { const k = (lo + hi) >> 1; if (room(k)) hi = k; else lo = k + 1; } room(lo); }
-  showOn();
+  if (!away) showOn();
 }
-function showOn() { const on = list.querySelector('.tab.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+let away = false;   // somebody turned the wheel to look at other tabs: the row stays there, until another tab is the one you are on
+function showOn() { away = false; const on = list.querySelector('.tab.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
 new ResizeObserver(sizeTabs).observe(list);
-list.addEventListener('wheel', e => { list.scrollLeft += (e.deltaY || e.deltaX) * (en() ? 1 : -1); }, { passive: true });
+$('tabs').addEventListener('mouseleave', () => { list.style.maxWidth = ''; });
+list.addEventListener('wheel', e => { away = true; if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) list.scrollLeft += e.deltaY * (en() ? 1 : -1); }, { passive: true });   // (sideways it goes by itself)
 
 $('newTab').onclick = () => ui.send('tab', 'new');
 
@@ -215,25 +221,27 @@ ui.on('drop-hint', x => {
 });
 
 /* click / middle click / right click / drag */
-let dragging = null;
+let dragging = null, woke = 0, pulled = false;   // woke: the tab that a press went to last. pulled: this press moved its tab
+// cover the whole window while the tab is held, so the drag keeps going outside the strip
+const hold = d => { ui.send('ui:expand', true); d.el.setPointerCapture(d.pointerId); };
 list.addEventListener('pointerdown', e => {
+  pulled = false;
   const tabEl = e.target.closest('.tab'); if (!tabEl) return;
-  if (e.target.closest('.x,.snd')) return;
-  const id = +tabEl.dataset.id;
-  if (e.button === 1) { e.preventDefault(); ui.send('tab', 'close', id); return; }
-  if (e.button !== 0) return;
-  ui.send('tab', 'activate', id);
-  // cover the whole window while the tab is held, so the drag keeps going outside the strip
-  ui.send('ui:expand', true);
-  tabEl.setPointerCapture(e.pointerId);
+  const id = +tabEl.dataset.id, button = e.target.closest('.x,.snd');
+  if (e.button === 1) { e.preventDefault(); tabEl.shut = true; ui.send('tab', 'close', id); return; }
+  if (e.button !== 0 || button && !tabEl.classList.contains('narrow')) return;
   dragging = { id, el: tabEl, x0: e.clientX, y0: e.clientY, moved: false, out: false, pointerId: e.pointerId };
+  if (button) { dragging.free = true; return; }   // (all there is of a narrow tab is its ✕: it is pulled by that, too)
+  if (id !== S.activeId) woke = id;
+  ui.send('tab', 'activate', id); hold(dragging);
 });
 window.addEventListener('pointermove', e => {
   const d = dragging; if (!d) return;
   if (e.buttons === 0) { endDrag(); return; }   // the button was released somewhere we did not hear about
   if (d.out) return;
   if (!d.moved && Math.abs(e.clientX - d.x0) < 5 && Math.abs(e.clientY - d.y0) < 5) return;
-  d.moved = true; d.el.classList.add('drag');
+  if (d.free) { hold(d); d.free = false; }
+  d.moved = pulled = true; d.el.classList.add('drag');
   // pulled out of the strip: split into its own window. A window's only tab moves the whole window at once (to join another window)
   if (e.clientY > stripH + 26 || e.clientY < -18 || S.tabs.length === 1) {
     d.out = true; d.el.classList.remove('drag');
@@ -258,7 +266,7 @@ function endDrag(back) {
   if (d.out) { ui.send('tab:dragend'); orderTabs(); return; }
   if (d.moved && back !== true) {
     const to = [...list.querySelectorAll('.tab')].indexOf(d.el);
-    ui.send('tab', 'move', { id: d.id, to });
+    ui.send('tab', 'move', { id: d.id, to }); setTimeout(() => dragging || orderTabs(), 150); return;   // (the order comes by itself, unless it is the old one: the tab must not go back for a moment)
   }
   orderTabs();
 }
@@ -273,7 +281,8 @@ window.addEventListener('keydown', e => { if (e.key === 'Escape') endDrag(true);
 window.addEventListener('pointercancel', endDrag);
 list.addEventListener('click', e => {
   const c = e.target.closest('[data-close]');
-  if (c) { const el = c.closest('.tab'); if (el && !el.classList.contains('closing')) { el.classList.add('closing'); setTimeout(() => ui.send('tab', 'close', +c.dataset.close), matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 110); setTimeout(() => el.classList.remove('closing'), 1500); } return; }
+  // (not the second press of a double click on a narrow tab: the first one put the ✕ under the mouse)
+  if (c) { const el = c.closest('.tab'); if (!pulled && !(e.detail > 1 && +c.dataset.close === woke) && !el.classList.contains('closing')) { el.shut = true; el.classList.add('closing'); setTimeout(() => ui.send('tab', 'close', +c.dataset.close), matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 110); setTimeout(() => el.classList.remove('closing'), 1500); } return; }
   const m = e.target.closest('[data-mute]'); if (m) { ui.send('tab', 'mute', +m.dataset.mute); }
 });
 list.addEventListener('auxclick', e => { const t = e.target.closest('.tab'); if (t && e.button === 1) e.preventDefault(); });
@@ -362,17 +371,17 @@ async function renderTabSearch(d) {
   d.innerHTML = `<div class="tsq">${ICO.search}<input id="tsIn" spellcheck="false" placeholder="${esc(L('ابحث في التبويبات', 'Search tabs'))}"></div><div class="tsl" id="tsList"></div>`;
   const inp = d.querySelector('#tsIn'), box = d.querySelector('#tsList'); inp.focus({ preventScroll: true });
   const all = await asked; if (openKind !== 'tabs' || !all || !box.isConnected) return;
-  let sel = 0, rows = [], later = 0;
+  let sel = 0, rows = [], later = 0; for (const x of [...all.tabs, ...all.closed]) x.eye = eye(x.url || '');
   const fav = x => x.favicon === 'app' ? '<img src="app.png" alt="">' : x.favicon ? `<img src="${esc(x.favicon)}" alt="">` : `<span class="ph"></span>`;
   const winName = x => x.here ? L('هذي النافذة', 'This window') : x.private ? L('متخفية', 'Incognito') : L('نافذة ', 'Window ') + x.winN;
   const draw = opening => {
     const q = inp.value.trim().toLowerCase();
-    const hit = x => !q || (x.title || '').toLowerCase().includes(q) || (x.url || '').toLowerCase().includes(q);
+    const hit = x => !q || (x.title || '').toLowerCase().includes(q) || (x.url || '').toLowerCase().includes(q) || x.eye.toLowerCase().includes(q);
     const open = all.tabs.filter(hit), closed = all.closed.filter(hit);
     rows = [...open.map(x => ({ x, kind: 'open' })), ...closed.map(x => ({ x, kind: 'closed' }))];
     if (sel >= rows.length) sel = Math.max(0, rows.length - 1);
     const h = []; let n = 0;
-    const row = (x, end = '') => h.push(`<button class="mi${n === sel ? ' sel' : ''}" data-n="${n++}">${fav(x)}<span class="tc"><span class="t">${esc(x.title)}</span><span class="u">${esc(x.url || '')}</span></span>${end}</button>`);
+    const row = (x, end = '') => h.push(`<button class="mi${n === sel ? ' sel' : ''}" data-n="${n++}">${fav(x)}<span class="tc"><span class="t">${esc(x.title)}</span><span class="u">${esc(x.eye)}</span></span>${end}</button>`);
     if (open.length) h.push(`<div class="hd">${L('التبويبات المفتوحة', 'Open tabs')} · ${open.length}</div>`);
     for (const x of open) row(x, x.here ? (x.active ? `<span class="tsw here">${esc(L('الحالي', 'Current'))}</span>` : '') : `<span class="tsw">${esc(winName(x))}</span>`);
     if (closed.length) h.push(`<div class="hd">${L('مقفولة مؤخراً', 'Recently closed')}</div>`);
@@ -398,7 +407,7 @@ async function renderTabSearch(d) {
 
 /* ---------- menus ---------- */
 let openKind = null;
-function expand(on) { ui.send('ui:expand', on ? true : permOn ? permHeight() : (toastOn ? stripH + 64 : false)); }
+function expand(on) { ui.send('ui:expand', on ? true : permOn ? permHeight() : (toastOn ? stripH + 80 : false)); }
 /* the note under the mouse (tip.js): the bar's layer grows by its height, unless it is larger already */
 function tipRoom(h) {
   if (!openKind && !permOn && !toastOn && !pvShown) ui.send('ui:expand', h ? stripH + h : false);
@@ -408,7 +417,7 @@ function openDrop(kind, anchor) {
   if (ctx && kind !== 'ctx') closeDrop();
   openKind = kind; place(anchor);   // (first: asked for after the menu is in, its button's place would lay everything out once more)
   if (kind === 'shield') permChanged = false;
-  if (kind === 'dl' && toastOn) { clearTimeout(toastT); hideToast(); }
+  if (kind === 'dl' && toastOn) keepToast();
   hideNote();
   $('drop').classList.toggle('wide', kind === 'dl');
   $('drop').classList.toggle('tabs', kind === 'tabs');
@@ -420,6 +429,7 @@ function openDrop(kind, anchor) {
 }
 let dropAt = null, wide = innerWidth;
 function place(anchor) {
+  $('backdrop').style.clipPath = openKind === 'sug' ? 'inset(var(--strip) 0 0)' : '';   // (what is typed can be pressed while they are open)
   if (openKind === 'ctx') return;
   dropAt = anchor;
   const s = $('drop').style, sug = openKind === 'sug', box = sug && $('omni').getBoundingClientRect(),
@@ -432,17 +442,21 @@ function place(anchor) {
 function asks() { $('addr').placeholder = innerWidth < 700 ? L('ابحث', 'Search') : innerWidth < 900 ? L('ابحث أو اكتب رابط', 'Search or type a URL') : L('ابحث في Google أو اكتب رابط', 'Search Google or type a URL'); }
 // (a window made narrower or wider, with a menu open too)
 window.addEventListener('resize', () => { if (wide === innerWidth) return; wide = innerWidth; asks(); if (openKind === 'ctx') closeDrop(); else if (dropAt && !$('drop').hidden) place(dropAt); });
-function closeDrop() {
+/* n: what was chosen of a right-click menu */
+function closeDrop(n = -1) {
   if ($('drop').hidden) return;
-  $('drop').hidden = true; $('backdrop').hidden = true; openKind = null; sugSel = -1;
-  if (ctx) ui.send('menu:done', ctx.id, -1);
-  ctx = null; $('drop').classList.remove('ctx'); $('drop').removeAttribute('role'); $('drop').style.top = $('drop').style.maxHeight = '';
-  expand(false);
+  const m = ctx; ctx = null;
+  $('drop').hidden = true; $('backdrop').hidden = true; openKind = null; sugSel = -1; $('drop').html = ''; if (toastOn && $('toast').hidden) keepToast();
+  $('drop').classList.remove('ctx'); $('drop').removeAttribute('role'); $('drop').style.top = $('drop').style.maxHeight = '';
+  expand(false); if (!m) return;
+  if (m.tabs) { openDrop('tabs', $('tabSearch')); $('tsIn').value = m.tabs[0]; $('tsIn').setSelectionRange(m.tabs[1], m.tabs[2]); }
+  ui.send('menu:done', m.id, n);
 }
 /* the right-click menus of pages and tabs, at the mouse; src/menus.js says what is in them */
 let ctx = null;
 ui.on('menu', showCtx);
 function showCtx(m) {
+  const i = openKind === 'tabs' && $('tsIn'); if (i) m.tabs = [i.value, i.selectionStart, i.selectionEnd];   // (in the search of tabs: it is there again afterwards)
   closeDrop(); ctx = m; const d = $('drop'), { x, y, width, height, first } = m.at; wide = width;   // (over a page on the whole screen the bar gets its size only now)
   d.innerHTML = m.items.map((it, i) => it ? `<button class="mi" role="menuitem" tabindex="-1" data-n="${i}"${it.off ? ' disabled' : ''}><span class="t">${esc(it.label)}</span>${it.keys ? `<span class="sub">${esc(it.keys)}</span>` : ''}</button>` : '<div class="sep"></div>').join('');
   d.style.width = ''; d.style.maxHeight = height - 16 + 'px'; openDrop('ctx');
@@ -508,30 +522,31 @@ async function renderMenu(kind) {
   const d = $('drop'), at = kind === 'tabs' ? -1 : rows().indexOf(document.activeElement); await fillMenu(kind, d);
   if (at >= 0 && openKind === kind && !d.contains(document.activeElement)) (rows()[at] || d).focus();   // (drawn again under the keyboard)
 }
+/* (written only when it is another one: a page that loads or a download would take a button away under the mouse: dlDraw) */
 async function fillMenu(kind, d) {
   if (kind === 'tabs') return renderTabSearch(d);
   if (kind === 'song') {
     const r = songRes || { status: 'error' };
     if (r.status === 'found') {
-      d.innerHTML = `<div class="song"><div class="st" dir="auto">${esc(r.title)}</div>${r.artist ? `<div class="sa" dir="auto">${esc(r.artist)}</div>` : ''}</div>
-        <button class="mi" data-a="songCopy">${ICO.copy}<span class="t">${L('نسخ', 'Copy')}</span></button>`;
+      dlDraw(d, `<div class="song"><div class="st" dir="auto">${esc(r.title)}</div>${r.artist ? `<div class="sa" dir="auto">${esc(r.artist)}</div>` : ''}</div>
+        <button class="mi" data-a="songCopy">${ICO.copy}<span class="t">${L('نسخ', 'Copy')}</span></button>`);
     } else {
-      d.innerHTML = `<div class="note">${r.status === 'silent' ? L('ما فيه صوت شغال.', 'Nothing is playing.') : r.status === 'none' ? L('ما لقيت الأغنية.', 'Could not find the song.') : L('ما قدرت أتعرّف عليها الحين. جرّب مرة ثانية.', 'Could not check right now. Try again.')}</div>`;
+      dlDraw(d, `<div class="note">${r.status === 'silent' ? L('ما فيه صوت شغال.', 'Nothing is playing.') : r.status === 'none' ? L('ما لقيت الأغنية.', 'Could not find the song.') : L('ما قدرت أتعرّف عليها الحين. جرّب مرة ثانية.', 'Could not check right now. Try again.')}</div>`);
     }
   } else if (kind === 'shield') {
     const host = (() => { try { return new URL(S.url).hostname.replace(/^www\./, ''); } catch (e) { return ''; } })();
-    d.innerHTML = `
+    dlDraw(d, `
       <div class="hd">${L('مانع الإعلانات والمتتبعات', 'Ad and tracker blocker')}</div>
-      <div class="big">${S.adblock && !S.adSiteOff ? S.blocked : '—'}</div>
-      <div class="note">${L('محظورة في هذي الصفحة', 'blocked on this page')}</div>
+      <div class="big" data-now></div>
+      <div class="note">${L('محظورة في هذي الصفحة', 'blocked on this page')}</div>${!S.isWeb ? '' : `
       <div class="row"><span class="lbl">${esc(host)}</span>
         <button class="chip${S.adblock && !S.adSiteOff ? ' on' : ''}" data-a="adSite" ${S.adblock ? '' : 'disabled'}>${S.adSiteOff ? L('طافي لهذا الموقع', 'Off for this site') : L('شغّال', 'On')}</button></div>
-      <div class="note">${L('لو موقع ما اشتغل صح، طفّه لهذا الموقع بس.', 'If a site breaks, turn it off for that site only.')}</div>
+      <div class="note">${L('لو موقع ما اشتغل صح، طفّه لهذا الموقع بس.', 'If a site breaks, turn it off for that site only.')}</div>`}
       <div class="sep"></div>
       <div class="row"><span class="lbl">${L('المانع لكل المواقع', 'Blocker for all sites')}</span>
         <button class="chip${S.adblock ? ' on' : ''}" data-a="adAll">${S.adblock ? L('شغّال', 'On') : L('طافي', 'Off')}</button></div>
-      <div class="note">${L('المجموع من البداية:', 'Total so far:')} ${Number(S.blockedTotal || 0).toLocaleString('en')} · ${L('القواعد:', 'rules:')} ${Number(S.adRules || 0).toLocaleString('en')}</div>`
-      + permPanel();
+      <div class="note">${L('المجموع من البداية:', 'Total so far:')} <span data-now></span> · ${L('القواعد:', 'rules:')} ${Number(S.adRules || 0).toLocaleString('en')}</div>`
+      + permPanel(), [[S.adblock && !S.adSiteOff ? String(S.blocked) : '—'], [Number(S.blockedTotal || 0).toLocaleString('en')]]);
   } else if (kind === 'dl') {
     const items = await ui.invoke('dl:session') || [];
     if (openKind !== 'dl') return;
@@ -546,7 +561,7 @@ async function fillMenu(kind, d) {
         bar = `<span class="pb${x.paused ? ' paused' : ''}${x.total ? '' : ' ind'}"><i></i></span>`;
         acts = `<button class="ab" data-dla="${x.paused ? 'resume' : 'pause'}" title="${x.paused ? L('استئناف', 'Resume') : L('إيقاف مؤقت', 'Pause')}">${x.paused ? ICO.play : ICO.pause}</button><button class="ab" data-dla="cancel" title="${L('إلغاء', 'Cancel')}">${ICO.x}</button>`;
       } else if (x.state === 'completed') {
-        st = x.exists ? size(x.total || x.received) : L('الملف انحذف أو انتقل', 'File moved or deleted');
+        st = dlDone(x);
         if (x.exists) acts = `<button class="ab" data-dla="show" title="${L('عرض في المجلد', 'Show in folder')}">${ICO.folder}</button>`;
       } else {
         st = dlWhy(x); const next = dlNext(x);
@@ -557,15 +572,15 @@ async function fillMenu(kind, d) {
       h += `<div ${openable ? 'tabindex="-1" ' : ''}class="mi dli${openable ? ' ok' : ''}${x.state === 'completed' && !x.exists ? ' gone' : ''}" data-dlid="${esc(x.id)}"${openable ? ` draggable="true" title="${L('اضغط للفتح، أو اسحبه إلى موقع أو مجلد', 'Click to open, or drag it onto a website or a folder')}"` : ''}>
         ${ico}<span class="dt"><span class="t">${esc(x.name)}</span><span class="ds${x.state === 'cancelled' || x.state === 'interrupted' ? ' bad' : ''}" data-now></span>${bar}</span>${acts}</div>`;
     }
-    h += `<div class="sep"></div><button class="mi" data-a="downloads">${ICO.dl}<span class="t">${L('كل التنزيلات', 'All downloads')}</span><span class="sub">Ctrl+J</span></button>`;
+    h += `<div class="sep"></div><button class="mi" data-a="downloads">${ICO.down}<span class="t">${L('كل التنزيلات', 'All downloads')}</span><span class="sub">Ctrl+J</span></button>`;
     dlDraw(d, h, now);
   } else if (kind === 'notes') {
     const u = updateInfo || { to: '', notes: [] };
-    d.innerHTML = `<div class="hd">${L('وش الجديد في', "What's new in")} 3zT ${esc(u.to)}</div>`
+    dlDraw(d, `<div class="hd">${L('وش الجديد في', "What's new in")} 3zT ${esc(u.to)}</div>`
       + (u.notes.length ? `<ul class="notes">${u.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : `<div class="note">${L('تحسينات وإصلاحات.', 'Improvements and fixes.')}</div>`)
-      + `<div class="sep"></div><button class="mi" data-a="relnotes">${ICO.globe}<span class="t">${L('صفحة النسخة في GitHub', 'Release page on GitHub')}</span></button>`;
+      + `<div class="sep"></div><button class="mi" data-a="relnotes">${ICO.globe}<span class="t">${L('صفحة النسخة في GitHub', 'Release page on GitHub')}</span></button>`);
   } else if (kind === 'ext') {
-    d.innerHTML = `<div class="note">${L('جاري التحميل…', 'Loading…')}</div>`;
+    if (!d.querySelector('[data-a=extAdd]')) d.innerHTML = `<div class="note">${L('جاري التحميل…', 'Loading…')}</div>`;
     const items = await ui.invoke('ext:list') || [];
     if (openKind !== 'ext') return;
     let h = `<div class="hd">${L('الإضافات', 'Extensions')}</div>`;
@@ -580,9 +595,9 @@ async function fillMenu(kind, d) {
     h += `<div class="sep"></div><button class="mi" data-a="store">${ICO.globe}<span class="t">${L('متجر كروم للإضافات', 'Chrome Web Store')}</span></button>
       <button class="mi" data-a="extImport">${ICO.down}<span class="t">${L('استيراد إضافاتي من كروم', 'Import my Chrome extensions')}</span></button>
       <button class="mi" data-a="extAdd">${ICO.plus}<span class="t">${L('إضافة مجلد إضافة…', 'Add extension folder…')}</span></button>`;
-    d.innerHTML = h;
+    dlDraw(d, h);
   } else if (kind === 'menu') {
-    d.innerHTML = `
+    dlDraw(d, `
       <button class="mi" data-a="new">${ICO.plus}<span class="t">${L('تبويب جديد', 'New tab')}</span><span class="sub">Ctrl+T</span></button>
       <button class="mi" data-a="newWindow">${ICO.win}<span class="t">${L('نافذة جديدة', 'New window')}</span><span class="sub">Ctrl+N</span></button>
       <button class="mi" data-a="incognito">${ICO.incog}<span class="t">${L('نافذة متخفية', 'New incognito window')}</span><span class="sub">Ctrl+Shift+N</span></button>
@@ -590,7 +605,7 @@ async function fillMenu(kind, d) {
       <button class="mi" data-a="history">${ICO.hist}<span class="t">${L('السجل', 'History')}</span><span class="sub">Ctrl+H</span></button>
       <button class="mi" data-a="downloads">${ICO.down}<span class="t">${L('التنزيلات', 'Downloads')}</span></button>
       <button class="mi" data-a="passwords">${ICO.key}<span class="t">${L('كلمات السر', 'Passwords')}</span></button>
-      <button class="mi" data-a="shield">${ICO.shield}<span class="t">${L('مانع الإعلانات', 'Ad blocker')}</span><span class="sub">${S.adblock && !S.adSiteOff ? Number(S.blocked || 0).toLocaleString('en') : L('طافي', 'Off')}</span></button>
+      <button class="mi" data-a="shield">${ICO.shield}<span class="t">${L('مانع الإعلانات', 'Ad blocker')}</span><span class="sub" data-now></span></button>
       ${typeof S.asMade === 'boolean' ? `<div class="row"><span class="lbl">${L('شكل هذا الموقع', 'This site')}</span><button class="chip${S.asMade ? '' : ' on'}" data-a="darkSite" title="${L('لو موقع طلعت ألوانه غلط، خلّه كما صمّمه أصحابه', 'If a site has wrong colors, show it as it was made')}">${S.asMade ? L('كما صمّمه الموقع', 'As it was made') : L('داكن تلقائي', 'Automatic dark')}</button></div>` : ''}
       ${S.closedCount ? `<button class="mi" data-a="reopen">${ICO.clock}<span class="t">${L('إرجاع آخر تبويب مغلق', 'Reopen closed tab')}</span><span class="sub">Ctrl+Shift+T</span></button>` : ''}
       <div class="sep"></div>
@@ -598,19 +613,20 @@ async function fillMenu(kind, d) {
       ${S.isWeb ? `<button class="mi" data-a="translate">${ICO.tr}<span class="t">${S.translated ? L('عرض الصفحة الأصلية', 'Show original') : L('ترجمة الصفحة', 'Translate page')}</span></button>` : ''}
       <button class="mi" data-a="print">${ICO.print}<span class="t">${L('طباعة…', 'Print…')}</span><span class="sub">Ctrl+P</span></button>
       <div class="row"><span class="lbl">${L('تكبير', 'Zoom')}</span>
-        <button class="chip" data-z="-0.1">−</button><button class="chip" data-a="zoomReset">${S.zoom}%</button><button class="chip" data-z="0.1">+</button>
+        <button class="chip" data-z="-0.1">−</button><button class="chip" data-a="zoomReset" data-now></button><button class="chip" data-z="0.1">+</button>
         <button class="chip" data-a="fullscreen" title="F11">${ICO.full}</button></div>
       <div class="sep"></div>
       <button class="mi" data-a="tasks">${ICO.chip}<span class="t">${L('مدير المهام', 'Task manager')}</span><span class="sub">Shift+Esc</span></button>
       <button class="mi" data-a="devtools">${ICO.code}<span class="t">${L('أدوات المطور', 'Developer tools')}</span><span class="sub">F12</span></button>
-      <button class="mi" data-a="settings">${ICO.gear}<span class="t">${L('الإعدادات', 'Settings')}</span></button>`;
+      <button class="mi" data-a="settings">${ICO.gear}<span class="t">${L('الإعدادات', 'Settings')}</span></button>`,
+      [[S.adblock && !S.adSiteOff ? Number(S.blocked || 0).toLocaleString('en') : L('طافي', 'Off')], [S.zoom + '%']]);
   }
 }
 
-$('drop').addEventListener('mousedown', e => { if (openKind === 'sug') e.preventDefault(); });
+$('drop').addEventListener('mousedown', e => { if (ctx || openKind === 'sug') e.preventDefault(); });   // (the keyboard stays in the field)
 $('drop').addEventListener('click', async e => {
   const t = e.target;
-  if (ctx) { const b = t.closest('[data-n]'), id = ctx.id; if (b) { ctx = null; closeDrop(); ui.send('menu:done', id, +b.dataset.n); } return; }
+  if (ctx) { const b = t.closest('[data-n]'); if (b) closeDrop(+b.dataset.n); return; }
   const pv = t.closest('[data-perm]'); if (pv) { ui.send('perm:set', { kind: pv.dataset.perm, value: pv.dataset.v }); permChanged = true; setTimeout(() => openKind === 'shield' && renderMenu('shield'), 120); return; }
   const dla = t.closest('[data-dla]'); if (dla) { const id = dla.closest('[data-dlid]').dataset.dlid; ui.send('dl:uiAct', id, dla.dataset.dla); if (/show|page/.test(dla.dataset.dla)) closeDrop(); else setTimeout(() => openKind === 'dl' && renderMenu('dl'), 150); return; }
   const dli = t.closest('.dli.ok'); if (dli) { ui.send('dl:uiAct', dli.dataset.dlid, 'open'); closeDrop(); return; }
@@ -620,8 +636,6 @@ $('drop').addEventListener('click', async e => {
   const pinx = t.closest('[data-pinx]'); if (pinx) { ui.send('ext:pin', pinx.dataset.pinx); setTimeout(() => renderMenu('ext'), 80); return; }
   const exi = t.closest('[data-ext]'); if (exi) { const id = exi.dataset.ext; closeDrop(); setTimeout(() => openExt(id, $('ext')), 30); return; }
   const z = t.closest('[data-z]'); if (z) { ui.send('tab', 'zoom', +z.dataset.z); return; }
-  const ms = t.closest('[data-ms]'); if (ms) { ui.send('set', 'memorySaverMin', +ms.dataset.ms); return; }
-  const lg = t.closest('[data-lang]'); if (lg) { ui.send('set', 'lang', lg.dataset.lang); return; }
   const a = t.closest('[data-a]'); if (!a) return;
   const cmd = a.dataset.a;
   const simple = { new: ['tab', 'new'], newWindow: ['tab', 'newWindow'], incognito: ['tab', 'incognito'], history: ['tab', 'history'],
@@ -644,11 +658,7 @@ $('drop').addEventListener('click', async e => {
     case 'permReload': closeDrop(); ui.send('tab', 'reload'); break;
     case 'permAll': closeDrop(); ui.send('tab', 'settings'); break;
     case 'adAll': ui.send('set', 'adblock', !S.adblock); break;
-    case 'restore': ui.send('set', 'restoreTabs', !S.restoreTabs); break;
-    case 'hw': ui.send('set', 'hwAccel', !S.hwAccel); break;
-    case 'relaunch': ui.send('misc', 'relaunch'); break;
     case 'find': closeDrop(); openFind(); break;
-    case 'clear': closeDrop(); ui.send('misc', 'clearData'); break;
     case 'extAdd': {
       const r = await ui.invoke('ext:add');
       if (r && r.ok) toast(L('تمت إضافة: ', 'Added: ') + r.name);
@@ -656,7 +666,6 @@ $('drop').addEventListener('click', async e => {
       if (openKind === 'ext') renderMenu('ext');
       break;
     }
-    case 'import': { const n = await ui.invoke('bm:import'); closeDrop(); toast(n ? L(`انضافت ${n} من مفضلة كروم`, `Bookmarks imported from Chrome: ${n}`) : L('تم تحديث الأيقونات، وما فيه مفضلة جديدة', 'Icons updated, no new bookmarks')); break; }
     case 'extImport': {
       $('drop').innerHTML = `<div class="note">${L('جاري نقل الإضافات من كروم…', 'Importing extensions from Chrome…')}</div>`;
       const r = await ui.invoke('ext:importChrome');
@@ -664,26 +673,21 @@ $('drop').addEventListener('click', async e => {
       if (openKind === 'ext') renderMenu('ext');
       break;
     }
-    case 'pwImport': {
-      closeDrop(); ui.send('tab', 'passwords'); break;
-    }
-    case 'ytAds': ui.send('set', 'ytAds', !S.ytAds); break;
-    case 'makeDefault': closeDrop(); ui.send('misc', 'makeDefault'); toast(L('اختر "3zT" من الصفحة اللي فتحت لك', 'Pick "3zT" on the page that just opened')); break;
-    case 'importLook': { const ok = await ui.invoke('ntp:import'); closeDrop(); toast(ok ? L('تم. افتح تبويب جديد عشان تشوف الشكل', 'Done. Open a new tab to see it') : L('ما لقيت إعدادات بلاك كروم في كروم', 'Black Chrome settings not found in Chrome')); break; }
   }
 });
 
 /* ---------- address bar + suggestions (history + Google) ---------- */
 const addr = $('addr');
-let sugItems = [], sugSel = -1, sugSeq = 0, sugT = 0, own = '';   // own: what was typed, not a suggestion
-addr.addEventListener('focus', () => { setTimeout(() => document.activeElement === addr && addr.select(), 0); });   // (selecting would take the keyboard back)
+let sugItems = [], sugSel = -1, sugSeq = 0, sugT = 0, own = '', google = [];   // own: what was typed, not a suggestion; google: what it said last
+// (selecting would take the keyboard back; and what you have typed is gone on with, not written over)
+addr.addEventListener('focus', () => { if (addrDirty) return; address(); setTimeout(() => document.activeElement === addr && addr.select(), 0); });
 // your searches show only when you click the empty bar yourself (not when a new tab puts the cursor there)
 addr.addEventListener('mousedown', () => { if (!addr.value.trim() && openKind !== 'sug') setTimeout(updateSug, 0); });
 addr.addEventListener('input', () => { clearTimeout(sugT); sugT = setTimeout(updateSug, 60); });
-addr.addEventListener('blur', () => { if (openKind === 'sug') closeDrop(); addr.value = S.url; addrDirty = false; });
+addr.addEventListener('blur', () => { if (openKind === 'sug') closeDrop(); if (!addrDirty) address(); });
 addr.addEventListener('input', () => { addrDirty = true; own = addr.value; });
 addr.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { e.preventDefault(); closeDrop(); addr.value = S.url; addrDirty = false; addr.blur(); ui.send('tab', 'focusPage'); return; }
+  if (e.key === 'Escape') { e.preventDefault(); closeDrop(); addrDirty = false; addr.blur(); ui.send('tab', 'focusPage'); return; }
   const s = openKind === 'sug' && sugItems[sugSel], n = sugItems.length;
   if (e.key === 'Enter') {   // Ctrl: www.….com; and Shift with it: in a new window; Alt: in a new tab
     e.preventDefault(); const v = s ? s.v : addr.value; go(e.ctrlKey && /^[\w-]+$/.test(v.trim()) ? `www.${v.trim()}.com` : v, e.altKey, e.ctrlKey && e.shiftKey); return;
@@ -706,25 +710,29 @@ function go(v, newTab, newWindow) {
   ui.send('tab', 'go', { text: v, newTab: !!newTab, newWindow: !!newWindow });
 }
 async function updateSug() {
-  const q = addr.value.trim(), my = ++sugSeq;
+  const q = addr.value.trim(), my = ++sugSeq, late = () => my !== sugSeq || document.activeElement !== addr;
   // empty bar: your recent searches (like Chrome)
   if (!q) {
     const past = await ui.invoke('search:history', '', 8) || [];
-    if (my !== sugSeq || document.activeElement !== addr) return;
+    if (late()) return;
     return void showSug(past.map(s => ({ v: s, label: s, ico: ICO.clock, past: { search: s } })));
   }
-  const [past, hist, live] = await Promise.all([ui.invoke('search:history', q, 3), ui.invoke('history:search', q, 6), ui.invoke('suggest', q, S.lang)]);
-  if (my !== sugSeq || document.activeElement !== addr) return;
-  const items = [], seen = new Set();
-  for (const s of past || []) { items.push({ v: s, label: s, ico: ICO.clock, past: { search: s } }); seen.add(s.toLowerCase()); }
-  let pages = 0;
+  const asked = ui.invoke('suggest', q, S.lang), [past, hist] = await Promise.all([ui.invoke('search:history', q, 3), ui.invoke('history:search', q, 6)]);
+  const yours = (past || []).map(s => ({ v: s, label: s, ico: ICO.clock, past: { search: s } })); let pages = 0;
   for (const h of hist || []) {
     if (/^https:\/\/(www\.)?google\.[a-z.]+\/search\?/i.test(h.url) || pages >= 3) continue;   // searches are listed above
-    pages++; items.push({ v: h.url, past: h.url, label: h.title || h.url, sub: (() => { try { return decodeURI(h.url); } catch (e) { return h.url; } })().replace(/^https?:\/\/(www\.)?/, '').slice(0, 40), ico: h.favicon ? `<img src="${esc(h.favicon)}" alt="">` : ICO.globe }); seen.add(h.url);
+    pages++; yours.push({ v: h.url, past: h.url, label: h.title || h.url, sub: eye(h.url).replace(/^https?:\/\/(www\.)?/, '').slice(0, 40), ico: h.favicon ? `<img src="${esc(h.favicon)}" alt="">` : ICO.globe });
   }
-  for (const s of live || []) { if (seen.has(s) || seen.has(String(s).toLowerCase())) continue; items.push({ v: s, label: s, ico: ICO.search }); if (items.length >= 9) break; }
-  if (!showSug(items)) return;
-  warmFor(q, items[0] && items[0].v);
+  /* `list` and what Google says that is not in it, nine at most */
+  const and = (list, words) => { list = list.slice(); for (const s of words) if (list.length < 9 && !list.some(x => x.v.toLowerCase() === s.toLowerCase())) list.push({ v: s, label: s, ico: ICO.search }); return list; };
+  const show = list => { if (showSug(list)) warmFor(q, list[0].v); };
+  // Google has a moment, so that the list is drawn once. After that yours do not wait for it, nor what it said before and still fits
+  const said = await Promise.race([asked, new Promise(r => setTimeout(r, 100))]); if (late()) return;
+  const now = and(yours, said || google.filter(s => s.toLowerCase().includes(q.toLowerCase()))); if (said || now.length) show(now);
+  google = said || await asked || []; if (said || late()) return;
+  if (openKind !== 'sug' || sugSel < 0 && !$('drop').matches(':hover')) return show(and(yours, google));
+  const n = sugItems.length; sugItems = and(sugItems, google);   // (one of them is chosen, or under the mouse: they stay as they are)
+  $('drop').insertAdjacentHTML('beforeend', sugItems.slice(n).map(sugRow).join('')); $('drop').html = '';
 }
 function warmFor(typed, first) {
   const site = v => { v = String(v || '').trim(); if (/^https?:\/\//i.test(v)) return v; if (!/\s/.test(v) && /^[\w-]+(\.[\w-]+)+(:\d+)?(\/\S*)?$/.test(v)) return 'https://' + v; return ''; };
@@ -739,16 +747,14 @@ function showSug(items) {
   else { $('drop').innerHTML = '<div class="mi"></div>'.repeat(items.length); $('drop').hidden = $('backdrop').hidden = false; expand(true); setTimeout(() => openKind === 'sug' && drawSug(), 20); }   // (its rows' text with the next picture: this one is busy with the panel)
   return true;
 }
-function drawSug() {
-  $('drop').innerHTML = sugItems.map((s, i) =>
-    `<div class="mi${i === sugSel ? ' sel' : ''}" data-sg="${esc(s.v)}">${s.ico}<span class="t">${esc(s.label)}</span>${s.sub ? `<span class="sub">${esc(s.sub)}</span>` : ''}</div>`).join('');
-}
+const sugRow = s => `<div class="mi${s === sugItems[sugSel] ? ' sel' : ''}" data-sg="${esc(s.v)}">${s.ico}<span class="t">${esc(s.label)}</span>${s.sub ? `<span class="sub">${esc(s.sub)}</span>` : ''}</div>`;
+function drawSug() { dlDraw($('drop'), sugItems.map(sugRow).join('')); }
 ui.on('focus-address', () => { closeFind(); addr.focus(); addr.select(); });
 
 /* ---------- find in page (inside the bar) ---------- */
 const fq = $('findq');
 function openFind() { $('omni').classList.add('finding'); fq.focus(); fq.select(); if (fq.value) ui.send('find', { text: fq.value }); }
-function closeFind() { if (!$('omni').classList.contains('finding')) return; $('omni').classList.remove('finding'); $('findCount').textContent = ''; ui.send('find:stop'); }
+function closeFind(id = S.activeId) { if (!$('omni').classList.contains('finding')) return; $('omni').classList.remove('finding'); $('findCount').textContent = ''; ui.send('find:stop', id); }
 ui.on('find-open', () => { openFind(); });
 fq.addEventListener('input', () => { ui.send('find', { text: fq.value }); if (!fq.value) $('findCount').textContent = ''; });
 fq.addEventListener('keydown', e => {
@@ -762,8 +768,8 @@ ui.on('found', r => { $('findCount').textContent = fq.value ? `${r.active || 0}/
 
 /* ---------- what waits under the bar: a password to be kept, what an update has changed (small notes: note.js) ---------- */
 let toastOn = false, toastT = 0, toastMs = 0;
-/* it is there for its time; a question of a site goes first, and then it has its time again */
-function keepToast() { $('toast').hidden = permOn; clearTimeout(toastT); if (!permOn) toastT = setTimeout(hideToast, toastMs); }
+/* it is there for its time; a question of a site and the list of downloads go first, and then it has its time again */
+function keepToast() { const wait = permOn || openKind === 'dl'; $('toast').hidden = wait; clearTimeout(toastT); if (!wait) toastT = setTimeout(hideToast, toastMs); }
 function offer(text, btns, opts = {}) {
   const t = $('toast');
   t.innerHTML = (opts.sub ? `<span class="t2"><span>${esc(text)}</span><small>${esc(opts.sub)}</small></span>` : `<span>${esc(text)}</span>`)

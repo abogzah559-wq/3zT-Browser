@@ -14,17 +14,17 @@ function dayOf(t) {
   const same = (a, b) => a.toDateString() === b.toDateString();
   if (same(d, n)) return L('اليوم', 'Today');
   const y = new Date(n); y.setDate(n.getDate() - 1); if (same(d, y)) return L('أمس', 'Yesterday');
-  return d.toLocaleDateString(lang === 'en' ? 'en-GB' : 'ar', { weekday: 'long', day: 'numeric', month: 'long' });
+  return d.toLocaleDateString(lang === 'en' ? 'en-GB' : 'ar', { weekday: 'long', day: 'numeric', month: 'long', year: d.getFullYear() === n.getFullYear() ? undefined : 'numeric' });
 }
 function status(r) {
   if (r.state === 'progressing') return [r.paused ? `${L('متوقف مؤقتاً', 'Paused')} · ${dlPart(r)}` : dlRuns(r) + (r.total && r.speed ? ' · ' + left((r.total - r.received) / r.speed) : ''), ''];
-  if (r.state === 'completed') return [size(r.total || r.received), 'ok'];
+  if (r.state === 'completed') return [dlDone(r), r.exists === false ? '' : 'ok'];
   return [dlWhy(r) + (r.state === 'interrupted' && r.received ? ' · ' + dlPart(r) : ''), 'bad'];
 }
 function buttons(r) {
   const b = (cmd, t, cls = '') => `<button data-c="${cmd}" class="${cls}">${t}</button>`;
   if (r.state === 'progressing') return (r.paused ? b('resume', L('استئناف', 'Resume')) : b('pause', L('إيقاف مؤقت', 'Pause'))) + b('cancel', L('إلغاء', 'Cancel'));
-  if (r.state === 'completed') return (r.exists !== false && /\.(mp4|webm|mov|m4v|mkv)$/i.test(r.name || '') ? b('trim', L('قص', 'Trim')) : '') + b('show', L('عرض في المجلد', 'Show in folder')) + b('remove', '✕', 'bare');
+  if (r.state === 'completed') return (r.exists === false ? '' : (/\.(mp4|webm|mov|m4v|mkv)$/i.test(r.name || '') ? b('trim', L('قص', 'Trim')) : '') + b('show', L('عرض في المجلد', 'Show in folder'))) + b('remove', '✕', 'bare');
   const next = dlNext(r), cmds = next === 'resume' ? ['resume', 'retry'] : next ? [next] : [];
   return cmds.map(c => b(c, DL_SAY[c]())).join('') + b('remove', '✕', 'bare');
 }
