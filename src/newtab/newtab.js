@@ -593,7 +593,7 @@ async function putAway(){
   if(bytes) bytes.buffer.transfer(0);   // (12 MB, given back now: a page that rests does not tidy up by itself for long)
   if(film===src&&bgv.paused&&(away||document.hidden)){
     shot.width=b.width; shot.height=b.height; shot.getContext('2d',{alpha:false}).drawImage(b,0,0);
-    shot.style.display='block'; stood=bgv.currentTime; bgv.removeAttribute('src'); bgv.load();
+    shot.style.display='block'; stood=bgv.currentTime; bgv.removeAttribute('src'); bgv.load(); setTimeout(tzt.tidy,2000);
   }
   b.close();
 }

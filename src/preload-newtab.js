@@ -197,6 +197,7 @@ if (WEB && !(SUB && CAPTCHA_FRAME)) {
     onUndo: fn => ipcRenderer.on('note:undo', (e, was) => fn(was)),
     idle: () => ipcRenderer.invoke('user:idle'),     // seconds since anyone touched the mouse or the keyboard
     back: () => ipcRenderer.invoke('user:back'),     // answered when someone does
+    tidy: () => webFrame.clearCache(),               // pictures nothing shows any more, and the room they had
     tasks: () => ipcRenderer.invoke('tasks:get'),
     sleepTab: id => ipcRenderer.invoke('tasks:sleep', id),
     pwList: () => ipcRenderer.invoke('pw:list'),
