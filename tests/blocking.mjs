@@ -17,7 +17,8 @@ const button = (id, does) => `<button id=${id} onclick="${does}">${id}</button>`
 const PAGES = {
   'news.test/': '<style>a,button{display:block;width:300px;height:40px;margin:6px}</style>'
     + link('listed', 'https://adserver.test/pricing') + link('shop', 'https://news.test/go') + link('pop', 'https://popads.test/x')
-    + button('opens', `window.open('https://adserver.test/ad')`) + button('sends', `window.open('/go')`) + button('fills', `window.open().location = 'https://popads.test/later'`),
+    + button('opens', `window.open('https://adserver.test/ad')`) + button('sends', `window.open('/go')`) + button('fills', `window.open().location = 'https://popads.test/later'`)
+    + button('deeper', `window.open().open('https://adserver.test/deep')`),
   'any/need': '<script src="https://adserver.test/need/player.js"></script><script src="https://adserver.test/other.js"></script>need',
   'any/ad': '<script src="https://adserver.test/a.js"></script>ad',
   'any/script': `<script>if (!location.search) location.replace('?utm_source=x')</script>script`,
@@ -65,8 +66,8 @@ try {
   const news = await visit(bar, 'news.test/'), front = await state(bar, 'activeId'), show = async () => { await bar.ev(`ui.send('tab','activate',${front}),1`); await poll(async () => await state(bar, 'activeId') === front, 5000, 100); };
   const l = [await click(news, 'listed'), await click(news, 'shop')];
   ok('a link you click opens, also to a website the lists name, and by way of one', l.join(' ') === 'adserver.test/pricing shop.test/offer', l.join(', '));
-  const p = [await click(news, 'pop'), await click(news, 'opens'), await click(news, 'sends'), await click(news, 'fills')];
-  ok('a host of pop-ups does not open, and what a script opens is held to all of the lists', p.join() === '-,-,-,-', p.join(', '));
+  const p = [await click(news, 'pop'), await click(news, 'opens'), await click(news, 'sends'), await click(news, 'fills'), await click(news, 'deeper')];
+  ok('a host of pop-ups does not open, and what a script opens is held to all of the lists', p.join() === '-,-,-,-,-', p.join(', '));
   await show(); await press(bar); const on = await state(bar, 'adSiteOff'), off = [await click(news, 'pop'), await click(news, 'opens'), await click(news, 'sends'), await click(news, 'fills')];
   ok('"Off for this site" is for what its pages open as well', off.join() === 'popads.test/x,adserver.test/ad,shop.test/offer,popads.test/later', `${off.join(', ')}; off ${on}`);
   await show(); await press(bar);

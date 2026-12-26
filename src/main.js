@@ -515,7 +515,7 @@ function makeView(tab, fromOpener) {
         // (Shift and a click: in a window of its own)
         const t = d.disposition === 'new-window' ? newWindow({ like: tab.win, url: null }).createTab(d.url, { fromOpener: options }) : tab.win.createTab(d.url, { activate: d.disposition !== 'background-tab', after: tab.id, fromOpener: options });
         // its first addresses are checked too: an empty tab a script fills in, or a link that hops through an ad server
-        if (pop.opener) t.popWatch = { until: Date.now() + 10000, opener: pop.opener, openerTab: tab, strict: pop.verdict === 'watch', link: pop.link, clicked: pop.clicked };
+        if ('opener' in pop) t.popWatch = { until: Date.now() + 10000, opener: pop.opener, openerTab: tab, strict: pop.verdict === 'watch', link: pop.link, clicked: pop.clicked };
         return t.view.webContents;
       }
     };
@@ -768,9 +768,10 @@ function popupCheck(tab, d) {
   let opener = '';
   try { opener = tab.view.webContents.getURL(); } catch (e) {}
   const url = d.url || '', res = { verdict: 'ok' };
-  if (settings.data.adblock === false || !/^https?:/i.test(opener) || SITES.allowed(siteOfUrl(opener), tab.win)) return res;   // (and nothing is watched)
+  if (settings.data.adblock === false || isInternal(opener) || SITES.allowed(siteOfUrl(opener), tab.win)) return res;   // (and nothing is watched)
   const g = tab.gesture && Date.now() - tab.gesture.t < 4000 ? tab.gesture : null;
   res.opener = opener; res.link = g && /^https?:/i.test(g.href) ? g.href : ''; res.clicked = goesTo(res.link, url);
+  if (!/^https?:/i.test(opener)) return res;   // (an empty page of a script's: where its tabs go is looked at)
   if (/^https?:/i.test(url) && adblock.isAdPage(url, opener, res.clicked)) { res.verdict = 'block'; return res; }
   if (d.disposition === 'new-window' && d.features) return res;                       // a real small window: the lists only
   if (!/^https?:/i.test(url)) { if (!url || url === 'about:blank') res.verdict = 'watch'; return res; }   // filled in by its script: checked when it goes somewhere
