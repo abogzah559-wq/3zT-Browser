@@ -144,7 +144,7 @@ async function mediaCookies(url, ses) {
 }
 function setup() {
   const okPage = e => { try { return mediaWinPart.has(e.sender.id) && e.senderFrame.url.split(/[?#]/)[0] === pathToFileURL(MEDIA_FILE).href; } catch (x) { return false; } };
-  const okList = e => okPage(e) || (() => { try { return host.isDownloads(e.senderFrame.url); } catch (x) { return false; } })();   // trimming list files
+  const okList = e => { try { return host.isDownloads(e.senderFrame.url); } catch (x) { return false; } };   // trimming list files
   // the downloader window of a private session uses that session's cookies; the normal one uses yours
   const sesFor = e => {
     const part = mediaWinPart.get(e.sender.id) || null;
@@ -180,7 +180,7 @@ function setup() {
     try {
       const m = mediaEngine();
       const winId = (() => { const w = host.wins.find(x => (x.private ? x.partition : null) === partition); return w ? w.id : null; })();
-      return o.mode === 'images' ? await m.startImages({ url, cookies, partition, winId }) : await m.startVideo({ url, mode: o.mode, q: o.q, trim: !!o.trim, cookies, partition, winId, start: o.start, end: o.end, exact: !!o.exact, infoId: o.infoId });
+      return o.mode === 'images' ? await m.startImages({ url, cookies, partition, winId }) : await m.startVideo({ url, mode: o.mode, q: o.q, cookies, partition, winId, start: o.start, end: o.end, exact: !!o.exact, infoId: o.infoId });
     } catch (x) { return { error: String(x.message || x) }; }
   });
   ipcMain.handle('media:cancel', (e, id) => (okPage(e) && media ? media.cancel(String(id)) : false));
@@ -192,11 +192,6 @@ function setup() {
       for (const f of files) { const r = host.dl().addFile({ name: path.basename(f), path: f, url: j && j.url, partition: j && j.partition }); host.dlNotify(r, 'refresh'); }
       return { saved: files.length, files };
     } catch (x) { return { error: String(x.message || x) }; }
-  });
-  ipcMain.handle('media:trim', async (e, id, o) => {
-    if (!okPage(e) || !media || !o) return { error: 'expired' };
-    try { return await media.finishTrim(String(id), { start: +o.start || 0, end: +o.end || 0, exact: !!o.exact, whole: !!o.whole }); }
-    catch (x) { return { error: String(x.message || x) }; }
   });
   // trim a finished download from the list: a new "(clip)" file next to it
   ipcMain.handle('media:trimFile', async (e, id, o) => {

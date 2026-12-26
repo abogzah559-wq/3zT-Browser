@@ -97,4 +97,3 @@ $('list').addEventListener('dragstart', e => {
 
 /* the video downloader has its own window */
 $('openMedia').onclick = () => tzt.mediaWindow();
-window.trimHooks = { done: () => load(), err: e => (e === 'cancelled' ? L('انلغى', 'Cancelled') : String(e || '')) };

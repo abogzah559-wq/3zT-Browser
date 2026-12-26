@@ -475,12 +475,12 @@ async function mediaTest() {
     ok('the link is shown before downloading (title)', !!(inf && !inf.error && inf.title), JSON.stringify(inf).slice(0, 200));
     const lv = await job({ url: 'http://127.0.0.1:8792/clip.mp4', mode: 'video', q: 'best' }, 120000);
     ok('media download of a video link', !!(lv && lv.state === 'done' && lv.file && fs.existsSync(lv.file)), lv && (lv.error || lv.file));
-    const tj = await job({ url: 'http://127.0.0.1:8792/clip.mp4', mode: 'video', q: 'best', trim: true }, 120000);
-    ok('"pick a part before saving" waits with a preview file', !!(tj && tj.state === 'trim' && tj.temp && fs.existsSync(tj.temp)));
-    if (tj && tj.state === 'trim') {
-      const r = await mp.ev(`tzt.mediaTrim(${JSON.stringify(tj.id)}, { start: 5.3, end: 9.1, exact: true })`);
+    // cut later, on the page of the downloads
+    if (lv && lv.file) {
+      await go('3zt://downloads', true); const dp = await connect(await find('downloads.html', 30));
+      const r = await dp.ev(`tzt.dlList().then(d => tzt.mediaTrimFile(d.items.find(x => x.path === ${JSON.stringify(lv.file)}).id, { start: 5.3, end: 9.1, exact: true }))`); dp.close();
       const d = r && r.file ? probe(r.file) : 0;
-      ok('frame-exact trim keeps exactly the chosen part', Math.abs(d - 3.8) < 0.15, `${d} s`);
+      ok('frame-exact trim keeps exactly the chosen part', Math.abs(d - 3.8) < 0.15, `${d} s ${r && r.error || ''}`);
     }
     // the window itself: the link's preview and timeline come first, then only the chosen part is downloaded
     const cutUi = async (page, s0, e0, how) => {
@@ -493,7 +493,7 @@ async function mediaTest() {
       const had = await mp.ev('tzt.mediaList().then(d => d.jobs.map(j => j.id))') || [];
       await mp.ev('mgo.click(), 1');
       await sleep(800);
-      const j = await poll(async () => { const x = await mp.ev(`tzt.mediaList().then(d => d.jobs.find(j => !${JSON.stringify(had)}.includes(j.id) && j.url === ${JSON.stringify(page)} && j.state !== 'running' && j.state !== 'trim'))`); return x || null; }, 120000, 700);
+      const j = await poll(async () => { const x = await mp.ev(`tzt.mediaList().then(d => d.jobs.find(j => !${JSON.stringify(had)}.includes(j.id) && j.url === ${JSON.stringify(page)} && j.state !== 'running'))`); return x || null; }, 120000, 700);
       return { ready, j, d: j && j.file ? probe(j.file) : 0, secs: ((Date.now() - t0) / 1000).toFixed(1), label: await mp.ev('mgoT.textContent') };
     };
     const c1 = await cutUi('http://127.0.0.1:8792/watch', 5.3, 9.1, 'exact');

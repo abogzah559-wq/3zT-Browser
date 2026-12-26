@@ -1,7 +1,5 @@
 'use strict';
-/* the trimming window, shared by the downloads page and the video downloader window.
-   Pages set trimHooks.done (refresh after saving) and trimHooks.err (error text). */
-const trimHooks = Object.assign({ done: () => {}, err: e => String(e || '') }, window.trimHooks || {});   // the page sets window.trimHooks before loading this file
+/* the trimming window of the downloads page (downloads.js) */
 const fileUrl = p => 'file:///' + String(p).replace(/\\/g, '/').split('/').map((s, i) => (i === 0 && /^[A-Za-z]:$/.test(s) ? s : encodeURIComponent(s))).join('/');
 (() => {
   const st = document.createElement('style'); st.textContent = `/* trimming */
@@ -30,11 +28,11 @@ const fileUrl = p => 'file:///' + String(p).replace(/\\/g, '/').split('/').map((
     <label><input type="radio" name="tm" value="exact"><span><span id="tmE"></span><small id="tmEs"></small></span></label>
   </div>
   <div class="mnote" id="tnote"></div>
-  <div class="tacts"><button id="tplay"></button><span class="gap"></span><button id="tcancel"></button><button id="twhole"></button><button class="pri" id="tsave"></button></div>
+  <div class="tacts"><button id="tplay"></button><span class="gap"></span><button id="tcancel"></button><button class="pri" id="tsave"></button></div>
 </div></div>`);
 })();
 /* ================= trimming ================= */
-let T = null;   // { file, jobId | listId, dur }
+let T = null;   // { file, listId, dur }
 const fmt = s => { s = Math.max(0, s || 0); const m = Math.floor(s / 60), x = s - m * 60; return (m >= 60 ? Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0') : m) + ':' + x.toFixed(1).padStart(4, '0'); };
 const parse = t => { const p = String(t).trim().split(':').map(Number); if (p.some(isNaN)) return NaN; return p.reduce((a, v) => a * 60 + v, 0); };
 // the chosen times in seconds are the real state; the sliders only show them
@@ -60,7 +58,6 @@ function openTrim(o) {
   $('tmEs').textContent = L('يعيد ترميز الفيديو بجودة عالية عشان يقص بالضبط. أبطأ، والملف يطلع MP4.', 'Re-encodes the video at high quality to cut exactly. Slower; the result is MP4.');
   $('tplay').textContent = L('▶ تشغيل المقطع', '▶ Play the part');
   $('tcancel').textContent = L('إلغاء', 'Cancel');
-  $('twhole').textContent = L('حفظ الفيديو كامل', 'Save the whole video'); $('twhole').hidden = !T.jobId;
   $('tsave').textContent = L('حفظ الجزء المحدد', 'Save this part');
   $('tnote').textContent = ''; $('tnote').className = 'mnote';
   $('ts').value = 0; $('te').value = 1000;
@@ -104,21 +101,20 @@ $('tv').addEventListener('seeking', () => {
 });
 const closeTrim = () => { $('tv').pause(); $('tv').removeAttribute('src'); $('tv').load(); $('trim').hidden = true; T = null; };
 $('tcancel').onclick = async () => {
-  if (T && T.busy) { if (T.jobId) await tzt.mediaCancel(T.jobId); else await tzt.mediaTrimCancel(T.listId); }
-  closeTrim(); trimHooks.done();
+  if (T && T.busy) await tzt.mediaTrimCancel(T.listId);
+  closeTrim(); load();
 };
-$('twhole').onclick = async () => { if (!T || !T.jobId) return; const id = T.jobId; closeTrim(); await tzt.mediaTrim(id, { whole: true }); trimHooks.done(); };
 $('tsave').onclick = async () => {
   if (!T) return;
   const { s, e } = tval(), exact = document.querySelector('input[name=tm]:checked').value === 'exact';
   if (!(e - s > 0.2)) { $('tnote').className = 'mnote bad'; $('tnote').textContent = L('اختر جزء أطول', 'Pick a longer part'); return; }
-  $('tsave').disabled = true; $('twhole').disabled = true; $('tnote').className = 'mnote'; $('tnote').textContent = L('أقص المقطع…', 'Trimming…');
+  $('tsave').disabled = true; $('tnote').className = 'mnote'; $('tnote').textContent = L('أقص المقطع…', 'Trimming…');
   T.busy = true; const cur = T;
-  const r = T.jobId ? await tzt.mediaTrim(T.jobId, { start: s, end: e, exact }) : await tzt.mediaTrimFile(T.listId, { start: s, end: e, exact });
-  cur.busy = false; $('tsave').disabled = false; $('twhole').disabled = false;
+  const r = await tzt.mediaTrimFile(T.listId, { start: s, end: e, exact });
+  cur.busy = false; $('tsave').disabled = false;
   if (T !== cur) return;   // cancelled meanwhile
-  if (r && r.error) { $('tnote').className = 'mnote bad'; $('tnote').textContent = trimHooks.err(r.error); return; }
-  closeTrim(); trimHooks.done();
+  if (r && r.error) { $('tnote').className = 'mnote bad'; $('tnote').textContent = r.error === 'cancelled' ? L('انلغى', 'Cancelled') : r.error; return; }
+  closeTrim(); load();
 };
 tzt.onTrimPct((id, pc) => { if (T && T.listId === id) $('tnote').textContent = L('أقص المقطع… ', 'Trimming… ') + Math.round(pc) + '%'; });
 
