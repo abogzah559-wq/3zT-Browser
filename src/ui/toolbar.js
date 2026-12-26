@@ -65,7 +65,7 @@ ui.on('page:state', p => {
   const langChanged = 'lang' in p && p.lang !== S.lang, tabChanged = 'activeId' in p, was = S.activeId;
   Object.assign(S, p);
   const d = document.documentElement;
-  d.lang = S.lang; d.dir = en() ? 'ltr' : 'rtl';
+  if (d.lang !== S.lang) { d.lang = S.lang; d.dir = en() ? 'ltr' : 'rtl'; }   // (written again, it makes the page work out the look of everything in it)
   const b = document.body.classList;
   b.toggle('newtab', S.isNewtab); b.toggle('web', !S.isNewtab); b.toggle('loading', S.loading);
   b.toggle('private', S.private); b.toggle('translated', S.translated);
