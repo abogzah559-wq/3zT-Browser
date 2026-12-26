@@ -52,6 +52,7 @@ class MediaEngine {
     this.infos = new Map();       // preview details kept for the download: id -> { file, dir, url, t, key }
     this.procs = new Set();
     this.asked = new Map();       // window -> its newest question about a link
+    this.half = new Set();        // files in your own folders that are not whole yet: they go if the browser closes
     this.tools = new Tools({ dir: path.join(opts.dir, 'tools'), packedDir: opts.packedDir, from: opts.toolsFrom, fetch: opts.fetch, run: (bin, a) => this.run(bin, a),
       log: (...a) => this.log(...a), changed: () => this.changed(null), quiet: opts.quiet });
   }
@@ -103,7 +104,7 @@ class MediaEngine {
     for (const j of this.jobs.values()) if (j.state === 'running') j.state = 'cancelled';   // (or its next way would start)
     for (const p of this.procs) this.killTree(p, true);
     this.procs.clear();
-    try { fs.rmSync(this.tmp, { recursive: true, force: true }); } catch (e) {}
+    for (const f of [this.tmp, ...this.half]) try { fs.rmSync(f, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 }); } catch (e) {}
   }
 
   /* ---------- helpers ---------- */
@@ -114,10 +115,13 @@ class MediaEngine {
     while (fs.existsSync(path.join(dir, n))) n = `${base} (${i++})${ext}`;
     return n;
   }
-  moveFile(src, dir, name) {
-    const dest = path.join(dir, this.freeName(dir, name));
-    try { fs.renameSync(src, dest); } catch (e) { fs.copyFileSync(src, dest); fs.rmSync(src, { force: true }); }
-    return dest;
+  /* to another disk it is copied, which takes a while: the browser goes on meanwhile, and the file gets its name when it is whole */
+  async moveFile(src, dir, name) {
+    const to = () => path.join(dir, this.freeName(dir, name));
+    try { const dest = to(); fs.renameSync(src, dest); return dest; } catch (e) {}
+    const part = path.join(dir, this.freeName(dir, name + '.part')); this.half.add(part);
+    try { await fs.promises.copyFile(src, part); const dest = to(); fs.renameSync(part, dest); return dest; }
+    finally { this.half.delete(part); fs.rmSync(part, { force: true }); }
   }
   cleanErr(e) {
     const s = String(e || '');
@@ -320,7 +324,9 @@ class MediaEngine {
     if (job.cut) name += ` (${clock(job.cut.s)}-${clock(job.cut.e)})`;
     name += path.extname(file);
     try { fs.rmSync(path.join(job.dir, 'cookies.txt'), { force: true }); } catch (e) {}
-    job.file = this.moveFile(file, this.outDir(), name); this.finished(job);
+    const saved = await this.moveFile(file, this.outDir(), name);
+    if (job.state !== 'running') { fs.rmSync(saved, { force: true }); return this.left(job); }   // (cancelled while it was copied)
+    job.file = saved; this.finished(job);
   }
   /* the tools in place for this job. No: they could not be fetched, or it was cancelled meanwhile */
   async ready(job) {
@@ -544,7 +550,7 @@ class MediaEngine {
     if (!job || job.state !== 'trim' || !job.temp || !fs.existsSync(job.temp)) throw new Error('expired');
     const name = path.basename(job.temp);
     if (whole) {
-      job.file = this.moveFile(job.temp, this.outDir(), name);
+      job.file = await this.moveFile(job.temp, this.outDir(), name);
     } else {
       job.state = 'running'; job.stage = 'trimming'; job.pct = 0; this.changed(job);
       const ext = exact && !AUD.test(name) ? '.mp4' : path.extname(name) || '.mp4';
@@ -569,8 +575,9 @@ class MediaEngine {
     await this.tools.ensure();
     const dir = path.dirname(src), name = path.basename(src), ext = exact && !AUD.test(name) ? '.mp4' : path.extname(name) || '.mp4';
     const dest = path.join(dir, this.freeName(dir, name.slice(0, name.length - path.extname(name).length) + ' (clip)' + ext));
+    this.half.add(dest);
     try { return await this.trimFile(src, +start, +end, !!exact, dest, onPct, owner); }
-    catch (e) { try { fs.rmSync(dest, { force: true }); } catch (x) {} throw e; }
+    catch (e) { try { fs.rmSync(dest, { force: true }); } catch (x) {} throw e; } finally { this.half.delete(dest); }
   }
 }
 

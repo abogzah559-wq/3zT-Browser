@@ -26,10 +26,11 @@ const names = !q.has('two') ? ['clip'] : at('-I') === '1' ? ['first'] : ['first'
 if (a.includes('-J')) { const [one, ...more] = names.map(title => ({ title, duration: 5, formats: [{ height: 720, vcodec: 'avc1', acodec: 'mp4a', url: 'https://x/', protocol: 'https' }] })); console.log(JSON.stringify({ ...(q.has('two') ? { _type: 'playlist', title: 'post', entries: [one, ...more] } : one), asked: url })); process.exit(0); }
 setTimeout(() => { for (const n of names) { const f = path.join(at('-P'), n + '.mp4'); fs.writeFileSync(f, 'video ' + (q.get('file') || ${v})); console.log('3ZTF ' + f); } }, q.has('slow') ? 2500 : 0);
 `;
-/* an FFmpeg that says of a file what is written in it */
+/* an FFmpeg that says of a file what is written in it, and is never done with cutting a "film" */
 const shell = `#!${process.execPath}
-const a = process.argv, about = require('fs').readFileSync(a.includes('-i') ? a[a.indexOf('-i') + 1] : a.at(-1), 'utf8').split(' ')[1], video = 'Stream #0:0: Video: h264', sound = 'Stream #0:1: Audio: aac';
-if (about === 'stuck') return setTimeout(() => {}, 9e4);
+const fs = require('fs'), a = process.argv, about = fs.readFileSync(a.includes('-i') ? a[a.indexOf('-i') + 1] : a.at(-1), 'utf8').split(' ')[1], video = 'Stream #0:0: Video: h264', sound = 'Stream #0:1: Audio: aac';
+if (a.includes('-progress')) fs.writeFileSync(a.at(-1), 'a part');
+if (about === 'stuck' || about === 'film') return setTimeout(() => {}, 9e4);
 if (about !== 'silent') console.error((({ nolength: ['Duration: N/A, start', video, sound], page: ['clip.mp4: Invalid data found when processing input'], nothing: ['Duration: 00:00:00.00, start', video], sound: ['Duration: 00:00:05.00, start', sound] })[about] || ['Duration: 00:00:05.00, start', video, sound]).join('\\n ')); process.exit(1);
 `;
 /* a gallery-dl: two photos, the second one much later if the link says "slow" */
@@ -110,6 +111,18 @@ const day = d => { const f = path.join(packed, 'yt-dlp'), t = Date.now() / 1000 
 put('yt-dlp', tool(4) + '//'); day(-3); m = engine(dir); await get(m, YT); c = how(calls()); ok('a setup made before the newest one was fetched does not bring an older one back', c === 'get v6', c); m.close();
 put('yt-dlp', tool(4)); day(0); m = engine(dir); await get(m, YT); await look(m); m.close(); calls();
 web.yt = tool(5); old(2 * 3600e3); m = engine(dir); i = await m.info({ url: YT + '&need=2', cookies: [], key: 7 }); ok('the preview works with what is there', i.title === 'clip' && web.asked >= 1); m.close();
+/* ---------- the way into your folder ---------- */
+{ m = engine(dir); const out = path.join(root, 'films'), real = [fs.renameSync, fs.promises.copyFile], film = path.join(root, 'film.mp4'), there = () => fs.readdirSync(out).sort().join(); fs.mkdirSync(out); m.o.outDir = () => out;
+  // (another disk: there a file cannot be renamed)
+  fs.writeFileSync(film, Buffer.alloc(3e8, 1)); fs.renameSync = (a, b) => { if (path.dirname(a) !== path.dirname(b)) throw Object.assign(new Error('EXDEV'), { code: 'EXDEV' }); real[0](a, b); };
+  let t = Date.now(); fs.copyFileSync(film, film + '2'); const still = Date.now() - t; let last = t = Date.now(), longest = 0; const tick = setInterval(() => { const now = Date.now(); longest = Math.max(longest, now - last); last = now; }, 5);
+  await sleep(50); const to = await m.moveFile(film, out, 'film.mp4'); await sleep(20); clearInterval(tick);
+  ok('a film goes to another disk while the browser goes on', to === path.join(out, 'film.mp4') && fs.statSync(to).size === 3e8 && there() === 'film.mp4' && longest < still / 2, `${there()}, nothing else ran for ${longest} ms; copying takes ${still} ms`);
+  fs.writeFileSync(to, 'video film'); fs.promises.copyFile = async (a, b) => { fs.writeFileSync(b, 'half'); await sleep(700); };
+  const id = (await m.startVideo({ url: YT, cookies: [] })).id; for (let n = 0; n < 200 && !/part/.test(there()); n++) await sleep(20); const during = there(); m.cancel(id); await sleep(900);
+  ok('cancelled while it is copied: nothing of it is left there', during === 'clip.mp4.part,film.mp4' && there() === 'film.mp4' && m.get(id).state === 'cancelled', `${during} | ${there()} | ${m.get(id).state}`);
+  await m.startVideo({ url: YT, cookies: [] }); m.trimExisting(to, { start: 1, end: 3 }).catch(() => {}); for (let n = 0; n < 200 && there().split(',').length < 3; n++) await sleep(20); const two = there(); m.close(); ok('the browser closes meanwhile, and while a film is cut: the same', two === 'clip.mp4.part,film (clip).mp4,film.mp4' && there() === 'film.mp4', `${two} | ${there()}`);
+  [fs.renameSync, fs.promises.copyFile] = real; calls(); }
 /* ---------- what came is looked at ---------- */
 m = engine(dir); const kept = async (file, o) => { const j = await get(m, `${YT}&file=${file}`, o); return j.state === 'done' && fs.existsSync(j.file) ? 'kept' : j.error; };
 ok('a video that does not say how long it is is kept', await kept('nolength') === 'kept'); ok('so is one FFmpeg says nothing about: the download is trusted then', await kept('silent') === 'kept');
