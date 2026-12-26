@@ -164,5 +164,10 @@ const inChrome = (u, m, version, more, files) => put(path.join(u.chrome, 'Extens
   ok('a copy from before 0.22.0 is brought to the names of now, and is still updated', !/zeus/.test(all + JSON.stringify(w) + read(path.join(was, 'p.html'))) && w.update_url === UPDATES && /sw\/main\.mjs['"];$/.test(read(path.join(was, w.background.service_worker)).trim()), all);
   ok("no extension's scripts run in the store's page", (m().content_scripts[0].exclude_matches || []).join() === STORE + '/*'); }
 
+/* ---------- links and files from Windows, and an update being installed ---------- */
+{ const u = user(); await once(u); const { urlFromArgv } = require('../src/default-browser.js'), miss = ['a.html', 'a.HTM', 'a.shtml', 'a.xhtml', 'a.pdf', 'a.mhtml'].filter(f => { const p = path.join(tmp, f); fs.writeFileSync(p, ''); return !/^file:/.test(urlFromArgv(['3zT.exe', p])); }); ok('every kind of file 3zT is registered for opens', !miss.length, miss.join()); }
+{ const { waitIfInstalling } = require('../src/installing.js'), dir = put(path.join(tmp, 'updates'), {}), was = process.platform, set = v => Object.defineProperty(process, 'platform', { value: v, configurable: true }), at = ms => { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'installing.lock'), String(Date.now() + ms)); return waitIfInstalling(dir); };
+  let v; set('win32'); try { v = [at(-1000), at(-600000), at(600000)].join(); } finally { set(was); } ok('an update being installed is waited for, but not a mark from long ago or from a clock that was wrong', v === 'true,false,false', v); }
+
 fs.rmSync(tmp, { recursive: true, force: true });
 process.exit(report('extensions'));

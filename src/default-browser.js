@@ -15,7 +15,7 @@ function urlFromArgv(argv) {
   for (const a of argv.slice(1)) {
     if (!a || a.startsWith('-')) continue;
     if (/^(https?|ftp|file):/i.test(a)) return a;
-    if (/\.(html?|xhtml|pdf|svg|webp|mht(ml)?)$/i.test(a) && fs.existsSync(a)) return pathToFileURL(a).href;
+    if (/\.([sx]?html?|pdf|svg|webp|mht(ml)?)$/i.test(a) && fs.existsSync(a)) return pathToFileURL(a).href;
   }
   return '';
 }

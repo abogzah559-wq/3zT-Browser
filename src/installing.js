@@ -25,7 +25,7 @@ function waitIfInstalling(dir) {
   if (process.platform !== 'win32') return false;
   const lock = path.join(dir, 'installing.lock');
   let at = 0; try { at = +fs.readFileSync(lock, 'utf8') || fs.statSync(lock).mtimeMs; } catch (e) { return false; }
-  if (Date.now() - at > 3 * 60 * 1000) { try { fs.unlinkSync(lock); } catch (e) {} return false; }   // stale
+  if (Math.abs(Date.now() - at) > 3 * 60 * 1000) { try { fs.unlinkSync(lock); } catch (e) {} return false; }   // stale (or from a clock that was wrong)
   try { fs.writeFileSync(path.join(dir, 'relaunch.flag'), process.argv.slice(1).map(quoteArg).join(' ')); } catch (e) { return false; }
   return true;
 }
