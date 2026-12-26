@@ -125,34 +125,52 @@ const ICON = {
   folder: '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
   retry: '<svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 3-6.2"/><path d="M4 4v5h5"/></svg>'
 };
+/* A row is made anew only when more changed than its words, its bar and the photos you picked: a button that is being
+   pressed stays under the mouse, and the photos of a post stay where you scrolled them */
+const rows = new Map();   // job id -> { html, el }
 function drawJobs() {
-  let h = '';
-  for (const j of M.jobs.slice(0, 3)) {   // the last three; everything finished is also in the browser's downloads list
+  // the last three, and older ones that still run or have photos to pick from; every other one is in the browser's downloads list
+  const list = M.jobs.filter((j, i) => i < 3 || j.state === 'running' || (j.kind === 'images' && j.state === 'done'));
+  for (const [id, r] of rows) if (!list.some(j => j.id === id)) { r.el.remove(); rows.delete(id); }
+  list.forEach((j, i) => {
     const m = meta.get(j.id) || {};
     const bad = j.state === 'error', ind = j.state === 'running' && (j.kind === 'images' || j.stage === 'tools' || j.stage === 'preparing' || j.stage === 'finishing' || !j.pct);
     const gal = j.kind === 'images' && j.state === 'done';
-    h += `<div class="job${gal ? ' wide' : ''}" data-j="${esc(j.id)}">
+    const html = `<div class="job${gal ? ' wide' : ''}" data-j="${esc(j.id)}">
       <div class="th"${m.thumb ? ` style="background-image:url(&quot;${esc(cssUrl(m.thumb))}&quot;)"` : ''}></div>
       <div class="tx"><div class="nm" title="${esc(j.url)}">${esc(m.title || j.title || j.name || j.url)}</div>
-        <div class="st${bad ? ' bad' : j.state === 'done' ? ' ok' : ''}">${esc(jobText(j))}</div>
-        ${j.state === 'running' || j.state === 'trim' ? `<div class="pb${ind ? ' ind' : ''}"><i style="--p:${j.pct / 100}"></i></div>` : ''}</div>
-      <div class="acts">${j.state === 'running' || j.state === 'trim' ? `<button data-m="cancel" title="${L('إلغاء', 'Cancel')}">${ICON.x}</button>` : ''}
+        <div class="st${bad ? ' bad' : j.state === 'done' ? ' ok' : ''}"></div>
+        ${j.state === 'running' ? `<div class="pb${ind ? ' ind' : ''}"><i></i></div>` : ''}</div>
+      <div class="acts">${j.state === 'running' ? `<button data-m="cancel" title="${L('إلغاء', 'Cancel')}">${ICON.x}</button>` : ''}
         ${j.state === 'done' && j.file ? `<button data-m="show">${ICON.folder}${L('عرض في المجلد', 'Show in folder')}</button>` : ''}
         ${bad || j.state === 'cancelled' ? `<button data-m="retry">${ICON.retry}${L('إعادة المحاولة', 'Retry')}</button>` : ''}</div>
       ${gal ? gallery(j) : ''}</div>`;
-  }
-  $('mjobs').innerHTML = h;
+    let r = rows.get(j.id);
+    if (!r || r.html !== html) {
+      const t = document.createElement('template'); t.innerHTML = html;
+      const el = t.content.firstChild;
+      if (r) r.el.replaceWith(el); else $('mjobs').insertBefore(el, $('mjobs').children[i] || null);
+      rows.set(j.id, r = { html, el });
+    }
+    const part = s => r.el.querySelector(s), bar = part('.pb i');
+    part('.st').textContent = jobText(j);
+    if (bar) bar.style.setProperty('--p', j.pct / 100);
+    if (gal) {
+      const sel = msel.get(j.id);
+      for (const t of r.el.querySelectorAll('.tile')) t.classList.toggle('on', sel.has(+t.dataset.i));
+      part('.pri').textContent = `${L('حفظ المحدد', 'Save selected')} (${sel.size})`;
+    }
+  });
 }
 function gallery(j) {
-  const sel = msel.get(j.id) || new Set((j.items || []).filter(x => x.type === 'image').map(x => x.i));
-  msel.set(j.id, sel);
+  if (!msel.has(j.id)) msel.set(j.id, new Set(j.items.filter(x => x.type === 'image').map(x => x.i)));
   let h = '<div class="gal">';
   for (const it of j.items) {
     const u = fileUrl(it.file);
     const inner = it.type === 'image' ? `<img loading="lazy" src="${esc(u)}" alt="">` : it.type === 'video' ? `<video muted preload="metadata" src="${esc(u)}#t=0.1"></video><span class="tag">${L('فيديو', 'video')}</span>` : `<span class="tag">${esc(it.name.split('.').pop())}</span>`;
-    h += `<div class="tile${sel.has(it.i) ? ' on' : ''}" data-i="${it.i}">${inner}<span class="ck">✓</span></div>`;
+    h += `<div class="tile" data-i="${it.i}">${inner}<span class="ck">✓</span></div>`;
   }
-  return h + `</div><div class="galbar"><button data-m="all">${L('تحديد الكل', 'Select all')}</button><button data-m="none">${L('إلغاء التحديد', 'Select none')}</button><span class="sp"></span><button class="pri" data-m="save">${L('حفظ المحدد', 'Save selected')} (${sel.size})</button></div>`;
+  return h + `</div><div class="galbar"><button data-m="all">${L('تحديد الكل', 'Select all')}</button><button data-m="none">${L('إلغاء التحديد', 'Select none')}</button><span class="sp"></span><button class="pri" data-m="save"></button></div>`;
 }
 
 /* ---------- the link's preview ---------- */
