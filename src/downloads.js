@@ -12,6 +12,7 @@
 const fs = require('fs');
 const path = require('path');
 const { makeStore } = require('./store');
+const { copy } = require('./files');
 const { pickName } = require('./dlnames');
 
 /* aria2 stopped because the disk was full or refused: its notes then count parts that never got there, so what it has is
@@ -202,7 +203,7 @@ class DownloadManager {
       own.part = this.free(rec.path + '.part', rec.id);
       Object.assign(rec, { ariaUrl: uri, referrer: opts.referrer || '', ua: opts.ses.getUserAgent() });
       // the save window was open for a while: what came meanwhile is not fetched a second time
-      let had = 0; if (item.getReceivedBytes() > 2 << 20) try { await fs.promises.copyFile(rec.path, own.part); had = fs.statSync(own.part).size; } catch (e) {}
+      let had = 0; if (item.getReceivedBytes() > 2 << 20) try { await copy(rec.path, own.part); had = fs.statSync(own.part).size; } catch (e) {}
       gid = await this.aria.call('addUri', [uri], { ...this.ariaOptions(rec, await this.cookieFor(opts.ses, uri), proxy, own.part), ...(had ? AS_IT_IS : {}) });
       for (let i = 0; i < 60; i++) {   // up to 15 s for the first bytes
         await new Promise(r => setTimeout(r, 250));

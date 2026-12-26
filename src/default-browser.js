@@ -7,6 +7,7 @@ const fs = require('fs');
 const { pathToFileURL } = require('url');
 const { settings } = require('./settings');
 const PROFILE = require('./profile');
+const { ofWindows } = require('./files');
 
 let changed = () => {};
 
@@ -22,7 +23,7 @@ function urlFromArgv(argv) {
 const PROGID = '3zTBrowserHTML', APPKEY = 'Software\\Clients\\StartMenuInternet\\3zT Browser';
 function reg(args) {
   const { spawn } = require('child_process');
-  return new Promise(res => { try { const p = spawn('reg', args, { windowsHide: true }); let out = ''; p.stdout.on('data', d => out += d); p.on('close', c => res(c === 0 ? out : null)); p.on('error', () => res(null)); } catch (e) { res(null); } });
+  return new Promise(res => { try { const p = spawn(ofWindows('reg.exe'), args, { windowsHide: true }); let out = ''; p.stdout.on('data', d => out += d); p.on('close', c => res(c === 0 ? out : null)); p.on('error', () => res(null)); } catch (e) { res(null); } });
 }
 // tell Windows we are a browser (current user only, no admin needed)
 async function registerBrowser() {

@@ -11,10 +11,10 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { pipeline } = require('stream/promises');
+const { ofWindows } = require('../files');
 
 const isWin = process.platform === 'win32';
 const exe = n => n + (isWin ? '.exe' : '');
-const ofWindows = f => path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', f);   // (never by its bare name)
 const MINE = /^(yt-dlp|gallery-dl)-[0-9a-f]{8}(\.exe)?$/;   // the name of a newer one
 const DAY = 24 * 3600e3, HOUR = 3600e3, SOON = 5 * 60e3;
 const FROM = {
@@ -171,4 +171,4 @@ class Tools {
   }
 }
 
-module.exports = { Tools, exe, ofWindows, DAY, HOUR };
+module.exports = { Tools, exe, DAY, HOUR };

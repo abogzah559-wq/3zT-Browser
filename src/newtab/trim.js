@@ -1,6 +1,5 @@
 'use strict';
 /* the trimming window of the downloads page (downloads.js) */
-const fileUrl = p => 'file:///' + String(p).replace(/\\/g, '/').split('/').map((s, i) => (i === 0 && /^[A-Za-z]:$/.test(s) ? s : encodeURIComponent(s))).join('/');
 (() => {
   const st = document.createElement('style'); st.textContent = `/* trimming */
 #trim{position:fixed;inset:0;background:var(--shade);display:grid;place-items:center;z-index:10}
@@ -33,7 +32,6 @@ const fileUrl = p => 'file:///' + String(p).replace(/\\/g, '/').split('/').map((
 })();
 /* ================= trimming ================= */
 let T = null;   // { file, listId, dur }
-const fmt = s => { s = Math.max(0, s || 0); const m = Math.floor(s / 60), x = s - m * 60; return (m >= 60 ? Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0') : m) + ':' + x.toFixed(1).padStart(4, '0'); };
 // (١:٣٠٫٥ is what an Arabic keyboard types for 1:30.5)
 const parse = t => t.replace(/[٠-٩۰-۹]/g, d => d.charCodeAt() & 15).replace('٫', '.').split(':').reduce((a, v) => a * 60 + (v.trim() ? +v : NaN), 0);
 // the chosen times in seconds are the real state; the sliders only show them

@@ -14,7 +14,8 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const { spawn, execFile, execFileSync } = require('child_process');
-const { Tools, exe, ofWindows, DAY, HOUR } = require('./tools');
+const { Tools, exe, DAY, HOUR } = require('./tools');
+const { copy, ofWindows } = require('../files');
 
 const isWin = process.platform === 'win32';
 const QUALITIES = ['best', '2160', '1440', '1080', '720', '480', '360'];
@@ -123,7 +124,7 @@ class MediaEngine {
     const to = () => path.join(dir, this.freeName(dir, name));
     try { const dest = to(); fs.renameSync(src, dest); return dest; } catch (e) {}
     const part = path.join(dir, this.freeName(dir, name + '.part')); this.half.add(part);
-    try { await fs.promises.copyFile(src, part); const dest = to(); fs.renameSync(part, dest); return dest; }
+    try { await copy(src, part); const dest = to(); fs.renameSync(part, dest); return dest; }
     finally { this.half.delete(part); fs.rmSync(part, { force: true }); }
   }
   cleanErr(e) {

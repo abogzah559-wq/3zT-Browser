@@ -3,7 +3,6 @@
    a link -> its picture, title, length and a light preview -> pick the part on the timeline (optional) -> download
    (video, MP3 or the photos of a post). Closing the window stops everything it started and forgets the list. */
 const cssUrl = u => String(u).replace(/["\\\n\r()]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'));   // safe inside url("…")
-const fileUrl = p => 'file:///' + String(p).replace(/\\/g, '/').split('/').map((s, i) => (i === 0 && /^[A-Za-z]:$/.test(s) ? s : encodeURIComponent(s))).join('/');
 
 let info = null, infoSeq = 0;                 // what is at the link: { url, loading, title, thumbnail, duration, preview, infoId, ... }
 let cut = { s: 0, e: 0 };                     // the chosen part, in seconds (e = 0 means "to the end")
@@ -14,7 +13,6 @@ const isPhotoLink = u => /tiktok\.com\/.*\/photo\//i.test(u);
 const isFeed = u => /tiktok\.com\/?([a-z]{2}(-[A-Z]{2})?)?\/?(\?.*)?$/i.test(u) || /tiktok\.com\/(foryou|following|explore)/i.test(u);
 
 /* ---------- time ---------- */
-const fmt = s => { s = Math.round(Math.max(0, +s || 0) * 10) / 10; const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + x.toFixed(1).padStart(4, '0'); };
 const fmtShort = s => fmt(Math.round(+s || 0)).slice(0, -2);
 const dur = () => (info && info.duration > 0 && isFinite(info.duration) ? info.duration : 0);
 const end = () => (cut.e > 0 ? cut.e : dur());

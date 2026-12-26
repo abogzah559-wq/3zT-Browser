@@ -359,7 +359,7 @@ async function downloads() {
       await dp.ev(`tzt.dlAct(${JSON.stringify(bs.id)}, 'cancel')`);
       const c = await poll(async () => { const f = await full(bs.id); return f.state === 'cancelled' ? f : null; }, 10000);
       await sleep(800);
-      ok('cancelling an aria2 download removes its partial files', !!c && !!bs.part && !fs.existsSync(bs.part) && !fs.existsSync(bs.part + '.aria2'), c ? bs.part : 'not cancelled');
+      ok('cancelling an aria2 download removes its partial files', !!c && !!bs.part && !fs.existsSync(bs.part) && !fs.existsSync(bs.part + '.aria2'), c ? bs.part : `not cancelled: ${JSON.stringify(await full(bs.id))}`.slice(0, 400));
     } else { ok('pausing and resuming an aria2 download', false, pr); ok('cancelling an aria2 download removes its partial files', false, pr); }
     // the same name again while aria2 still has the first one (its file is not on disk yet, only the part beside it)
     await page.ev(`bigDl('/twice'), 1`, true);
