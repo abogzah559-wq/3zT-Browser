@@ -67,6 +67,13 @@ for (const m of ['writeFileSync', 'appendFileSync', 'renameSync', 'copyFileSync'
   fs[m] = (f, data, ...rest) => { const t = now(); try { return orig(f, data, ...rest); } finally { if (typeof f === 'string') c.writes.push({ m, file: path.basename(f), bytes: m.endsWith('FileSync') && data && data.length || 0, ms: now() - t, t: Date.now() }); } };
 }
 
+/* files of the profile another program holds (TZT_HELD=name,name): they cannot be read */
+if (process.env.TZT_HELD) {
+  const of = process.env.TZT_HELD.split(','), no = f => typeof f === 'string' && of.includes(path.basename(f)) && path.resolve(path.dirname(f)) === path.resolve(process.env.TZT_PROFILE);
+  const busy = f => Object.assign(new Error('EBUSY: resource busy or locked, open ' + f), { code: 'EBUSY' }), sync = fs.readFileSync, one = fs.promises.readFile;
+  fs.readFileSync = (f, ...a) => { if (no(f)) throw busy(f); return sync(f, ...a); }; fs.promises.readFile = async (f, ...a) => { if (no(f)) throw busy(f); return one(f, ...a); };
+}
+
 /* timers and observers of the page scripts: counted inside the preload, asked for when read */
 const PRELOAD = `(() => { const n = {}; globalThis.__probe = n; const hit = k => { const key = (document.hidden ? 'hidden ' : 'visible ') + k; n[key] = (n[key] || 0) + 1; };
   const where = () => { const l = (new Error().stack || '').split('\\n')[3] || ''; return (/:(\\d+):\\d+\\)?$/.exec(l) || [])[1] || '?'; };
@@ -144,6 +151,10 @@ const DO = {
   },
   heap: q => { global.gc && global.gc(); return { file: v8.writeHeapSnapshot(q.get('file')) }; },
   windows: () => ({ windows: BaseWindow.getAllWindows().map(w => ({ visible: w.isVisible(), bounds: w.getBounds(), title: w.getTitle() })), contents: webContents.getAllWebContents().map(w => ({ type: w.getType(), pid: w.getOSProcessId(), url: w.getURL().slice(0, 160) })) }),
+  // what Windows tells every window when it shuts down (what=query-session-end | session-end). end=1: and it ends the browser there
+  shutdown: q => { for (const w of BaseWindow.getAllWindows()) w.emit(q.get('what'), { preventDefault() {} }); if (q.get('end')) process.kill(process.pid, 'SIGKILL'); return {}; },
+  // what the browser goes through when it closes is written into this file
+  closing: q => { for (const k of ['before-quit', 'will-quit', 'quit']) app.on(k, () => fs.appendFileSync(q.get('file'), k + ' ')); return {}; },
   choose: q => { choose.open = q.get('open') || ''; choose.save = q.get('save') || ''; return {}; },
   // every window and page as it is now, and what the system was asked for
   state: () => ({ asked, windows: BaseWindow.getAllWindows().filter(w => w.isVisible() || w.isMinimized()).map(w => ({ id: w.id, bounds: w.getBounds(), full: w.isFullScreen(), max: w.isMaximized(), min: w.isMinimized(), focused: w.isFocused() })),

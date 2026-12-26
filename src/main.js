@@ -234,6 +234,7 @@ class Win {
     w.on('close', () => {
       if (!quitting && wins.length === 1) { quitting = true; saveSession(); }
     });
+    onShutdown(w);
     w.on('closed', () => {
       this.bar.stop(); MENUS.gone(this);
       for (const q of (this.permQueue || []).slice()) { clearTimeout(q.timer); q.resolve({ choice: 'ignore', pick: null }); }
@@ -2032,11 +2033,14 @@ app.on('second-instance', (e, argv) => {
   if (w.win.isMinimized()) w.win.restore();
   w.win.focus();
 });
-function saveAll() {
-  if (!quitting) { quitting = true; saveSession(); }
+function saveAll(last = true) {
+  if (!quitting) { quitting = last; saveSession(); }
   REQ.flush();
   for (const s of stores()) s.end();
 }
+/* Windows shuts down or signs out: nothing is closed then, the browser just ends. (Asked first, and it may still go on) */
+function onShutdown(w) { w.on('query-session-end', () => saveAll(false)); w.on('session-end', () => saveAll()); }
+app.on('browser-window-created', (e, w) => onShutdown(w));
 /* open again once this copy has closed (without the link it was started with: that is a tab now) */
 const relaunch = () => app.relaunch({ args: process.argv.slice(1).filter(a => !WINDOWS.urlFromArgv(['', a])) });
 let ariaClosing = false, restarting = false;
