@@ -96,7 +96,7 @@ body.loading #icoReload{display:none}
 #incog{flex:none;display:grid;place-items:center;width:28px;height:28px;border-radius:var(--round);background:var(--soft);color:var(--accent)}
 #incog svg{width:16px;height:16px}
 
-#omni{position:relative;flex:1;min-width:min(240px,45%);height:30px;display:flex;align-items:center;gap:2px;margin:0 4px;padding:0 2px;border-radius:var(--round);background:var(--glass);border:1px solid transparent}
+#omni{position:relative;flex:1 1 240px;min-width:0;height:30px;display:flex;align-items:center;gap:2px;margin:0 4px;padding:0 2px;border-radius:var(--round);background:var(--glass);border:1px solid transparent}
 #omni:focus-within{border-color:var(--accent)}
 #act #icoTr{display:none}
 body.isweb #act #icoTr{display:block}
@@ -188,7 +188,7 @@ ul.notes li{margin:2px 0}
 
 /* pinned extensions */
 /* (in a narrow window the last ones wait in the list of extensions: the address needs the room) */
-#pins{display:flex;flex-wrap:wrap;gap:1px;height:32px;min-width:0;overflow:hidden}
+#pins{display:flex;flex-shrink:999;flex-wrap:wrap;gap:1px;height:32px;min-width:0;overflow:hidden}
 #pins:empty{display:none}
 #pins .ib img{width:18px;height:18px}
 

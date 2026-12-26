@@ -96,6 +96,8 @@ if (ONLY.includes('sleep')) {
 if (ONLY.includes('login')) {
   const b = await start(side, 'login'), inside = async () => (await b.tabs()).includes('inside');
   await b.go(w.base + '/router'); let q = await b.asks(); ok('a page that wants a name and a password: they are asked for, with its address', /Sign in to 127\.0\.0\.1:\d+/.test(q) && /not encrypted/.test(q) && !/wrong/.test(q), q || 'no question');
+  const high = () => b.bar.ev('innerHeight'), at = async s => JSON.parse(await b.bar.ev(`(r => JSON.stringify([r.x + r.width / 2, r.y + r.height / 2]))(document.querySelector('${s}').getBoundingClientRect())`)), was = await high(), then = [];
+  for (const s of ['#menuBtn', '#menuBtn', '.tab.on .tt']) { await click(b.bar, ...await at(s)); await sleep(500); then.push(await high()); } ok('  the menu opened and closed, its own tab pressed: the question can still be seen', was > 400 && then.every(h => h === was) && !!await b.asks(1), `${was}: ${then}`);
   await b.answer(true, ['admin', 'no']); await sleep(400); q = await b.asks(); ok('wrong ones: it says so and asks again', /is wrong/.test(q), q);
   await b.answer(true, ['admin', 'secret']); ok('right ones: the page is there', await until(inside)); await b.go(w.base + '/router?2'); await sleep(900); ok('and it is not asked about again', !await b.asks(1) && (await b.tabs()).filter(t => t === 'inside').length === 2);
   const logs = JSON.stringify([b.read('settings.json'), b.read('session.json')]); ok('they are kept nowhere', !/secret|admin/.test(logs)); await b.stop();

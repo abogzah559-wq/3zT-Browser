@@ -407,7 +407,7 @@ async function renderTabSearch(d) {
 
 /* ---------- menus ---------- */
 let openKind = null;
-function expand(on) { ui.send('ui:expand', on ? true : permOn ? permHeight() : (toastOn ? stripH + 80 : false)); }
+function expand(on) { ui.send('ui:expand', on || (permOn ? permQ.type !== 'ask' || permHeight() : toastOn && stripH + 80)); }   // (a question about the whole page covers all of it)
 /* the note under the mouse (tip.js): the bar's layer grows by its height, unless it is larger already */
 function tipRoom(h) {
   if (!openKind && !permOn && !toastOn && !pvShown) ui.send('ui:expand', h ? stripH + h : false);
@@ -787,7 +787,7 @@ ui.on('pw-offer', o => {
      ...(o.update ? [] : [{ label: L('أبداً لهذا الموقع', 'Never for this site'), alt: true, fn: () => answer('never') }])],
     { sub: `${o.username || L('(بدون اسم مستخدم)', '(no username)')} · ${o.host}`, ms: 20000 });
 });
-function hideToast() { $('toast').hidden = true; toastOn = false; if (!openKind) ui.send('ui:expand', permOn ? permHeight() : false); }
+function hideToast() { $('toast').hidden = true; toastOn = false; permFit(); }
 /* after a silent update: a calm green note for 3 seconds, "Details" shows what changed */
 let updateInfo = null;
 ui.on('updated', u => {
@@ -841,7 +841,7 @@ const pIco = (k, off) => `<svg viewBox="0 0 24 24">${PK[k] ? PK[k][2] : ''}${off
 var permQ = null, permOn = false, permT = 0, permChanged = false;   // var: used by expand() above
 const PERM_MS = 6000;               // long enough to read, short enough not to get in the way
 function permHeight() { const e = $('perm'); return Math.ceil(e.getBoundingClientRect().bottom + 14); }
-function permFit() { if (openKind) return; ui.send('ui:expand', permOn ? (permQ && permQ.type !== 'ask' ? true : permHeight()) : (toastOn ? stripH + 80 : false)); }
+function permFit() { if (!openKind) expand(false); }
 function permAnswer(choice, pick) {
   if (!permQ) return;
   ui.send('perm:answer', { id: permQ.id, choice, pick });
