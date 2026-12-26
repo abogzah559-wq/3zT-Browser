@@ -46,8 +46,8 @@ def shot(file):
 BUTTONS = {'left': ((2, 4, 0), 1), 'back': ((0x80, 0x100, 1), 8), 'forward': ((0x80, 0x100, 2), 9)}   # Windows: down, up, which; X11
 
 
-def mouse(x, y, press=None, to=None):
-    """to the place; press: the button that is pressed there, and let go (there, or at `to`)"""
+def mouse(x, y, press=None, to=None, key=None):
+    """to the place; press: the button that is pressed there, and let go (there, or at `to`); key: pressed at `to`, before that"""
     if WIN:
         u32 = ctypes.WinDLL('user32')
         u32.SetProcessDPIAware()
@@ -76,6 +76,9 @@ def mouse(x, y, press=None, to=None):
             time.sleep(.05)
             move(x + (to[0] - x) * i // 12, y + (to[1] - y) * i // 12)
         time.sleep(.3 if to else .05)
+        if key:
+            hold([key], lambda: None)
+            time.sleep(.3)
         button(1)
 
 
@@ -174,6 +177,6 @@ elif cmd == 'wheel':
 elif cmd == 'keys':
     hold(args[0].split('+'), lambda: time.sleep(float(args[1]) if len(args) > 1 else 0))
 elif cmd == 'pull':
-    mouse(int(args[0]), int(args[1]), 'left', (int(args[2]), int(args[3])))
+    mouse(int(args[0]), int(args[1]), 'left', (int(args[2]), int(args[3])), *args[4:])
 else:
     mouse(int(args[0]), int(args[1]), (args[2] if len(args) > 2 else 'left') if cmd == 'press' else None)

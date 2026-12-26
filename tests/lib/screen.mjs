@@ -1,9 +1,11 @@
 // Pictures of the whole screen and what changed on them, and the real mouse (screen.py).
 import fs from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { pixels } from './png.mjs';
 
 export const system = (...a) => execFileSync(process.platform === 'win32' ? 'python' : 'python3', ['tests/lib/screen.py', ...a.map(String)], { encoding: 'utf8' }).trim();
+/* a pull, while the test goes on looking */
+export const pull = (...a) => new Promise((done, fail) => execFile(process.platform === 'win32' ? 'python' : 'python3', ['tests/lib/screen.py', 'pull', ...a.map(String)], e => (e ? fail(e) : done())));
 export const picture = file => { system('shot', file); return pixels(fs.readFileSync(file)); };
 
 export const light = c => { const [r, g, b] = c.map(v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b; };

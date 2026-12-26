@@ -9,7 +9,7 @@ import path from 'node:path';
 import { sleep, poll, launch, connect, profileDir } from './lib/browser.mjs';
 import { makeProfile } from './lib/profiles.mjs';
 import { sidesOf, probe } from './lib/sides.mjs';
-import { system } from './lib/screen.mjs';
+import { pull, system } from './lib/screen.mjs';
 import { ok, report } from './lib/report.mjs';
 
 const [side] = sidesOf([process.argv[2]]), WIN = process.platform === 'win32', ONLY = process.env.ONLY || '', rows = [];
@@ -148,7 +148,6 @@ const LINES = async () => {
   await row('Ctrl+Shift+Delete', 'where the history is deleted (settings)', async () => { await key1('Ctrl+Shift+Delete'); return yes(await wait(async () => /settings/.test((await active()).url)), await active()); });
   await row('Alt+Shift+T', 'the first button of the bar', async () => { await key1('Alt+Shift+T'); await sleep(150); const f = await focusOn(); return yes(f === 'back' || f === 'reload', f); });
   await row('F10', 'the last button of the bar', async () => { await key1('F10'); return yes(await wait(async () => (await focusOn()) === 'menuBtn', 1500), await focusOn()); });
-  await row('Escape while a tab is pulled out', 'the tab is back in its place', async () => { const id = (await S('tabs'))[1].id; await bar(`ui.send('tab:dragout', { id: ${id}, offX: 300 }), 1`); const c = await wait(newBar); if (!c) return 'it has no window'; await sleep(400); await key(c, 'Escape'); return yes(await wait(async () => (await windows()).length === 1 && (await others()).join() === '/a,/b,/c' && (await is('/b')), 2500), [(await windows()).length, await others()]); });
   await row('F6', 'the address bar, and back to the page', async () => { await key1('F6'); const a = await wait(async () => (await focusOn()) === 'addr'); await key(tb, 'F6'); return yes(a && await wait(() => page.ev('document.hasFocus()'), 1500), await focusOn()); });
   await row('Ctrl+F6', 'the page has the keyboard', async () => { await bar(`addr.focus(), 1`); await key(tb, 'Ctrl+F6'); return yes(await wait(() => page.ev('document.hasFocus()'), 1500), await focusOn()); });
   for (const k of ['Ctrl+F', 'F3']) await row(k, 'search in the page', async () => { await key1(k); return yes(await wait(async () => (await focusOn()) === 'findq', 1500), await focusOn()); });
@@ -216,6 +215,8 @@ const LINES = async () => {
   await row('a link pulled onto a tab, with the real mouse', 'opens in that tab', async () => {
     const id = (await S('tabs'))[2].id, [x, y] = await middle(page, '#link'), [tx, ty] = await middle(tb, `.tab[data-id="${id}"]`); system('pull', ...(await place(x, y + 96)), ...(await place(tx, ty))); return yes(await wait(async () => (await S('tabs')).find(t => t.id === id).url === SITE + '/other', 2500), await others());
   });
+  // (the real mouse holds it: without a pressed button the new window ends the move at the first word of the mouse)
+  await row('Escape while a tab is pulled out', 'the tab is back in its place', async () => { const [x, y] = await middle(tb, `.tab[data-id="${(await S('tabs'))[1].id}"]`); let most = 1, on = true; const look = (async () => { while (on) { most = Math.max(most, (await windows()).length); await sleep(30); } })(); await pull(...(await place(x, y)), ...(await place(x, y + 260)), 'escape'); on = false; await look; return yes(most === 2 && await wait(async () => (await windows()).length === 1 && (await others()).join() === '/a,/b,/c' && (await is('/b')), 2500), [most, (await windows()).length, await others()]); });
   await row("the mouse's own buttons, the real ones", 'back and forward', async () => { await onto('#link', '/other'); await wait(async () => !(await S('loading'))); system('press', ...(await spot()), 'back'); const a = await is('/b'); await sleep(300); system('press', ...(await spot()), 'forward'); return yes(a && await is('/other'), await others()); });
   await row('the star pressed, then Page Down', 'the page has the keyboard again', async () => { const star = await place(...(await middle(tb, '#star'))); system('press', ...star); const lit = await wait(() => S('bookmarked')); system('press', ...star); await wait(async () => !(await S('bookmarked'))); return yes(lit && await wait(() => page.ev('document.hasFocus()'), 1500), await focusOn()); });
 
