@@ -18,7 +18,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), '3zt-tools-')), says = path.j
 const tool = v => `#!${process.execPath}
 const fs = require('fs'), path = require('path'), a = process.argv.slice(2), at = n => a[a.indexOf(n) + 1], url = a.includes('--') ? a.at(-1) : JSON.parse(fs.readFileSync(at('--load-info-json'))).asked;
 const cookies = a.includes('--cookies') ? fs.readFileSync(at('--cookies'), 'utf8') : '', q = new URL(url).searchParams;
-fs.appendFileSync(${JSON.stringify(says)}, JSON.stringify({ v: ${v}, url, cookies: /SAPISID/.test(cookies), read: a.includes('-J'), waits: at('--retry-sleep'), info: a.includes('--load-info-json'), part: a.includes('--download-sections') }) + '\\n');
+fs.appendFileSync(${JSON.stringify(says)}, JSON.stringify({ v: ${v}, url, cookies: /SAPISID/.test(cookies), read: a.includes('-J'), waits: at('--retry-sleep'), alone: a.includes('--ignore-config'), info: a.includes('--load-info-json'), part: a.includes('--download-sections') }) + '\\n');
 const no = t => { console.error('ERROR: [test] ' + t); process.exit(1); };
 if (q.get('need') === 'account' && !cookies) no('Private video. Sign in if you have been granted access');
 if (+q.get('need') > ${v} || q.has('broken') || q.has('only') && !a.includes('-J')) no('Unable to download API page');
@@ -32,9 +32,15 @@ const a = process.argv, about = require('fs').readFileSync(a.includes('-i') ? a[
 if (about === 'stuck') return setTimeout(() => {}, 9e4);
 if (about !== 'silent') console.error((({ nolength: ['Duration: N/A, start', video, sound], page: ['clip.mp4: Invalid data found when processing input'], nothing: ['Duration: 00:00:00.00, start', video], sound: ['Duration: 00:00:05.00, start', sound] })[about] || ['Duration: 00:00:05.00, start', video, sound]).join('\\n ')); process.exit(1);
 `;
+/* a gallery-dl: two photos, the second one much later if the link says "slow" */
+const photos = `#!${process.execPath}
+const fs = require('fs'), a = process.argv.slice(2), put = n => { const f = a[a.indexOf('-D') + 1] + '/' + n; fs.writeFileSync(f, 'photo'); console.log(f); };
+fs.appendFileSync(${JSON.stringify(says)}, JSON.stringify({ photos: true, alone: a.includes('--config-ignore') }) + '\\n');
+put('1.jpg'); setTimeout(() => put('2.jpg'), /slow/.test(a.at(-1)) ? 9000 : 0);
+`;
 const packed = path.join(root, 'packed'); fs.mkdirSync(path.join(packed, 'ffmpeg'), { recursive: true });
 const put = (f, t) => fs.writeFileSync(path.join(packed, f), t, { mode: 0o755 });
-put('yt-dlp', tool(1)); put('gallery-dl', '#!/bin/sh\nexit 1\n'); put('ffmpeg/ffmpeg', shell); put('ffmpeg/ffprobe', shell);
+put('yt-dlp', tool(1)); put('gallery-dl', photos); put('ffmpeg/ffmpeg', shell); put('ffmpeg/ffprobe', shell);
 
 /* where the newest ones are published */
 const web = { yt: tool(1), sum: '', down: false, asked: 0, taken: 0 }, sha = t => crypto.createHash('sha256').update(t).digest('hex');
@@ -44,7 +50,7 @@ const srv = http.createServer((q, r) => {
   if (q.url === '/sums') { web.asked++; return r.end(`${'0'.repeat(64)}  yt-dlp\n${web.sum || sha(web.yt)}  yt-dlp.exe\n`); }
   if (q.url === '/yt') { web.taken++; if (web.stall) { r.setHeader('Content-Length', web.yt.length); return r.write(web.yt.slice(0, 50)); } return r.end(web.yt); }
   if (q.url === '/api') return setTimeout(() => r.end(JSON.stringify({ assets: [{ name: 'gallery-dl.exe', browser_download_url: `${at}/g` }, { name: 'SHA256SUMS', browser_download_url: `${at}/gsum` }] })), web.slowPhotos || 0);
-  if (q.url === '/gsum') return r.end(`${sha('#!/bin/sh\nexit 1\n')} gallery-dl.exe\n`);
+  if (q.url === '/gsum') return r.end(`${sha(photos)} gallery-dl.exe\n`);
   r.writeHead(404); r.end();
 });
 await new Promise(done => srv.listen(0, '127.0.0.1', done)); const at = `http://127.0.0.1:${srv.address().port}`;
@@ -110,7 +116,10 @@ ok('a video that does not say how long it is is kept', await kept('nolength') ==
 { const real = setTimeout; globalThis.setTimeout = (f, ms, ...a) => real(f, ms === 15000 ? 700 : ms, ...a); c = await kept('stuck'); globalThis.setTimeout = real; ok('and one FFmpeg does not get through in time', c === 'kept', c); }
 c = [await kept('nothing'), await kept('page'), await kept('sound'), await kept('sound', { mode: 'audio' })].join(); ok('an empty one, a page and one without a picture are not; sound is when it was asked for', c === 'empty,no-picture,no-picture,kept', c); calls();
 i = await m.info({ url: YT + '&two', cookies: [], key: 1 }); r = await get(m, YT + '&two', { infoId: i.infoId }); const r2 = await get(m, YT + '&two');
-ok('a post with two videos: the first is shown, and it is the one that is saved', i.title === 'first' && i.duration === 5 && [r, r2].every(j => /^first/.test(j.name)), [i.title, r.name, r2.name].join()); m.close();
-c = calls().filter(x => !x.read); ok('a lost connection is waited for, longer each time (the tool alone uses up all its tries at once)', c.length === 2 && c.every(x => x.waits === 'exp=1:20'), JSON.stringify(c.map(x => x.waits)));
+ok('a post with two videos: the first is shown, and it is the one that is saved', i.title === 'first' && i.duration === 5 && [r, r2].every(j => /^first/.test(j.name)), [i.title, r.name, r2.name].join());
+const post = async url => { const { id } = await m.startImages({ url, cookies: account }); for (let n = 0; n < 200 && m.get(id).state === 'running'; n++) await sleep(20); return m.get(id); };
+r = await post('https://www.instagram.com/p/x/'); ok('the photos of a post are found', r.state === 'done' && r.items.length === 2, `${r.state} ${r.error} ${(r.items || []).length}`); m.close();
+c = calls(); ok('what the same tools are told to do elsewhere on this computer, by a settings file, changes nothing here', c.length === 4 && c.every(x => x.alone), JSON.stringify(c.map(x => x.alone)));
+c = c.filter(x => !x.read && !x.photos); ok('a lost connection is waited for, longer each time (the tool alone uses up all its tries at once)', c.length === 2 && c.every(x => x.waits === 'exp=1:20'), JSON.stringify(c.map(x => x.waits)));
 srv.close(); fs.rmSync(root, { recursive: true, force: true });
 process.exit(report('media tools'));

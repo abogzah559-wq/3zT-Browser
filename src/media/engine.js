@@ -4,6 +4,7 @@
  *  - videos / audio (MP3) with yt-dlp, photo posts (TikTok photos, Instagram, X...) with gallery-dl, ffmpeg for merging and trimming
  *  - nothing runs until it is first used. The tools come with the setup and are kept current while they are used (tools.js)
  *  - no local server and no open port: the downloads page talks to this module over the browser's own IPC
+ *  - a settings file you have for these tools is not read: it is for your own use of them
  *  - every program it starts is stopped when its job is cancelled or the browser closes
  *  - the user's sign-in on the site is passed along (only that site's cookies, in a temporary file deleted right after);
  *    on YouTube only when a video can't be had without it
@@ -181,7 +182,7 @@ class MediaEngine {
     if (!await this.ready(job)) return this.public(job);
     const p = this.paths();
     job.stage = 'preparing';
-    const args = ['--no-playlist', '-I', '1', '--retry-sleep', 'exp=1:20', '--newline', '--no-warnings', '--no-mtime', '--color', 'never',
+    const args = ['--ignore-config', '--no-playlist', '-I', '1', '--retry-sleep', 'exp=1:20', '--newline', '--no-warnings', '--no-mtime', '--color', 'never',
       '-P', job.dir, '-o', '%(title).80B [%(id)s].%(ext)s',
       '--progress', '--progress-template', 'download:3ZTP %(progress.downloaded_bytes)s %(progress.total_bytes,progress.total_bytes_estimate)s',
       '--print', 'before_dl:3ZTT %(title)s', '--print', 'after_move:3ZTF %(filepath)s',
@@ -409,7 +410,7 @@ class MediaEngine {
     const dir = path.join(this.tmp, 'info-' + crypto.randomBytes(4).toString('hex'));
     fs.mkdirSync(dir, { recursive: true });
     const job = { dir };
-    const args = ['-J', '--no-playlist', '-I', '1', '--no-warnings', '--color', 'never', ...this.commonArgs(job, cookies)];
+    const args = ['--ignore-config', '-J', '--no-playlist', '-I', '1', '--no-warnings', '--color', 'never', ...this.commonArgs(job, cookies)];
     if (this.o.jsRuntime) args.push('--js-runtimes', 'node:' + this.o.jsRuntime);
     args.push('--', url);
     return new Promise(res => {
@@ -462,7 +463,7 @@ class MediaEngine {
     const { url } = job, tool = this.tools.count.gallerydl, p = this.paths();
     job.stage = '';
     const files = path.join(job.dir, 'files'); fs.mkdirSync(files, { recursive: true });
-    const args = ['--no-colors', '-D', files, '--range', '1-' + MAX_IMAGES, ...this.commonArgs(job, cookies), '--', url];
+    const args = ['--config-ignore', '--no-colors', '-D', files, '--range', '1-' + MAX_IMAGES, ...this.commonArgs(job, cookies), '--', url];
     this.log('gallery-dl', url);
     const pr = job.proc = this.run(p.gallerydl, args);
     let err = '';
