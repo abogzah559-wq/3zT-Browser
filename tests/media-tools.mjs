@@ -112,6 +112,7 @@ put('yt-dlp', tool(4) + '//'); day(-3); m = engine(dir); await get(m, YT); c = h
 put('yt-dlp', tool(4)); day(0); m = engine(dir); await get(m, YT); await look(m); m.close(); calls();
 web.yt = tool(5); old(2 * 3600e3); m = engine(dir); i = await m.info({ url: YT + '&need=2', cookies: [], key: 7 }); ok('the preview works with what is there', i.title === 'clip' && web.asked >= 1); m.close();
 /* ---------- the way into your folder ---------- */
+calls(); m = engine(dir); m.o.outDir = () => path.join(packed, 'yt-dlp', 'films'); r = await get(m, YT); c = how(calls()); ok('a folder that cannot be made is said before anything is downloaded', r.state === 'error' && /mkdir/.test(r.error) && c === '', `${r.state} ${r.error} | ${c}`); m.close();
 { m = engine(dir); const out = path.join(root, 'films'), real = [fs.renameSync, fs.promises.copyFile], film = path.join(root, 'film.mp4'), there = () => fs.readdirSync(out).sort().join(); fs.mkdirSync(out); m.o.outDir = () => out;
   // (another disk: there a file cannot be renamed)
   fs.writeFileSync(film, Buffer.alloc(3e8, 1)); fs.renameSync = (a, b) => { if (path.dirname(a) !== path.dirname(b)) throw Object.assign(new Error('EXDEV'), { code: 'EXDEV' }); real[0](a, b); };

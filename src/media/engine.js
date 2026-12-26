@@ -210,6 +210,7 @@ class MediaEngine {
     return this.public(job);
   }
   async nextTry(job, p) {
+    this.outDir();   // (one that can't be had is said now, not when the film is here)
     if (job.lastErr) this.log('failed:', job.lastErr.slice(0, 300));
     if (!job.tries.length) {   // every way failed: once more, if there is a newer tool than the one that was used
       job.stage = 'tools'; this.changed(job);
