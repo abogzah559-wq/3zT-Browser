@@ -615,7 +615,8 @@ function loadInto(tab, url) {
   }
 }
 
-const SLEEP = require('./tabsleep')({ tabs: allTabs, destroy: destroyView, fast: FAST, isNewtab, newtab: NEWTAB_URL });
+const SLEEP = require('./tabsleep')({ tabs: allTabs, destroy: destroyView, fast: FAST, isNewtab, newtab: NEWTAB_URL, would: wc => ASKS.would(wc),
+  busy: t => REQ.sending(t.view.webContents.id) || perms.get(PERM.originOf(t.url), 'notifications', partOf(t)) === 'allow' });
 const clearHistory = async () => { DARK.forget(); SLEEP.forget(); closedStack.length = 0; saveSessionSoon(); await history.clear(); await ICONS.forget([]); };
 
 const chromeImport = () => require('./chrome-import');   // (rarely needed)
