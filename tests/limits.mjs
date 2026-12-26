@@ -7,22 +7,23 @@ import path from 'node:path';
 import { ok, report } from './lib/report.mjs';
 
 const require = createRequire(import.meta.url), load = Module._load, dir = fs.mkdtempSync(path.join(os.tmpdir(), '3zt-limits-'));
-Module._load = (name, ...a) => (name === 'electron' ? { app: { getPath: () => dir, getAppMetrics: () => [], getVersion: () => '0' }, ipcMain: { handle: (name, f) => { asked[name] = f; } }, powerMonitor: { getSystemIdleTime: () => (looks++, away) }, net: { fetch: async () => { questions++; return answer; } } } : load(name, ...a));
+Module._load = (name, ...a) => (name === 'electron' ? { app: { getPath: () => dir, getAppMetrics: () => [], getVersion: () => '0' }, ipcMain: { handle: (name, f) => { asked[name] = f; } }, powerMonitor: { getSystemIdleTime: () => (looks++, away) }, net } : load(name, ...a));
 const asked = {}, sleep = ms => new Promise(r => setTimeout(r, ms)); let looks = 0, away = 100, questions = 0, answer;
+const net = { fetch: async () => { questions++; return answer; } };
 const Kept = require('../src/kept.js');
 
 const k = new Kept(200); for (let i = 0; i < 100000; i++) k.set('k' + i, i);
 ok('a list with a limit keeps the newest, and no more', k.size === 200 && k.get('k99999') === 99999 && !k.has('k99799'), `${k.size} left of 100000`);
 
-/* what a server says about a video is kept for a while; that it is in trouble is not */
-const { sbSegments, rydVotes } = require('../src/features.js'), ask = async (f, status, ok = false) => { questions = 0; answer = { ok, status, json: async () => ({ dislikes: 5, likes: 7 }) }; const v = await f(); await f(); return [questions, JSON.stringify(v)].join(' '); };
-const said = []; for (const f of [n => () => sbSegments('abcdefghij' + n, ['sponsor']), n => () => rydVotes('abcdefghij' + n)]) said.push(await ask(f(1), 503), await ask(f(1), 429), await ask(f(1), 404), await ask(f(2), 200, true));
-ok('a server in trouble is asked again the next time, one with an answer is not', said.join() === '2 [],2 [],1 [],1 [],2 null,2 null,1 null,1 {"dislikes":5,"likes":7}', said.join());
-
 /* a page that waits for somebody to come back: looked for while it waits, and no longer */
 require('../src/presence.js')({ internalPage: () => true }); let came = 0; const page = { url: 'new', isDestroyed: () => false, getURL() { return this.url; } }, waits = () => asked['user:back']({ sender: page }).then(() => { came++; });
 waits(); await sleep(450); const seen = looks; away = 0; await sleep(250); looks = 0; await sleep(300); ok('somebody comes back: the page is told, and nobody is looked for any more', seen >= 3 && came === 1 && !looks, `${seen} looks`);
 away = 100; waits(); await sleep(250); page.url = 'https://site.test/'; await sleep(250); looks = 0; await sleep(350); ok('the page goes on to a website with nobody there: the same', !looks, `${looks} looks`);
+
+/* what a server says about a video is kept for a while; that it is in trouble is not */
+const { sbSegments, rydVotes } = require('../src/features.js'), ask = async (f, status, ok = false) => { questions = 0; answer = { ok, status, json: async () => ({ dislikes: 5, likes: 7 }) }; const v = await f(); await f(); return [questions, JSON.stringify(v)].join(' '); };
+const said = []; for (const f of [n => () => sbSegments('abcdefghij' + n, ['sponsor'], net), n => () => rydVotes('abcdefghij' + n, net)]) said.push(await ask(f(1), 503), await ask(f(1), 429), await ask(f(1), 404), await ask(f(2), 200, true));
+ok('a server in trouble is asked again the next time, one with an answer is not', said.join() === '2 [],2 [],1 [],1 [],2 null,2 null,1 null,1 {"dislikes":5,"likes":7}', said.join());
 
 /* sleeping tabs: what is kept of a tab's pages, in memory and for the session file */
 const opened = [], { trail, fromTrail, forget, wake } = require('../src/tabsleep.js')({ tabs: () => opened, destroy() {}, fast: true, isNewtab: u => u === 'new', newtab: 'new' });
