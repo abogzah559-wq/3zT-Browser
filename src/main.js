@@ -1059,7 +1059,7 @@ function setupSession(ses) {
   ses.on('will-download', (e, item, wc) => {
     const resumeId = dl.takeResume();
     const t = wc && tabOfWc(wc);
-    const hk = (wc ? wc.id : 0) + ' ' + item.getURL(); const hint = dlNames.get(hk); dlNames.delete(hk); if (process.env.TZT_DEBUG_DL) console.log('[3zT] will-download', item.getURL(), JSON.stringify(item.getFilename()), !!hint);
+    const hk = (wc ? wc.id : 0) + ' ' + item.getURL(); const hint = dlNames.get(hk); dlNames.delete(hk);
     const askNow = dlAskFor.delete(item.getURL());
     let referrer = ''; try { referrer = wc && !wc.isDestroyed() ? wc.getURL() : ''; } catch (e) {}
     const rec = dl.handle(item, { resumeId, ask: askNow, ses, referrer, posted: REQ.posted(item.getURLChain() || []), nameHint: hint && Date.now() - hint.t < 15000 ? hint.name : '', partition: ses !== session.defaultSession ? ((t && t.win.partition) || partitionOfSession(ses) || 'private') : null });
@@ -1252,8 +1252,8 @@ ipcMain.on('dl:name', (e, d) => {
   let href, page; try { page = new URL(e.senderFrame.url); href = new URL(d.href, page.href); } catch (x) { return; }
   // like Chrome: a page can only name its own files (same site address, or files it made: blob:/data:)
   if (!/^(blob|data):$/.test(href.protocol) && href.origin !== page.origin) return;
-  const name = d.name.trim().slice(0, 200); if (!name) return;
-  dlNames.set(e.sender.id + ' ' + href.href, { name, t: now }); if (process.env.TZT_DEBUG_DL) console.log('[3zT] dl:name', href.href, name);
+  const name = d.name.trim().slice(0, 1000); if (!name) return;
+  dlNames.set(e.sender.id + ' ' + href.href, { name, t: now });
 });
 function closeBlankTab(id) {
   const t = dlBlankTabs.get(id); dlBlankTabs.delete(id);

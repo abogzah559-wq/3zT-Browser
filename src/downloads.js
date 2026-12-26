@@ -12,6 +12,7 @@
 const fs = require('fs');
 const path = require('path');
 const { makeStore } = require('./store');
+const { pickName } = require('./dlnames');
 
 /* aria2 stopped because the disk was full or refused: its notes then count parts that never got there, so what it has is
    not gone on with (such a file would end "complete", with holes in it). Its numbers: 9 no room, 17 could not write */
@@ -376,53 +377,6 @@ class DownloadManager {
     for (const f of [part, part + '.aria2']) try { fs.unlinkSync(f); } catch (e) { if (f === part && e.code !== 'ENOENT') r.part = part; }   // (held by another program: later)
   }
   T(ar, en) { return this.settings.data.lang === 'en' ? en : ar; }
-}
-
-/* the file's name the way Chrome picks it. Electron's item.getFilename() gives up ("download") as soon as the
-   name is not plain English (filename*=UTF-8''... or Arabic letters), so the header is read here. */
-const MIME_EXT = { 'application/pdf': '.pdf', 'application/zip': '.zip', 'application/x-rar-compressed': '.rar', 'application/vnd.rar': '.rar',
-  'application/x-7z-compressed': '.7z', 'video/mp4': '.mp4', 'video/webm': '.webm', 'audio/mpeg': '.mp3', 'audio/mp4': '.m4a',
-  'image/jpeg': '.jpg', 'image/png': '.png', 'image/gif': '.gif', 'image/webp': '.webp', 'text/plain': '.txt', 'application/json': '.json',
-  'application/vnd.android.package-archive': '.apk', 'application/x-msdownload': '.exe', 'application/x-msi': '.msi' };
-function nameFromDisposition(cd) {
-  if (!cd) return '';
-  // filename*=charset'lang'percent-encoded (RFC 5987) wins over filename=
-  const star = /filename\*\s*=\s*([^']*)'[^']*'([^;]+)/i.exec(cd);
-  if (star) {
-    const raw = star[2].trim().replace(/^"|"$/g, '');
-    try {
-      if (/^utf-?8$/i.test(star[1]) || !star[1]) return decodeURIComponent(raw);
-      return Buffer.from(unescape(raw), 'latin1').toString('latin1');
-    } catch (e) {}
-  }
-  const m = /(?:^|;)\s*filename\s*=\s*("((?:[^"\\]|\\.)*)"|[^;]+)/i.exec(cd);
-  if (!m) return '';
-  let n = (m[2] != null ? m[2].replace(/\\(.)/g, '$1') : m[1]).trim();
-  if (/%[0-9a-f]{2}/i.test(n)) { try { n = decodeURIComponent(n); } catch (e) {} }   // some servers percent-encode it
-  // UTF-8 bytes that arrived as Latin-1 letters
-  if (/[\u00c0-\u00ff][\u0080-\u00bf]/.test(n)) { const u = Buffer.from(n, 'latin1').toString('utf8'); if (!u.includes('\ufffd')) n = u; }
-  return n;
-}
-function nameFromUrl(u) {
-  try { const seg = new URL(u).pathname.split('/').filter(Boolean).pop() || ''; return decodeURIComponent(seg); } catch (e) { return ''; }
-}
-function safeName(n) {
-  // no path characters, and no invisible direction marks (they can disguise "invoice‮fdp.exe" as a PDF)
-  n = String(n || '').replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\u061c\ufeff]/g, '').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').replace(/^[\s.]+|[\s.]+$/g, '').slice(0, 200);
-  if (/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(n)) n = '_' + n;   // names Windows reserves
-  return n;
-}
-function pickName(item, hint) {
-  let n = '';
-  try { n = nameFromDisposition(item.getContentDisposition()); } catch (e) {}
-  const given = item.getFilename();
-  if (!n && hint) n = hint;                 // the page's <a download="name">
-  if (!n && given && given !== 'download') n = given;
-  if (!n) n = nameFromUrl(item.getURL()) || nameFromUrl((item.getURLChain() || []).slice(-1)[0]) || 'download';
-  n = safeName(n) || 'download';
-  const ext = MIME_EXT[String(item.getMimeType() || '').split(';')[0].toLowerCase()];
-  if (ext && !path.extname(n)) n += ext;
-  return n;
 }
 
 module.exports = { DownloadManager };

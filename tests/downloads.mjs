@@ -111,10 +111,31 @@ ok('three of a name at the last moment: three files', last.state === 'completed'
   ok('told to go on just as aria2 is about to end: it stays, and goes on', !ended && !r.paused && dl.ariaLive.has(r.id), `ended ${ended} times`);
   await dl.ariaAction(r, 'pause'); aria.call = async (m, ...a) => { if (m === 'unpause') throw new Error('no answer'); return call(m, ...a); }; await dl.ariaAction(r, 'resume', ses); await new Promise(y => timer(y, 200));
   ok('and ends all the same when it did not go on', ended === 1 && r.paused, `ended ${ended} times`); globalThis.setTimeout = timer; Object.assign(aria, { call, shutdown: end }); }
+/* ---------- downloads of Chromium's own: stopped, gone on with, begun again ---------- */
+/* a stand-in that can be told what happens to it; `did`: what was asked of it */
+const chromium = (name, o = {}) => {
+  const on = {}, i = { state: 'progressing', path: '', received: 0, total: 9, etag: '"1"', changed: '', type: '', chain: ['http://site.test/' + name], did: [], ...o };
+  const say = (k, ...a) => { for (const f of on[k] || []) f({}, ...a); }, end = s => { i.state = s; say('done', s); };
+  return Object.assign(i, { say, end, on: (k, f) => { (on[k] ||= []).push(f); }, once: (k, f) => { (on[k] ||= []).push(f); }, getURL: () => i.chain.at(-1), getURLChain: () => i.chain, getFilename: () => i.name ?? name, getContentDisposition: () => i.says || '', getMimeType: () => i.type,
+    getTotalBytes: () => i.total, getReceivedBytes: () => i.received, getState: () => i.state, isPaused: () => i.did.at(-1) === 'pause', canResume: () => i.state === 'interrupted' && !i.never, getETag: () => i.etag, getLastModifiedTime: () => i.changed, getStartTime: () => 1,
+    setSavePath: v => { i.path = v; }, getSavePath: () => i.path, setSaveDialogOptions() {}, pause() { i.did.push('pause'); }, resume() { i.did.push('resume'); }, cancel() { i.did.push('cancel'); end('cancelled'); },
+    comes(n) { i.state = 'progressing'; i.received = n; fs.writeFileSync(i.path, '#'.repeat(n)); say('updated', 'progressing'); }, breaks() { i.state = 'interrupted'; say('updated', 'interrupted'); } });
+};
+const told = []; dl.notify = (rec, ev) => told.push(rec.id + ' ' + ev);
+const handle = (i, o = {}) => dl.handle(i, o);
+/* the session: what it is asked for. `site(address)` gives what is there now, as Electron does a moment later */
+let there = null, status = 200; const wants = [], web = { ...ses, getUserAgent: () => '', fetch: async (u, o) => { wants.push(`${u} ${o.headers.Range}`); return { status, body: { cancel() {} } }; }, downloadURL: u => { wants.push(u); if (there) handle(there(u), { ses: web }); }, createInterruptedDownload: o => { wants.push(o); const i = chromium('', { state: 'interrupted', path: o.path, received: o.offset, total: o.length, etag: o.eTag, chain: o.urlChain }); web.last = i; handle(i, { ses: web }); } };
+/* as it is after the browser was closed */
+const later = r => { dl.live.delete(r.id); dl.ariaLive.delete(r.id); r.state = 'interrupted'; return r; }, asksOf = async f => { wants.length = 0; web.last = null; await f(); await new Promise(y => setTimeout(y, 20)); return wants.map(w => w.path ? `${path.basename(w.path)} from ${w.offset}` : w).join(', '); };
 /* the video downloader's folder is on a drive that was taken out (here: a path that cannot be made) */
 { const said = {}, load2 = Module._load, { settings } = require('../src/settings.js'); let made = null; put('a-file'); put('film.mp4');
   Module._load = (name, ...a) => (name === 'electron' ? { app: { getPath: () => dir, getVersion: () => '1', isPackaged: false }, ipcMain: { handle: (k, f) => { said[k] = f; }, on() {} } } : name === './media/engine' ? { MediaEngine: class { constructor(o) { made = o; } trimExisting() { throw new Error('no'); } } } : load2(name, ...a)); delete require.cache[require.resolve('../src/downloaderwin.js')];
   require('../src/downloaderwin.js')({ dl: () => ({ get: () => ({ state: 'completed', path: at('film.mp4') }) }), isDownloads: () => true, wins: [] }).setup(); await said['media:trimFile']({ senderFrame: { url: '' }, sender: {} }, '1', {}); Module._load = load2;
   settings.data.mediaDir = at('videos'); const own = made.outDir(); settings.data.mediaDir = path.join(at('a-file'), 'videos'); const gone = made.outDir(); settings.data.mediaDir = '';
   ok('a folder for videos that is not there any more: they go to Downloads', own === at('videos') && gone === at('3zT') && made.outDir() === at('3zT'), `${own}, ${gone}`); }
+/* names as sites give them */
+{ const named = says => { const i = chromium('x', { says, name: 'download' }), r = handle(i); i.cancel(); return r.name; }, long = 'ملف '.repeat(80), b64 = Buffer.from('تقرير السنة').toString('base64');
+  ok('a name that is too long keeps its ending', named(`attachment; filename*=UTF-8''${encodeURIComponent(long)}.pdf`).endsWith('.pdf') && named(`attachment; filename="${'a'.repeat(300)}.docx"`).length === 200);
+  ok('a name in the letters of old Windows', named("attachment; filename*=windows-1256''%E3%E1%DD.pdf") === 'ملف.pdf', named("attachment; filename*=windows-1256''%E3%E1%DD.pdf"));
+  ok('a name written the way of e-mails', named(`attachment; filename="=?UTF-8?B?${b64}?=.pdf"`) === 'تقرير السنة.pdf' && named('attachment; filename="=?utf-8?Q?=D9=85=D9=84=D9=81_1?= =?utf-8?Q?=2Epdf?="') === 'ملف 1.pdf', named(`attachment; filename="=?UTF-8?B?${b64}?=.pdf"`)); }
 clearInterval(dl.ariaTimer); fs.rmSync(dir, { recursive: true, force: true }); process.exit(report('downloads'));
