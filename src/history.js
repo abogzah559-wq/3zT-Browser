@@ -12,7 +12,7 @@ const path = require('path');
 const { app } = require('electron');
 const { Writer, read } = require('./store');
 
-const KEEP = 8000, MANY = 12000, SOON = 250, LATER = 3000;
+const KEEP = 8000, MANY = 12000, SOON = 250, LATER = 3000, FRESH = 60000;
 
 /* one line's meaning */
 function put(list, x) {
@@ -78,14 +78,18 @@ class History {
     if (again) { last.t = t; this.change(last); return; }
     this.list.push({ url, title: title || '', t }); this.cut(); this.append(line(this.list.at(-1)));
   }
-  /* the title of the page that was opened last */
+  /* a page's title, looked for as far back as put() does. A page behind the last one is given a minute for it: some titles blink
+     for hours */
   retitle(url, title) {
     if (!this.list) { this.early.push(() => this.retitle(url, title)); return; }
-    const last = this.list.at(-1); if (!last || last.url !== url || last.title === title) return;
-    last.title = title; this.change(last);
+    const x = this.list.slice(-20).findLast(v => v.url === url); if (!x || x.title === title || (x !== this.list.at(-1) && Date.now() - x.t > FRESH)) return;
+    x.title = title; this.change(x);
   }
   /* one line for all that changed in a while: some titles blink */
-  change(x) { this.changed = x; if (!this.timer) this.timer = setTimeout(() => this.flush(), LATER); }
+  change(x) {
+    if (this.changed && this.changed !== x) { this.lines = this.rest(); this.long++; }
+    this.changed = x; if (!this.timer) this.timer = setTimeout(() => this.flush(), LATER);
+  }
   /* urls: one, or several */
   async remove(urls) {
     await this.ready; const gone = new Set([].concat(urls));
