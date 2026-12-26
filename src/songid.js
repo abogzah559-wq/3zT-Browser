@@ -70,6 +70,7 @@ class SongId {
     this.dir = dir;               // userData\songid
     this.log = log;
     this.busy = null;             // the download in progress
+    this.patience = 30000;        // ... has this long (ms)
     this.worker = null; this.workerTimer = null; this.seq = 0; this.waiting = new Map();
   }
   root() { return path.join(this.dir, 'node_modules'); }
@@ -83,15 +84,15 @@ class SongId {
     } catch (e) { return false; }
   }
 
-  // downloads what is missing or wrong; `get(url)` returns a fetch Response
+  // downloads what is missing or wrong; `get(url, { signal })` returns a fetch Response
   ensure(get) {
     if (this.check()) return Promise.resolve(true);
     if (this.busy) return this.busy;
     this.busy = (async () => {
-      const tmp = path.join(this.dir, 'tmp-' + process.pid + '-' + Date.now());
+      const tmp = path.join(this.dir, 'tmp-' + process.pid + '-' + Date.now()), signal = AbortSignal.timeout(this.patience);
       try {
         const got = await Promise.all(FILES.map(async ([src, rel, hash]) => {
-          const r = await get(CDN + src);
+          const r = await get(CDN + src, { signal });
           if (!r.ok) throw new Error(src + ': HTTP ' + r.status);
           const b = Buffer.from(await r.arrayBuffer());
           if (sha256(b) !== hash) throw new Error(src + ': checksum does not match');
@@ -122,7 +123,7 @@ class SongId {
     const w = new Worker(WORKER, { eval: true, workerData: { root: this.root() }, resourceLimits: { maxOldGenerationSizeMb: 128 } });
     w.unref();
     w.on('message', m => { const p = this.waiting.get(m.id); if (p) { this.waiting.delete(m.id); m.error ? p.reject(new Error(m.error)) : p.resolve(m); } });
-    const fail = e => { for (const p of this.waiting.values()) p.reject(e); this.waiting.clear(); if (this.worker === w) this.worker = null; };
+    const fail = e => { if (this.worker && this.worker !== w) return; for (const p of this.waiting.values()) p.reject(e); this.waiting.clear(); this.worker = null; };
     w.on('error', fail);
     w.on('exit', () => fail(new Error('worker stopped')));
     this.worker = w;

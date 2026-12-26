@@ -1669,7 +1669,7 @@ async function songListen(t) {
   const target = t.view.webContents;
   const sid = songLib();
   // the library (first use only: downloaded and checked) while the listener starts
-  const lib = sid.ensure(u => net.fetch(u, { cache: 'no-store' }));
+  const lib = sid.ensure((u, o) => net.fetch(u, { ...o, cache: 'no-store' }));
   lib.catch(() => {});
   const rec = new BrowserWindow({
     show: false, width: 200, height: 100, skipTaskbar: true, focusable: false, paintWhenInitiallyHidden: false,
