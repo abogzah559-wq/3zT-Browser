@@ -30,8 +30,8 @@
   function hideMenu() { if (host) { host.remove(); host = null; } }
   function showMenu(field, list) {
     clearTimeout(going); hideMenu();
-    host = document.createElement('div'); host.popover = 'manual';
-    host.style.cssText = 'position:absolute;inset:0 auto auto 0;margin:0;padding:0;border:0;overflow:visible';
+    const mine = host = document.createElement('div'); host.popover = 'manual';
+    host.style.cssText = 'all:initial;position:absolute;inset:0 auto auto 0;margin:0;padding:0;border:0;overflow:visible';
     const shadow = host.attachShadow({ mode: 'closed' }), sheet = new CSSStyleSheet();
     sheet.replaceSync(`
       .m{${look}position:fixed;box-sizing:border-box;min-width:240px;max-width:360px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--press) transparent;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:var(--r3);
@@ -43,14 +43,17 @@
       .u{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.d{font-size:var(--f1);color:var(--dim)}`);
     shadow.adoptedStyleSheets = [sheet];
     const add = (to, cls, text) => { const e = to.appendChild(document.createElement('div')); e.className = cls; e.textContent = text || ''; return e; };
-    const r = field.getBoundingClientRect(), rtl = getComputedStyle(field).direction === 'rtl', box = add(shadow, 'm');
-    const below = innerHeight - r.bottom - 12, up = below < 150 && r.top - 12 > below;   // (no room under the field: over it)
-    box.dir = 'auto'; box.style.maxHeight = Math.min(340, up ? r.top - 12 : below) + 'px';
-    box.style[up ? 'bottom' : 'top'] = Math.round(up ? innerHeight - r.top + 4 : r.bottom + 4) + 'px';
-    box.style[rtl ? 'right' : 'left'] = `max(0px, min(${Math.round(rtl ? innerWidth - r.right : r.left)}px, 100vw - 260px))`;
+    const rtl = getComputedStyle(field).direction === 'rtl', box = add(shadow, 'm'), from = Date.now(); let since = 0, was = ''; box.dir = 'auto';
+    /* under its field, and where that goes (a form that slides in, a line that comes over it): all of it in the page, and it does not take a press while it moves */
+    const place = () => {
+      if (host !== mine) return; setTimeout(place, Date.now() - from < 1000 ? 16 : 300);
+      const r = field.getBoundingClientRect(), wide = document.documentElement.clientWidth, at = [r.left, r.right, r.top, r.bottom, wide, innerHeight].join(); if (at === was) return; was = at;
+      const below = innerHeight - r.bottom - 12, up = below < 150 && r.top - 12 > below;   // (no room under the field: over it)
+      Object.assign(box.style, { maxHeight: Math.min(340, up ? r.top - 12 : below) + 'px', top: up ? 'auto' : Math.round(r.bottom + 4) + 'px', bottom: up ? Math.round(innerHeight - r.top + 4) + 'px' : 'auto' });
+      box.style[rtl ? 'right' : 'left'] = Math.max(0, Math.min(Math.round(rtl ? wide - r.right : r.left), wide - box.offsetWidth - 4)) + 'px'; if (since) since = performance.now();
+    };
     add(box, 'h', '3zT · ' + (en ? 'Saved passwords' : 'كلمات السر المحفوظة'));
     box.addEventListener('mousedown', e => { e.preventDefault(); e.stopPropagation(); });   // (the box you are in keeps the keyboard)
-    let since = 0;
     for (const a of list) {
       const row = add(box, 'i'); add(row, 'k', '🔑'); const two = add(row, ''); two.style.minWidth = 0;
       add(two, 'u', a.username || (en ? '(no user name)' : '(بدون اسم مستخدم)')); add(two, 'd', a.host + ' · ••••••••');
@@ -66,7 +69,7 @@
       });
     }
     new IntersectionObserver(l => { since = l.at(-1).isVisible ? since || performance.now() : 0; }, { threshold: 1, trackVisibility: true, delay: 100 }).observe(box);
-    (field.closest('dialog') || document.documentElement).appendChild(host); host.showPopover();   // (beside an open dialog nothing can be pressed)
+    (field.closest('dialog') || document.documentElement).appendChild(host); host.showPopover(); place();   // (beside an open dialog nothing can be pressed)
   }
   const into = async el => {
     if (filling || !(el instanceof HTMLInputElement) || !visible(el)) return;
@@ -75,6 +78,7 @@
     if (list.length && document.activeElement === el) showMenu(el, list);
   };
   document.addEventListener('focusin', e => into(e.target), true);
+  document.addEventListener('mousedown', e => { if (!host && e.target === document.activeElement) into(e.target); }, true);   // (it was put away: pressing its box brings it back)
   into(document.activeElement);   // (the box you were in when this came)
   document.addEventListener('focusout', () => { clearTimeout(going); going = setTimeout(hideMenu, 150); }, true);
   document.addEventListener('keydown', e => { if (e.key === 'Escape') hideMenu(); }, true);
