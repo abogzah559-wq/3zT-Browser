@@ -99,6 +99,8 @@ if (ONLY.includes('says')) {
   const b = await start(side, 'says'); await b.go(w.base + '/says'); const p = await b.page('/says'); await sleep(600); const n = async () => (await asked()).filter(a => /^external mailto:/.test(a)).length;
   await p.ev(`setTimeout(() => { for (let i = 0; i < 4; i++) location.href = 'mailto:x' + i + '@b.example'; }, 10), 1`); let q = await b.asks(1500); ok('a mail link the page opens by itself is asked about', await n() === 0 && /wants to open/.test(q), `${await n()} opened; ${q}`); await b.answer(false); await sleep(300);
   await click(p, 60, 40); await until(async () => await n() > 0, 2000); ok('one that is pressed opens the mail program', await n() === 1 && !await b.asks(300), `${await n()} opened`);
+  const boxes = async () => (await asked()).filter(a => /^message /.test(a)); await p.ev(`setTimeout(() => { for (let i = 0; i < 20; i++) alert('no ' + i); window.over = 1; }, 10), 1`); await until(() => p.ev('window.over'), 10000); const seen = await boxes();
+  ok('messages one after the other: the second one can end the rest', seen.length === 2 && /Show no more messages from this page$/.test(seen[1]) && await p.ev('window.over') === 1, `${seen.length} shown; ${seen[1]}`);
   await b.stop();
 }
 w.close(); process.exit(report('What a page asks'));

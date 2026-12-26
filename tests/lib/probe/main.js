@@ -125,6 +125,8 @@ app.on('second-instance', () => c.second.push(Date.now()));
 const asked = [], choose = {};
 electron.dialog.showOpenDialog = async (...a) => { asked.push('open'); return { canceled: !choose.open, filePaths: choose.open ? [choose.open] : [] }; };
 electron.dialog.showSaveDialog = async (...a) => { asked.push('save'); return { canceled: !choose.save, filePath: choose.save || '' }; };
+// (a page's own message: closed at once, with its box to end the rest ticked, if it has one)
+electron.dialog.showMessageBox = async (...x) => { const o = x.at(-1); asked.push(`message ${o.message} ${o.checkboxLabel || ''}`.trim()); return { response: 0, checkboxChecked: !!o.checkboxLabel }; };
 app.on('web-contents-created', (e, wc) => { wc.print = () => { asked.push('print ' + wc.getURL()); }; });
 electron.shell.openExternal = async url => { asked.push('external ' + url); };
 
