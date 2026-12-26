@@ -29,6 +29,7 @@ const { site: siteOf } = require('./domains');
 const YTRULES = require('./ytrules');
 const WINDOWS = require('./default-browser');
 const DARK = require('./darkmode');
+const DISK = require('./diskpages');
 const TINT = require('./striptint');
 const { UiState } = require('./uistate');
 const { Bookmarks } = require('./bookmarks');
@@ -48,8 +49,8 @@ app.commandLine.appendSwitch('enable-features', [
   'ParallelDownloading',                       // every download over several connections (like a download manager)
 ].join(','));
 // a page closes itself only where Chrome lets it (a script opened it, or it is the first page of its tab: Electron lets every
-// page); and Chromium's own "dark mode for web contents"
-app.commandLine.appendSwitch('blink-settings', 'allowScriptsToCloseWindows=false' + (DARK_PAGES ? ',forceDarkModeEnabled=true' : ''));
+// page); a page from the disk has no way into other pages (diskpages.js); and Chromium's own "dark mode for web contents"
+app.commandLine.appendSwitch('blink-settings', 'allowUniversalAccessFromFileURLs=false,allowScriptsToCloseWindows=false' + (DARK_PAGES ? ',forceDarkModeEnabled=true' : ''));
 const PAGE_BG = DARK_PAGES ? '#18181c' : '#ffffff';   // what shows while a page is still loading
 const FAST = early.perfMode === 'fast';   // "very fast browsing": speed first, more RAM/CPU is fine
 if (FAST) {
@@ -86,7 +87,8 @@ process.on('uncaughtException', err => logError('uncaught', err));
 process.on('unhandledRejection', err => logError('unhandled', err));
 
 // the downloader's preview of sites that only send their video with their own headers (TikTok): see downloaderwin.js
-protocol.registerSchemesAsPrivileged([{ scheme: 'ztpv', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } }]);
+protocol.registerSchemesAsPrivileged([{ scheme: 'ztpv', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } },
+  { scheme: 'ztl', privileges: { standard: true, secure: true, stream: true, bypassCSP: true, corsEnabled: true } }]);   // (diskpages.js)
 
 /* ---------- paths ---------- */
 const SRC = __dirname;
@@ -432,7 +434,7 @@ function newWindow({ like, ...opts } = {}) {
 }
 
 /* ---------- links that belong to another program ---------- */
-const WEB_SCHEMES = new Set(['http', 'https', 'file', 'about', 'data', 'blob', 'chrome-extension', 'devtools', 'chrome', 'ws', 'wss', 'filesystem']);
+const WEB_SCHEMES = new Set(['http', 'https', 'file', 'about', 'data', 'blob', 'chrome-extension', 'devtools', 'chrome', 'ws', 'wss', 'filesystem', 'ztl']);
 function isExternalUrl(u) {
   const m = /^([a-z][a-z0-9+.-]*):/i.exec(u || ''); if (!m) return false;
   const s = m[1].toLowerCase();
@@ -494,10 +496,13 @@ function makeView(tab, fromOpener) {
   wc.ipc.on('ext:closeSelf', () => { if (tab.view === view && /^chrome-extension:/.test(wc.getURL())) tab.win.closeTab(tab.id); });   // (preload-newtab.js)
   // links for other programs (mailto:, discord://, steam://...) go to Windows, like in Chrome
   wc.on('will-frame-navigate', d => {
+    if (d.defaultPrevented) return;   // (diskpages.js)
     if (isExternalUrl(d.url)) { d.preventDefault(); openExternalAsk(tab, d.url); }
     else if (!webOpen && d.isMainFrame && !isInternal(d.url)) { d.preventDefault(); loadInto(tab, d.url); }
   });
   wc.setWindowOpenHandler(d => {
+    const url = DISK.open(d.url, wc.getURL());   // (none: a page of ours opens for nobody else)
+    if (url !== d.url) { if (url) tab.win.createTab(url, { after: tab.id }); return { action: 'deny' }; }
     if (isExternalUrl(d.url)) { openExternalAsk(tab, d.url); return { action: 'deny' }; }
     const pop = popupCheck(tab, d);
     if (pop.verdict === 'block') { popupBlocked(tab, d.url); return { action: 'deny' }; }
@@ -564,7 +569,7 @@ function makeView(tab, fromOpener) {
   wc.on('dom-ready', () => { if (isNewtab(tab.url)) wc.send('strip', tab.win.stripH); tab.siteFontKey = null; applySiteFont(tab); translateOnLoad(tab); });
   wc.on('did-navigate-in-page', (e, url, isMain) => { if (isMain) nav(e, url, true); });
   wc.on('audio-state-changed', upd);
-  wc.on('context-menu', (e, p) => MENUS.page(tab, p));
+  wc.on('context-menu', (e, p) => { for (const k of ['linkURL', 'srcURL']) p[k] = DISK.open(p[k], wc.getURL()); MENUS.page(tab, p); });
   wc.on('input-event', (e, i) => { if (NOTES.press(i)) tab.win.note.away(); if (extPopup && (i.type === 'mouseDown' || i.type === 'keyDown')) closeExtPopup(); });
   wc.on('before-input-event', (e, input) => { if (MENUS.key(tab.win, input) || DRAG.key(input) || COMMANDS.key(tab.win, input)) e.preventDefault(); });
   COMMANDS.wheel(wc, () => tab.win);
