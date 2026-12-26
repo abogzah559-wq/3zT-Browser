@@ -11,7 +11,7 @@ for (let i = 0; i < N; i++) {
   const b = await start(side, 'end' + i); await b.go(w.base + '/player'); const p = await b.page('/player'); await poll(() => p.ev(`document.querySelector('video').currentTime > 0.3`), 10000, 50);
   await p.send('Page.bringToFront'); await sleep(500); for (const type of ['rawKeyDown', 'keyUp']) await p.send('Input.dispatchKeyEvent', { type, modifiers: 1, key: 'p', code: 'KeyP', windowsVirtualKeyCode: 80, nativeVirtualKeyCode: 80 });
   const small = await poll(async () => (await b.targets()).some(t => /ui\/pip\.html/.test(t.url)), 8000, 20); p.close(); const wait = [0, 40, 80, 150, 300, 600][i % 6]; await sleep(wait);
-  const said = close(b.pid), t = Date.now(), gone = await poll(() => !alive(b.pid), 9000, 50);
+  const said = process.env.CROSS ? await b.win('close').catch(() => 1) : close(b.pid), t = Date.now(), gone = await poll(() => !alive(b.pid), 9000, 50);
   console.log(`${i} small ${!!small} wait ${wait}: ${gone ? 'ended after ' + (Date.now() - t) : 'STAYS'}`);
   if (!gone) {
     console.log(said); console.log(JSON.stringify((await probe('windows').catch(e => e.message)))); console.log(JSON.stringify((await b.targets()).map(t => t.type + ' ' + t.url.slice(0, 70)))); console.log(await b.bar.ev(`document.querySelector('dialog.ask')?.innerText || 'no question'`).catch(e => e.message));

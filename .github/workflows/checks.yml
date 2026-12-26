@@ -24,4 +24,8 @@ jobs:
       - uses: ./.github/actions/electron
       - env:
           TZT_PROFILE: ${{ runner.temp }}\profile
-        run: node tests/zz-end.mjs .
+          N: '6'
+        run: |
+          git fetch -q --depth=1 origin tag v0.25.1; git worktree add -q last v0.25.1
+          echo "0.25.1, all windows asked to close"; node tests/zz-end.mjs last
+          echo "this one, pressed on x"; $env:CROSS = '1'; node tests/zz-end.mjs .
