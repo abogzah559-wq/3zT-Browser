@@ -61,9 +61,10 @@ module.exports = host => {
     const save = url => wc.downloadURL(url), copy = s => clipboard.writeText(s), web = u => /^https?:/i.test(u);
     if (p.misspelledWord) { for (const s of (p.dictionarySuggestions || []).slice(0, 5)) add(s, () => wc.replaceMisspelling(s)); line(); }
     if (p.linkURL) {
-      add(T('فتح الرابط في تبويب جديد', 'Open link in new tab'), () => w.createTab(p.linkURL, { activate: false, after: tab.id }));
-      add(T('فتح الرابط في نافذة جديدة', 'Open link in new window'), () => host.newWindow({ url: p.linkURL }));
-      if (!w.private) add(T('فتح الرابط في نافذة متخفية', 'Open link in incognito window'), () => host.newWindow({ url: p.linkURL, private: true }));
+      const page = !host.external(p.linkURL);   // (a mail address opens in no tab)
+      if (page) add(T('فتح الرابط في تبويب جديد', 'Open link in new tab'), () => w.createTab(p.linkURL, { activate: false, after: tab.id }));
+      if (page) add(T('فتح الرابط في نافذة جديدة', 'Open link in new window'), () => host.newWindow({ url: p.linkURL, like: w }));
+      if (page && !w.private) add(T('فتح الرابط في نافذة متخفية', 'Open link in incognito window'), () => host.newWindow({ url: p.linkURL, private: true }));
       if (web(p.linkURL)) add(T('حفظ الرابط باسم…', 'Save link as…'), () => { host.askWhere(p.linkURL); save(p.linkURL); });
       add(T('نسخ الرابط', 'Copy link'), () => copy(host.clean(p.linkURL))); line();
     }
@@ -95,7 +96,7 @@ module.exports = host => {
     add(T('للأمام', 'Forward'), () => nav.goForward(), { enabled: nav.canGoForward(), keys: 'Alt+→' });
     add(T('تحديث', 'Reload'), () => wc.reload(), { keys: 'Ctrl+R' }); line();
     if (web(tab.url)) {
-      add(T('ترجمة الصفحة', 'Translate page'), () => host.translate(w));
+      if (!w.small) add(T('ترجمة الصفحة', 'Translate page'), () => host.translate(w));
       add(T('طباعة…', 'Print…'), () => wc.print({}, () => {}), { keys: 'Ctrl+P' });
       add(T('عرض مصدر الصفحة', 'View page source'), () => w.createTab('view-source:' + tab.url, { after: tab.id }));
     }
@@ -115,7 +116,7 @@ module.exports = host => {
       { label: t.muted ? T('تشغيل صوت الموقع', 'Unmute site') : T('كتم صوت الموقع', 'Mute site'), click: () => host.toggleMute(t) },
       { label: T('نقل إلى نافذة جديدة', 'Move to new window'), enabled: many, click: () => host.detach(t) }, null,
       { label: T('إغلاق', 'Close'), click: () => w.closeTab(t.id) },
-      { label: T('إغلاق التبويبات الأخرى', 'Close other tabs'), enabled: many, click: () => { for (const x of w.tabs.slice()) if (x !== t) w.closeTab(x.id); } },
+      { label: T('إغلاق التبويبات الأخرى', 'Close other tabs'), enabled: !!rest.length, click: () => { for (const x of rest) w.closeTab(x.id); } },
       { label: T('إغلاق التبويبات على اليسار', 'Close tabs to the right'), enabled: i < w.tabs.length - 1, click: () => { for (const x of w.tabs.slice(i + 1)) w.closeTab(x.id); } },   // (what comes after it: in Arabic that is the left)
     ], at);
   }
