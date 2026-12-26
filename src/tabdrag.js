@@ -78,7 +78,7 @@ ipcMain.on('tab:dragout', (e, a) => {
   if (!w || tabDrag) return;
   const t = w.tab(a.id); if (!t) return;
   const p = screen.getCursorScreenPoint();
-  let mover;
+  let mover; const was = { at: w.tabs.indexOf(t), bounds: w.win.getNormalBounds(), max: w.win.isMaximized() };
   if (w.tabs.length === 1) {
     mover = w;                       // only tab: the whole window moves
     if (w.win.isMaximized()) w.win.unmaximize();
@@ -89,12 +89,13 @@ ipcMain.on('tab:dragout', (e, a) => {
   const b = mover.win.getBounds();
   // keep the mouse over the tab's spot in the new window (roughly the strip, near the middle)
   const offX = Math.min(b.width - 60, Math.max(60, a.offX != null ? a.offX : b.width / 2));
-  tabDrag = { mover, tabId: t.id, offX, offY: 22, hover: null, source: w };
+  tabDrag = { mover, tabId: t.id, offX, offY: 22, hover: null, source: w, was };
   tabDrag.timer = setInterval(dragTick, 8);
   dragTick();
-  // the moving window sits under the mouse, so on Windows it is the one that hears the button being let go
-  try { mover.ui.webContents.send('being-moved', true); } catch (err) {}
+  ready(mover);
 });
+// the moving window sits under the mouse, so on Windows it is the one that hears the button being let go (a new one: once its bar is there)
+function ready(w) { if (tabDrag && tabDrag.mover === w && !w.ui.webContents.isDestroyed()) w.ui.webContents.send('being-moved', true); }
 ipcMain.on('tab:dragend', async () => {
   const d = stopTabDrag(); if (!d) return;
   const p = screen.getCursorScreenPoint();
@@ -116,8 +117,16 @@ ipcMain.on('tab:dragend', async () => {
   moved();
 });
 
+/* Escape while it follows the mouse: all as it was */
+function key(i) {
+  const d = i.type === 'keyDown' && i.key === 'Escape' && stopTabDrag(); if (!d) return false;
+  const { mover, source, was } = d, t = mover.tab(d.tabId);
+  if (mover === source) { mover.win.setBounds(was.bounds); if (was.max) mover.win.maximize(); }
+  else if (t && !source.win.isDestroyed()) { mover.releaseTab(t); source.adoptTab(t, was.at); mover.win.close(); source.win.focus(); }
+  moved(); return true;
+}
 /* the bar that says when the button is let go is not there any more */
 const gone = w => { if (tabDrag && (tabDrag.source === w || tabDrag.mover === w)) stopTabDrag(); };
 
-return { active: () => !!tabDrag, stripHit, snapZone, gone };
+return { active: () => !!tabDrag, key, ready, stripHit, snapZone, gone };
 };

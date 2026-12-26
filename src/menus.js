@@ -118,5 +118,5 @@ module.exports = host => {
       { label: T('إغلاق التبويبات على اليسار', 'Close tabs to the right'), enabled: i < w.tabs.length - 1, click: () => { for (const x of w.tabs.slice(i + 1)) w.closeTab(x.id); } },   // (what comes after it: in Arabic that is the left)
     ], at);
   }
-  return { page, tab, key, leave, ask, ready, gone, asking: w => [...asked.values()].some(x => x.w === w) };
+  return { page, tab, popup, key, leave, ask, ready, gone, asking: w => [...asked.values()].some(x => x.w === w) };
 };

@@ -1,7 +1,10 @@
 # The whole screen and the real mouse, for what the system draws in windows of its own (lists, tooltips): the DevTools
 # protocol sees the page alone. Windows, and Linux with X11 (ImageMagick's import) while the tests are written.
 #
-#   python tests/lib/screen.py shot <file.png>     python tests/lib/screen.py move|press <x> <y>
+#   python tests/lib/screen.py shot <file.png>     python tests/lib/screen.py move|press <x> <y> [back|forward]
+#   python tests/lib/screen.py pull <x> <y> <x> <y>     held down from the first to the second, and let go
+#   python tests/lib/screen.py wheel <x> <y> <notches> [ctrl|shift]     below 0: towards you
+#   python tests/lib/screen.py keys <name+name+…> [seconds held]        ctrl, alt, shift, escape, f4, space, or a letter
 #   python tests/lib/screen.py touch <x> <y>       a finger, short (Windows only)
 #   python tests/lib/screen.py theme [light|dark]  prints the theme for programs that was there before (Windows only)
 import ctypes
@@ -39,28 +42,82 @@ def shot(file):
         out.write(b'\x89PNG\r\n\x1a\n' + part(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 2, 0, 0, 0)) + part(b'IDAT', zlib.compress(rows, 1)) + part(b'IEND', b''))
 
 
-def mouse(x, y, press):
+BUTTONS = {'left': ((2, 4, 0), 1), 'back': ((0x80, 0x100, 1), 8), 'forward': ((0x80, 0x100, 2), 9)}   # Windows: down, up, which; X11
+
+
+def mouse(x, y, press=None, to=None):
+    """to the place; press: the button that is pressed there, and let go (there, or at `to`)"""
     if WIN:
         u32 = ctypes.WinDLL('user32')
         u32.SetProcessDPIAware()
-        u32.SetCursorPos(x - 3, y - 3)
-        time.sleep(.05)
-        u32.mouse_event(1, 3, 3, 0, 0)   # (moved, not put there: that is what a program hears of)
-        for flag in (2, 4) if press else ():
+
+        def move(x, y):
+            u32.SetCursorPos(x - 3, y - 3)
             time.sleep(.05)
-            u32.mouse_event(flag, 0, 0, 0, 0)
-        return
-    x11, tst = ctypes.CDLL('libX11.so.6'), ctypes.CDLL('libXtst.so.6')
-    x11.XOpenDisplay.restype = ctypes.c_void_p
-    d = ctypes.c_void_p(x11.XOpenDisplay(None))
-    for dx in (3, 0):
-        tst.XTestFakeMotionEvent(d, -1, x - dx, y - dx, 0)
-        x11.XSync(d, 0)
+            u32.mouse_event(1, 3, 3, 0, 0)   # (moved, not put there: that is what a program hears of)
+        button = lambda up: u32.mouse_event(BUTTONS[press][0][up], 0, 0, BUTTONS[press][0][2], 0)
+    else:
+        x11, tst = ctypes.CDLL('libX11.so.6'), ctypes.CDLL('libXtst.so.6')
+        x11.XOpenDisplay.restype = ctypes.c_void_p
+        d = ctypes.c_void_p(x11.XOpenDisplay(None))
+
+        def move(x, y):
+            for dx in (3, 0):
+                tst.XTestFakeMotionEvent(d, -1, x - dx, y - dx, 0)
+                x11.XSync(d, 0)
+                time.sleep(.05)
+        button = lambda up: (tst.XTestFakeButtonEvent(d, BUTTONS[press][1], 0 if up else 1, 0), x11.XSync(d, 0))
+    move(x, y)
+    if press:
         time.sleep(.05)
-    for down in (1, 0) if press else ():
-        tst.XTestFakeButtonEvent(d, 1, down, 0)
-        x11.XSync(d, 0)
+        button(0)
+        for i in range(1, 13) if to else ():
+            time.sleep(.05)
+            move(x + (to[0] - x) * i // 12, y + (to[1] - y) * i // 12)
+        time.sleep(.3 if to else .05)
+        button(1)
+
+
+# name: (Windows' number of the key, X11's name of it)
+KEYS = {'ctrl': (0x11, 'Control_L'), 'alt': (0x12, 'Alt_L'), 'shift': (0x10, 'Shift_L'), 'escape': (0x1B, 'Escape'), 'f4': (0x73, 'F4'), 'space': (0x20, 'space')}
+
+
+def hold(names, act):
+    """presses the keys one after another, does act() and lets them go, the last one first"""
+    all = [KEYS.get(n, (ord(n.upper()[0]), n)) for n in names]
+    if WIN:
+        u32 = ctypes.WinDLL('user32')
+        key = lambda k, up: u32.keybd_event(k[0], u32.MapVirtualKeyW(k[0], 0), 2 if up else 0, 0)
+    else:
+        x11, tst = ctypes.CDLL('libX11.so.6'), ctypes.CDLL('libXtst.so.6')
+        x11.XOpenDisplay.restype, x11.XStringToKeysym.restype = ctypes.c_void_p, ctypes.c_ulong
+        d = ctypes.c_void_p(x11.XOpenDisplay(None))
+        key = lambda k, up: (tst.XTestFakeKeyEvent(d, x11.XKeysymToKeycode(d, ctypes.c_ulong(x11.XStringToKeysym(k[1].encode()))), 0 if up else 1, 0), x11.XSync(d, 0))
+    for k in all:
+        key(k, False)
         time.sleep(.05)
+    act()
+    for k in reversed(all):
+        key(k, True)
+        time.sleep(.05)
+
+
+def wheel(x, y, n, *held):
+    mouse(x, y)
+
+    def turn():
+        for _ in range(abs(n)):
+            if WIN:
+                ctypes.WinDLL('user32').mouse_event(0x0800, 0, 0, ctypes.c_ulong((120 if n > 0 else -120) & 0xffffffff), 0)
+            else:
+                x11, tst = ctypes.CDLL('libX11.so.6'), ctypes.CDLL('libXtst.so.6')
+                x11.XOpenDisplay.restype = ctypes.c_void_p
+                d = ctypes.c_void_p(x11.XOpenDisplay(None))
+                for down in (1, 0):
+                    tst.XTestFakeButtonEvent(d, 4 if n > 0 else 5, down, 0)
+                x11.XSync(d, 0)
+            time.sleep(.15)
+    hold(held, turn)
 
 
 def touch(x, y):
@@ -98,5 +155,11 @@ elif cmd == 'theme':
     theme(*args)
 elif cmd == 'touch':
     touch(int(args[0]), int(args[1]))
+elif cmd == 'wheel':
+    wheel(int(args[0]), int(args[1]), int(args[2]), *args[3:])
+elif cmd == 'keys':
+    hold(args[0].split('+'), lambda: time.sleep(float(args[1]) if len(args) > 1 else 0))
+elif cmd == 'pull':
+    mouse(int(args[0]), int(args[1]), 'left', (int(args[2]), int(args[3])))
 else:
-    mouse(int(args[0]), int(args[1]), cmd == 'press')
+    mouse(int(args[0]), int(args[1]), (args[2] if len(args) > 2 else 'left') if cmd == 'press' else None)

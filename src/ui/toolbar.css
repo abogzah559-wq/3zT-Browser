@@ -128,7 +128,7 @@ body.loading #load::after{content:"";position:absolute;top:0;bottom:0;left:0;wid
 #backdrop{position:fixed;inset:0;background:transparent;-webkit-app-region:no-drag}   /* (the bar moves the window: not while a menu is open) */
 #drop,#toast,#perm,#note{position:fixed;background:var(--panel);border:1px solid var(--line);border-radius:var(--r3);color-scheme:dark}
 #drop,#toast,#perm{box-shadow:var(--s3)}   /* (not the note: its view is just as large, there is no room for a shadow around it) */
-#drop{--w:340px;contain:content;top:calc(var(--strip) - 4px);width:var(--w);max-height:max(100vh - 70px,(310px - 100vh)*99);overflow:auto;padding:6px;scrollbar-width:thin;scrollbar-color:var(--press) transparent}   /* (*99: no limit, and so no scrollbar, in the moment before the bar has got the whole window) */
+#drop{--w:340px;contain:content;top:calc(var(--strip) - 4px);width:var(--w);max-height:max(100vh - 70px,(310px - 100vh)*99);overflow:auto;padding:6px;scrollbar-width:thin;scrollbar-color:var(--press) transparent;outline:0}   /* (*99: no limit, and so no scrollbar, in the moment before the bar has got the whole window) */
 #drop.wide{--w:400px}
 #drop.ctx{width:auto;min-width:230px;max-width:360px}
 #drop.ctx .mi{min-height:32px}

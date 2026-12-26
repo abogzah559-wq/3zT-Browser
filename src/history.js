@@ -87,10 +87,11 @@ class History {
   }
   /* one line for all that changed in a while: some titles blink */
   change(x) { this.changed = x; if (!this.timer) this.timer = setTimeout(() => this.flush(), LATER); }
-  async remove(url) {
-    await this.ready;
+  /* urls: one, or several */
+  async remove(urls) {
+    await this.ready; const gone = new Set([].concat(urls));
     if (this.blind) try { await this.flush(); this.list = (await this.read()).list; } catch (e) { console.error('history', e.message); return; }
-    await this.keep(this.list.filter(x => x.url !== url));
+    await this.keep(this.list.filter(x => !gone.has(x.url)));
   }
   async clear() { await this.ready; await this.keep([]); }
   async keep(list) {

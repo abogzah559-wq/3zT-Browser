@@ -181,6 +181,22 @@ jobs:
         if: always()
         with: { name: menus, path: tests/out/ }
 
+  shortcuts:
+    name: Every shortcut of the keyboard and the mouse
+    needs: static
+    if: needs.static.outputs.groups != '[]'
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/electron
+      - env:
+          TZT_PROFILE: ${{ runner.temp }}\profile
+        run: node tests/shortcuts.mjs .
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: shortcuts, path: tests/out/ }
+
   layout:
     name: The TikTok layout while the window changes size
     needs: static

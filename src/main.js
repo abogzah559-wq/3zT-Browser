@@ -194,13 +194,13 @@ class Win {
     });
     this.ui.setBackgroundColor('#00000000');
     this.win.contentView.addChildView(this.ui);
-    this.note = new NOTES.Note(this, i => handleKey(this, i));
+    this.note = new NOTES.Note(this, i => COMMANDS.key(this, i, true));
     this.ui.webContents.loadFile(UI_FILE, { query: { lang: settings.data.lang, look: JSON.stringify(winLook(this.win)) } });   // (its first picture is in the right direction)
-    this.ui.webContents.on('before-input-event', (e, input) => { if (MENUS.key(this, input) || handleKey(this, input)) e.preventDefault(); });
+    this.ui.webContents.on('before-input-event', (e, input) => { if (MENUS.key(this, input) || DRAG.key(input) || COMMANDS.key(this, input, true)) e.preventDefault(); });
     require('./barback')(this, { log: logError, newtab: isNewtab, gone: () => { this.bar.stop(); MENUS.gone(this); DRAG.gone(this); this.note.close(); } });
     this.ui.webContents.once('dom-ready', () => REQ.askHints(this.ui.webContents).catch(e => console.error('client hints', e.message)));
     this.ui.webContents.once('did-finish-load', () => {
-      START.mark('bar'); UPD.settled();
+      START.mark('bar'); UPD.settled(); COMMANDS.keys(this);
       const t = this.active(); if (t && isNewtab(t.url)) this.focusAddress();
     });
 
@@ -423,8 +423,10 @@ function onScreen(b) {
     const a = d.workArea; return b.x < a.x + a.width - 40 && b.x + b.width > a.x + 40 && b.y < a.y + a.height - 40 && b.y + 30 > a.y;
   });
 }
-function newWindow(opts = {}) {
-  const w = new Win(opts);
+/* like: a window whose private session it shares, if it has one */
+function newWindow({ like, ...opts } = {}) {
+  const w = new Win(like ? { ...opts, private: like.private } : opts);
+  if (like && like.private) { w.partition = like.partition; w.darkSites = like.darkSites; }
   if (opts.url !== null) w.createTab(opts.url || NEWTAB_URL);
   return w;
 }
@@ -469,7 +471,8 @@ const pagePrefs = win => ({
   partition: win.partition,
   contextIsolation: true, sandbox: true, nodeIntegration: false,
   plugins: true,                   // built-in PDF viewer
-  spellcheck: false, backgroundThrottling: !FAST
+  spellcheck: false, backgroundThrottling: !FAST,
+  focusOnNavigation: false         // (a page that goes on by itself does not take the keyboard from the address being typed)
 });
 function makeView(tab, fromOpener) {
   // Chromium already made the page's WebContents: the tab adopts it. (Its settings have to be named here again: without
@@ -500,7 +503,7 @@ function makeView(tab, fromOpener) {
     if (pop.verdict === 'block') { popupBlocked(tab, d.url); return { action: 'deny' }; }
     // real popups (sign-in windows...) keep their opener; normal "_blank" links become tabs
     if (d.disposition === 'new-window' && d.features) {
-      return { action: 'allow', overrideBrowserWindowOptions: Object.assign({ autoHideMenuBar: true, backgroundColor: '#111', webPreferences: pagePrefs(tab.win) }, ICON_OPT) };
+      return { action: 'allow', overrideBrowserWindowOptions: Object.assign({ autoHideMenuBar: true, backgroundColor: '#111', webPreferences: { ...pagePrefs(tab.win), focusOnNavigation: true } }, ICON_OPT) };
     }
     if (!webOpen) { tab.win.createTab(d.url, { activate: d.disposition !== 'background-tab', after: tab.id }); return { action: 'deny' }; }   // (it waits its turn)
     // a new tab made by Chromium itself, like Chrome: the site's exact request (form POST data, Referer)
@@ -508,7 +511,8 @@ function makeView(tab, fromOpener) {
     return {
       action: 'allow', outlivesOpener: true, overrideBrowserWindowOptions: { webPreferences: pagePrefs(tab.win) },
       createWindow: options => {
-        const t = tab.win.createTab(d.url, { activate: d.disposition !== 'background-tab', after: tab.id, fromOpener: options });
+        // (Shift and a click: in a window of its own)
+        const t = d.disposition === 'new-window' ? newWindow({ like: tab.win, url: null }).createTab(d.url, { fromOpener: options }) : tab.win.createTab(d.url, { activate: d.disposition !== 'background-tab', after: tab.id, fromOpener: options });
         // its first addresses are checked too: an empty tab a script fills in, or a link that hops through an ad server
         t.popWatch = { until: Date.now() + 10000, opener: pop.opener, openerTab: tab, strict: pop.verdict === 'watch', link: pop.link };
         return t.view.webContents;
@@ -533,6 +537,7 @@ function makeView(tab, fromOpener) {
   });
   const nav = (e, url, inPage) => {
     if (url && url !== 'about:blank') tab.committed = true;
+    if (wc.getURL() === 'view-source:' + url) url = wc.getURL();   // (the event leaves that out)
     if (!inPage) { tab.failed = false; tab.mediaSeen = false; tab.readerable = false; tab.navSeq = (tab.navSeq || 0) + 1; }   // a new document: it reports its own videos / article again
     tab.media = knownMediaPage(url);
     const wasFlush = isNewtab(tab.url);
@@ -561,7 +566,9 @@ function makeView(tab, fromOpener) {
   wc.on('audio-state-changed', upd);
   wc.on('context-menu', (e, p) => MENUS.page(tab, p));
   wc.on('input-event', (e, i) => { if (NOTES.press(i)) tab.win.note.away(); if (extPopup && (i.type === 'mouseDown' || i.type === 'keyDown')) closeExtPopup(); });
-  wc.on('before-input-event', (e, input) => { if (MENUS.key(tab.win, input) || handleKey(tab.win, input)) e.preventDefault(); });
+  wc.on('before-input-event', (e, input) => { if (MENUS.key(tab.win, input) || DRAG.key(input) || COMMANDS.key(tab.win, input)) e.preventDefault(); });
+  COMMANDS.wheel(wc, () => tab.win);
+  wc.on('did-create-window', win => COMMANDS.small(win));
   wc.on('found-in-page', (e, r) => { const w = tab.win; if (w.ui && !w.ui.webContents.isDestroyed()) w.ui.webContents.send('found', { active: r.activeMatchOrdinal, matches: r.matches }); });
   wc.on('enter-html-full-screen', () => { if (tab.pip) return; const w = tab.win; w.htmlFs = true; w.win.setFullScreen(true); w.layout(); w.pushState(); });
   wc.on('leave-html-full-screen', () => { const w = tab.win; w.htmlFs = false; w.win.setFullScreen(false); w.layout(); w.pushState(); });
@@ -748,15 +755,6 @@ function openExtPopup(w, id, rect) {
   place(360, 500);
 }
 
-/* ---------- keyboard ---------- */
-/* the key's place on the keyboard, not the letter it types: Ctrl+T must work on the Arabic layout too (where it types ف) */
-function shortcutKey(i) {
-  const code = i.code || '';
-  if (/^Key[A-Z]$/.test(code)) return code.slice(3).toLowerCase();
-  if (/^Digit[0-9]$/.test(code)) return code.slice(5);
-  const map = { Equal: '=', Minus: '-', NumpadAdd: '+', NumpadSubtract: '-', Numpad0: '0' };
-  return map[code] || (i.key || '').toLowerCase();
-}
 /* Pop-up and pop-under ads. Sites like free anime and series sites open an ad in a new tab on every click. With
    the ad blocker on (and not turned off for the site), a new tab the page opens to ANOTHER site is let through only
    when you clicked a link (or sent a form) going there, as in uBlock Origin's and Brave's pop-up blocking; ad-server
@@ -831,60 +829,6 @@ async function togglePip(wc, x, y) {
   if (process.env.TZT_TEST || process.env.TZT_E2E) console.log('[3zT] pip', r);
   return r;
 }
-function handleKey(w, i) {
-  if (i.type !== 'keyDown' || !w || MENUS.asking(w)) return false;   // (nothing else happens before the question is answered)
-  const c = i.control || i.meta, k = (c || i.alt) ? shortcutKey(i) : (i.key || '').toLowerCase();
-  if (k === 'escape') w.note.away();   // (and it does what it does besides)
-  const t = w.active(); const wc = t && t.view && t.view.webContents;
-  if (c && !i.shift && k === 't') { w.createTab(); return true; }
-  if (c && i.shift && k === 't') { reopenClosed(w); return true; }
-  if (c && !i.shift && k === 'n') { newWindow(); return true; }
-  if (c && i.shift && k === 'n') { newWindow({ private: true }); return true; }
-  if (c && !i.shift && k === 'w') { if (t) w.closeTab(t.id); return true; }
-  if (c && k === 'tab') { cycle(w, i.shift ? -1 : 1); return true; }
-  if (c && !i.shift && (k === 'pagedown' || k === 'pageup')) { cycle(w, k === 'pagedown' ? 1 : -1); return true; }
-  if (c && i.shift && (k === 'pagedown' || k === 'pageup') && t) {   // move the tab left / right
-    const at = w.tabs.indexOf(t), to = at + (k === 'pagedown' ? 1 : -1);
-    if (to >= 0 && to < w.tabs.length && !!w.tabs[to].pinned === !!t.pinned) { w.tabs.splice(at, 1); w.tabs.splice(to, 0, t); w.pushState(); saveSessionSoon(); }
-    return true;
-  }
-  if (c && i.shift && k === 'w') { w.win.close(); return true; }
-  if (k === 'f3' && w.findText) { if (wc) wc.findInPage(w.findText, { forward: !i.shift, findNext: true }); return true; }
-  if (i.alt && k === 'home') { if (t) { t.url = NEWTAB_URL; loadInto(t, NEWTAB_URL); w.layout(); w.focusAddress(); } return true; }
-  if (c && i.shift && k === 'j') { if (wc) wc.openDevTools({ mode: 'right' }); return true; }
-  if (c && i.shift && k === 'a') { if (w.ui && !w.ui.webContents.isDestroyed()) { w.ui.webContents.focus(); w.ui.webContents.send('tab-search'); } return true; }
-  if (i.alt && !c && !i.shift && k === 'p' && wc && t && /^https?:/i.test(t.url || '')) { togglePip(wc); return true; }   // picture in picture (websites)
-  if (c && i.shift && k === 'delete') { const ex = allTabs().find(x => isSettings(x.url)); if (ex) { ex.win.activate(ex.id); ex.win.win.focus(); } else w.createTab(SETTINGS_URL); return true; }
-  if (c && /^[1-8]$/.test(k)) { const x = w.tabs[+k - 1]; if (x) w.activate(x.id); return true; }
-  if (c && k === '9') { const x = w.tabs[w.tabs.length - 1]; if (x) w.activate(x.id); return true; }
-  if ((c && k === 'l') || k === 'f6' || (i.alt && k === 'd')) { w.focusAddress(); return true; }
-  if (k === 'f5' || (c && k === 'r')) {
-    const hard = (k === 'f5' && (i.shift || c)) || (c && i.shift && k === 'r');
-    if (wc) hard ? wc.reloadIgnoringCache() : wc.reload();
-    return true;
-  }
-  if ((i.alt && k === 'arrowleft') || k === 'browserback') { if (wc && wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack(); return true; }
-  if ((i.alt && k === 'arrowright') || k === 'browserforward') { if (wc && wc.navigationHistory.canGoForward()) wc.navigationHistory.goForward(); return true; }
-  if (k === 'f11') { w.win.setFullScreen(!w.win.isFullScreen()); return true; }
-  if (k === 'f12' || (c && i.shift && k === 'i')) { if (wc) wc.toggleDevTools(); return true; }
-  if (c && (k === '=' || k === '+')) { zoom(w, 0.1); return true; }
-  if (c && k === '-') { zoom(w, -0.1); return true; }
-  if (c && k === '0') { if (wc) { wc.setZoomFactor(1); w.pushState(); } return true; }
-  if (c && k === 'd') { toggleBookmark(w); return true; }
-  if (c && k === 'f') { w.ui.webContents.focus(); w.ui.webContents.send('find-open'); return true; }
-  if (c && k === 'p') { if (wc) wc.print({}, () => {}); return true; }
-  if (c && k === 'h') { w.createTab(HISTORY_URL); return true; }
-  if (c && !i.shift && k === 'j') { openDownloads(w); return true; }
-  if (i.shift && !c && k === 'escape') { openTasks(w); return true; }
-  if (c && k === 'u') { if (t && /^https?:/.test(t.url)) w.createTab('view-source:' + t.url, { after: t.id }); return true; }
-  if (k === 'escape' && w.uiExpanded === true) { w.ui.webContents.send('close-menus'); return false; }
-  return false;
-}
-function zoom(w, d) {
-  const t = w.active(), wc = t && t.view && t.view.webContents; if (!wc) return;
-  wc.setZoomFactor(Math.min(3, Math.max(0.3, Math.round((wc.getZoomFactor() + d) * 10) / 10))); w.pushState();
-}
-function cycle(w, dir) { if (w.tabs.length < 2) return; const i = w.tabs.findIndex(t => t.id === w.activeId); w.activate(w.tabs[(i + dir + w.tabs.length) % w.tabs.length].id); }
 /* ---------- tab hover cards: a small picture of each tab ----------
    Taken once, of the tab you are on, when the mouse comes to the tab strip (that is when you are about to leave it),
    and only if its page changed since. Kept in memory only, at most 40 (the oldest go), never for incognito. */
@@ -924,10 +868,6 @@ function reopenClosed(w) {
   if (Array.isArray(c.group)) { for (const x of c.group) if (x && x.url) w.createTab(x.url); saveSessionSoon(); return; }
   if (c.url) w.createTab(c.url);
   saveSessionSoon();
-}
-function toggleBookmark(w) {
-  const t = w.active(); if (!t || !/^https?:/.test(t.url)) return;
-  const id = BM.toggle(t.title, t.url); if (id) w.note.say(T('انحذف', 'Deleted'), { id });
 }
 
 /* ---------- address bar ---------- */
@@ -1003,6 +943,25 @@ async function trBatch(texts, tl) {
   return out;
 }
 
+/* the blocker off or on for this site */
+function adSite(w) {
+  const t = w.active(); if (!t || !/^https?:/i.test(t.url)) return;
+  const site = AdBlocker.site(hostOf(t.url)), list = settings.data.adAllow, i = list.indexOf(site); if (i >= 0) list.splice(i, 1); else list.push(site);
+  settings.save(); if (t.view) t.view.webContents.reload(); w.pushState();
+}
+/* this site as it was made, or darkened automatically again */
+function darkSite(w) {
+  const t = w.active(); if (!t || !/^https?:/i.test(t.url)) return;
+  const at = x => (URL.canParse(x.url) ? new URL(x.url).hostname : ''), site = h => siteOf(h) || h, host = at(t); if (!host) return;
+  DARK.toggle(host, w.darkSites);
+  for (const x of allTabs()) {   // (what is chosen in a private window stays in it)
+    if (!x.view || !/^https?:/i.test(x.url) || site(at(x)) !== site(host) || w.darkSites && x.win.darkSites !== w.darkSites) continue;
+    const state = SITES.darkOf(x.win, at(x)), wc = x.view.webContents;
+    for (const f of wc.mainFrame.framesInSubtree) f.send('dark:set', f === wc.mainFrame || state === 'light' ? state : 'new');
+  }
+  w.pushState();
+}
+
 /* pin / unpin: pinned tabs are small, stay at the start and come back after a restart */
 function togglePin(w, t) {
   const i = w.tabs.indexOf(t); if (i < 0) return;
@@ -1021,8 +980,7 @@ function detachToNewWindow(t, at) {
   const from = t.win;
   const nb = from.win.isMaximized() || from.win.isFullScreen() ? (from.win.getNormalBounds ? from.win.getNormalBounds() : from.win.getBounds()) : from.win.getBounds();
   const bounds = { width: nb.width, height: nb.height, x: at ? at.x : nb.x + 40, y: at ? at.y : nb.y + 40 };
-  const nw = new Win({ bounds, private: from.private });
-  if (from.private) { nw.partition = from.partition; nw.darkSites = from.darkSites; }   // keep the same incognito session
+  const nw = newWindow({ bounds, like: from, url: null });
   from.releaseTab(t);
   nw.adoptTab(t);
   if (!from.tabs.length) from.win.close();
@@ -1032,13 +990,12 @@ function detachToNewWindow(t, at) {
 // (the right-click menus and the questions of the browser)
 const MENUS = require('./menus')({ windows: () => [lastFocused, ...wins].filter(w => w && !w.win.isDestroyed()), uiWin: e => uiWin(e), newWindow: o => newWindow(o), askWhere: u => dlAskFor.set(u, true),
   clean: u => (linkCleaner && settings.data.cleanLinks !== false ? linkCleaner.clean(u) : u), pip: (wc, x, y) => togglePip(wc, x, y), toUrl, translate, newtab: NEWTAB_URL, togglePin, toggleMute, detach: t => detachToNewWindow(t) });
+const COMMANDS = require('./commands')({ wins: () => wins, menus: MENUS, bookmarks: BM, newWindow, navigate, toUrl, load: (t, url) => { if (!t.view) makeView(t); t.url = url; loadInto(t, url); }, reopen: reopenClosed, saveSoon: saveSessionSoon, translate, mute: toggleMute, pip: wc => togglePip(wc), adSite, darkSite,
+  saveFile: (wc, u) => { dlAskFor.set(u, true); wc.downloadURL(u); }, folder: () => (dl ? dl.folder() : app.getPath('downloads')), logError: (...a) => logError(...a),
+  url: { newtab: NEWTAB_URL, history: HISTORY_URL, tasks: TASKS_URL, passwords: PASSWORDS_URL, settings: SETTINGS_URL, downloads: DOWNLOADS_URL, store: EXT.STORE_URL }, is: { newtab: isNewtab, history: isHistory, tasks: isTasks, passwords: isPasswords, settings: isSettings, downloads: isDownloads } });
 const DRAG = require('./tabdrag')({ windows: () => [lastFocused, ...wins], uiWin: e => uiWin(e), detach: detachToNewWindow, moved: saveSessionSoon });
 
 /* ---------- task manager: memory + CPU of every process ---------- */
-function openTasks(w) {
-  const ex = allTabs().find(t => isTasks(t.url));
-  if (ex) { ex.win.activate(ex.id); ex.win.win.focus(); } else w.createTab(TASKS_URL);
-}
 function taskRows() {
   const m = app.getAppMetrics();
   const mem = x => (x.memory.privateBytes || x.memory.workingSetSize || 0) * 1024;    // bytes
@@ -1313,10 +1270,6 @@ function dlNotify(rec, ev) {
     dlPageTimer = null;
     for (const t of allTabs()) if (t.view && isDownloads(t.url) && !t.view.webContents.isDestroyed()) t.view.webContents.send('dl:changed');
   }, ev === 'update' ? 400 : 0);
-}
-function openDownloads(w) {
-  const ex = allTabs().find(x => isDownloads(x.url));
-  if (ex) { ex.win.activate(ex.id); ex.win.win.focus(); } else w.createTab(DOWNLOADS_URL);
 }
 function dlSummary() {
   const live = dl && dl.store.loaded ? dl.list().filter(r => r.state === 'progressing') : [];
@@ -1822,7 +1775,7 @@ function setupIpc() {
   // the bar's page is there (again, after its process ended): the site's colour, the state, and what waits for an answer
   ipcMain.on('ui:ready', e => {
     const w = uiWin(e); if (!w) return;
-    w.tint = null; w.bar.start(); MENUS.ready(w);
+    w.tint = null; w.bar.start(); MENUS.ready(w); DRAG.ready(w);
     const q = w.permQueue && w.permQueue[0]; if (q) { clearTimeout(q.timer); showPermission(w); }
   });
   ipcMain.on('ui:expand', (e, on) => { const w = uiWin(e); if (!w) return; w.uiExpanded = typeof on === 'number' ? on : !!on; w.layout(); });
@@ -1834,69 +1787,14 @@ function setupIpc() {
     else if (cmd === 'look' && !w) sendWinLook(win);
   });
 
-  ipcMain.on('tab', (e, cmd, arg) => {
-    const w = uiWin(e); if (!w) return;
-    const t = w.active(), wc = t && t.view && t.view.webContents;
-    switch (cmd) {
-      case 'new': w.createTab(); break;
-      case 'activate': w.activate(arg); break;
-      case 'close': w.closeTab(arg); break;
-      case 'reopen': reopenClosed(w); break;
-      case 'back': if (wc && wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack(); break;
-      case 'forward': if (wc && wc.navigationHistory.canGoForward()) wc.navigationHistory.goForward(); break;
-      case 'reload': if (wc) wc.reload(); break;
-      case 'stop': if (wc) wc.stop(); break;
-      case 'go': navigate(w, arg && arg.text, arg && arg.newTab); break;
-      case 'bookmark': toggleBookmark(w); break;
-      case 'zoom': zoom(w, arg); break;
-      case 'zoomReset': if (wc) { wc.setZoomFactor(1); w.pushState(); } break;
-      case 'focusPage': if (wc) wc.focus(); break;
-      case 'translate': translate(w); break;
-      case 'mute': { const x = w.tab(arg); if (x) toggleMute(x); break; }
-      case 'menu': if (arg) MENUS.tab(w, +arg.id, { x: +arg.x, y: +arg.y }); break;
-      case 'history': w.createTab(HISTORY_URL); break;
-      case 'print': if (wc) wc.print({}, () => {}); break;
-      case 'tasks': openTasks(w); break;
-      case 'passwords': { const ex = allTabs().find(x => isPasswords(x.url)); if (ex) { ex.win.activate(ex.id); ex.win.win.focus(); } else w.createTab(PASSWORDS_URL); break; }
-      case 'settings': { const ex = allTabs().find(x => isSettings(x.url)); if (ex) { ex.win.activate(ex.id); ex.win.win.focus(); } else w.createTab(SETTINGS_URL); break; }
-      case 'adSite': {   // turn the blocker off / on for the current site, then reload it
-        if (!t || !/^https?:/i.test(t.url)) break;
-        const site = AdBlocker.site(hostOf(t.url)); const list = settings.data.adAllow;
-        const i = list.indexOf(site); if (i >= 0) list.splice(i, 1); else list.push(site);
-        settings.save(); if (wc) wc.reload(); w.pushState(); break;
-      }
-      case 'darkSite': {   // this site as it was made, or darkened automatically again
-        if (!t || !/^https?:/i.test(t.url)) break;
-        const at = x => (URL.canParse(x.url) ? new URL(x.url).hostname : ''), site = h => siteOf(h) || h, host = at(t); if (!host) break;
-        DARK.toggle(host, w.darkSites);
-        for (const x of allTabs()) {   // (what is chosen in a private window stays in it)
-          if (!x.view || !/^https?:/i.test(x.url) || site(at(x)) !== site(host) || w.darkSites && x.win.darkSites !== w.darkSites) continue;
-          const state = SITES.darkOf(x.win, at(x)), wc = x.view.webContents;
-          for (const f of wc.mainFrame.framesInSubtree) f.send('dark:set', f === wc.mainFrame || state === 'light' ? state : 'new');
-        }
-        w.pushState(); break;
-      }
-      case 'store': { const ex = allTabs().find(x => /^https:\/\/chromewebstore\.google\.com\//.test(x.url || '')); if (ex) { ex.win.activate(ex.id); ex.win.win.focus(); } else w.createTab(EXT.STORE_URL); break; }
-      case 'newWindow': newWindow(); break;
-      case 'incognito': newWindow({ private: true }); break;
-      case 'move': {   // reorder inside this window: arg = {id, to}
-        const i = w.tabs.findIndex(x => x.id === arg.id); if (i < 0) break;
-        const [x] = w.tabs.splice(i, 1);
-        const pins = w.tabs.filter(t => t.pinned).length;
-        let to = Math.max(0, Math.min(w.tabs.length, arg.to));
-        to = x.pinned ? Math.min(to, pins) : Math.max(to, pins);   // a pinned tab stays with the pinned ones
-        w.tabs.splice(to, 0, x);
-        w.pushState(); saveSessionSoon(); break;
-      }
-    }
-  });
+  ipcMain.on('tab', (e, cmd, arg) => { const w = uiWin(e); if (w) COMMANDS.run(w, cmd, arg); });
 
   /* find in page */
   ipcMain.on('find', (e, a) => {
     const w = uiWin(e); const t = w && w.active(); const wc = t && t.view && t.view.webContents; if (!wc) return;
     if (!a || !a.text) { wc.stopFindInPage('clearSelection'); w.ui.webContents.send('found', { active: 0, matches: 0 }); return; }
     w.findText = a.text;   // F3 / Ctrl+G find the next one
-    wc.findInPage(a.text, { forward: a.forward !== false, findNext: !!a.next });
+    wc.findInPage(a.text, { forward: a.forward !== false, findNext: !a.next });   // (Electron's findNext: a new search)
   });
   ipcMain.on('find:stop', e => { const w = uiWin(e); if (w) w.findText = ''; const t = w && w.active(); if (t && t.view) t.view.webContents.stopFindInPage('clearSelection'); });
 
@@ -1971,10 +1869,14 @@ function setupIpc() {
     }
     return out;
   });
-  ipcMain.handle('history:delete', async (e, url) => {
-    if (!internalPage(e)) return false;
-    await history.remove(url); SLEEP.forget(url); saveSessionSoon();
-    if (URL.canParse(url)) DARK.forget(new URL(url).hostname);
+  /* what: an address, or from the address bar { search: the words } */
+  ipcMain.handle('history:delete', async (e, what) => {
+    if (!internalPage(e) && !uiWin(e)) return false;
+    await history.ready;
+    const words = what && typeof what === 'object' ? String(what.search).toLowerCase() : null;
+    const urls = words === null ? [String(what)] : history.list.map(x => x.url).filter(u => { const s = searchIn(u); return s && s.words.toLowerCase() === words; });
+    await history.remove(urls); for (const u of urls) SLEEP.forget(u); saveSessionSoon();
+    if (words === null && URL.canParse(what)) DARK.forget(new URL(what).hostname);
     return true;
   });
   ipcMain.handle('history:clear', async e => { if (!internalPage(e)) return false; await clearHistory(); return true; });
@@ -1992,6 +1894,11 @@ function setupIpc() {
     warmed.set(u.origin, now);
     try { t.view.webContents.session.preconnect({ url: u.origin, numSockets: 1 }); } catch (x) {}
   });
+  /* the words of a search on Google; chat: its AI Mode (udm=50) */
+  const searchIn = url => {
+    if (!/^https:\/\/(www\.)?google\.[a-z.]+\/search\?/i.test(url) || !URL.canParse(url)) return null;
+    const p = new URL(url).searchParams; return { words: (p.get('q') || '').trim(), chat: p.get('udm') === '50' };
+  };
   // your own past searches (typed in the address bar or on Google), newest first
   ipcMain.handle('search:history', async (e, text, max) => {
     if (!uiWin(e)) return [];
@@ -2000,10 +1907,8 @@ function setupIpc() {
     const q = String(text || '').trim().toLowerCase(), n = max || 6;
     const all = new Map();   // key -> { s, count, last }
     for (const it of history.list) {
-      if (!/^https:\/\/(www\.)?google\.[a-z.]+\/search\?/i.test(it.url)) continue;
-      let s = '', sp = null; try { sp = new URL(it.url).searchParams; s = (sp.get('q') || '').trim(); } catch (x) {}
-      // only real searches: no Google AI Mode chats (udm=50), no long questions
-      if (!s || sp.get('udm') === '50' || s.length > 90) continue;
+      const found = searchIn(it.url), s = found && found.words;
+      if (!s || found.chat || s.length > 90) continue;   // only real searches: no long questions
       const k = s.toLowerCase(); if (q && !k.includes(q)) continue;
       const e = all.get(k) || { s, count: 0, last: 0 };
       // Google rewrites the address a few times for one search: visits within 10 minutes count once
@@ -2041,10 +1946,8 @@ function setupIpc() {
 async function runMisc(w, cmd) {
   {
     const t = w.active();
-    if (cmd === 'downloads') openDownloads(w);
     if (cmd === 'makeDefault') WINDOWS.makeDefault();
-    if (cmd === 'devtools' && t && t.view) t.view.webContents.toggleDevTools();
-    if (cmd === 'fullscreen') w.win.setFullScreen(!w.win.isFullScreen());
+    if (['downloads', 'devtools', 'fullscreen'].includes(cmd)) COMMANDS.run(w, cmd);
     if (cmd === 'relaunch') { saveAll(); relaunch(); app.exit(0); }
     if (cmd === 'clearData') {
       if (!(await MENUS.ask(w, { risky: true, ok: T('مسح', 'Clear'), title: T('مسح السجل والكاش والكوكيز؟', 'Clear history, cache and cookies?'), detail: T('بيطلعك من حساباتك في المواقع.', 'This signs you out of websites.') })).ok) return;
@@ -2106,12 +2009,10 @@ function setupSettingsIpc() {
       case 'unallow': settings.data.adAllow = settings.data.adAllow.filter(x => x !== arg); settings.save(); settingsChanged(); for (const x of wins) x.pushState(); return true;
       case 'open': {
         if (!w) return false;
-        if (arg === 'tasks') openTasks(w);
-        else if (arg === 'history') w.createTab(HISTORY_URL);
-        else if (arg === 'passwords') { const ex = allTabs().find(x => isPasswords(x.url)); if (ex) ex.win.activate(ex.id); else w.createTab(PASSWORDS_URL); }
+        if (['tasks', 'history', 'passwords'].includes(arg)) COMMANDS.run(w, arg);
         return true;
       }
-      case 'downloads': if (w) openDownloads(w); return true;
+      case 'downloads': if (w) COMMANDS.run(w, 'downloads'); return true;
       case 'dlFolder': {
         const r = await dialog.showOpenDialog(w ? w.win : undefined, { title: T('اختر مجلد التنزيلات', 'Choose the downloads folder'), defaultPath: dl.folder(), properties: ['openDirectory', 'createDirectory'] });
         if (!r.canceled && r.filePaths[0]) { settings.data.dlDir = r.filePaths[0]; settings.save(); settingsChanged(); }

@@ -3,7 +3,7 @@
  * Runs 3zT from source with counters around it, for measurements:
  *   electron tests/lib/probe <3zT source folder> [switches] [address]
  * 3zT itself carries no measuring code: everything is wrapped here, before its main.js is loaded.
- * http://127.0.0.1:TZT_PROBE/?do=read | reset | heap&file=… | windows | size&w=…&h=… answers with JSON.
+ * http://127.0.0.1:TZT_PROBE/?do=read | reset | heap&file=… | windows | state | size&w=…&h=… answers with JSON.
  */
 const { app, ipcMain, webContents, BaseWindow } = require('electron');
 const fs = require('fs');
@@ -107,6 +107,12 @@ async function pages(clear) {
 
 app.on('second-instance', () => c.second.push(Date.now()));
 
+/* what the system is asked for: written down, not done. The windows to choose a file answer with ?do=choose&open=…&save=… */
+const asked = [], choose = {};
+electron.dialog.showOpenDialog = async (...a) => { asked.push('open'); return { canceled: !choose.open, filePaths: choose.open ? [choose.open] : [] }; };
+electron.dialog.showSaveDialog = async (...a) => { asked.push('save'); return { canceled: !choose.save, filePath: choose.save || '' }; };
+app.on('web-contents-created', (e, wc) => { wc.print = () => { asked.push('print ' + wc.getURL()); }; });
+
 let cover;
 const ms = v => Math.max(0, v / 1e6 - 10);   // (the timer itself runs every 10 ms)
 const DO = {
@@ -138,6 +144,10 @@ const DO = {
   },
   heap: q => { global.gc && global.gc(); return { file: v8.writeHeapSnapshot(q.get('file')) }; },
   windows: () => ({ windows: BaseWindow.getAllWindows().map(w => ({ visible: w.isVisible(), bounds: w.getBounds(), title: w.getTitle() })), contents: webContents.getAllWebContents().map(w => ({ type: w.getType(), pid: w.getOSProcessId(), url: w.getURL().slice(0, 160) })) }),
+  choose: q => { choose.open = q.get('open') || ''; choose.save = q.get('save') || ''; return {}; },
+  // every window and page as it is now, and what the system was asked for
+  state: () => ({ asked, windows: BaseWindow.getAllWindows().filter(w => w.isVisible() || w.isMinimized()).map(w => ({ id: w.id, bounds: w.getBounds(), full: w.isFullScreen(), max: w.isMaximized(), min: w.isMinimized(), focused: w.isFocused() })),
+    pages: webContents.getAllWebContents().map(w => ({ id: w.id, url: w.getURL(), zoom: Math.round(100 * w.getZoomFactor()), tools: w.isDevToolsOpened(), focused: w.isFocused(), loading: w.isLoading() })) }),
   // the browser's window put away, or another one over all of it (on=0: gone again)
   minimise: q => { const w = BaseWindow.getAllWindows().find(x => x.isVisible() || x.isMinimized()); if (q.get('on') === '0') { w.restore(); w.focus(); } else w.minimize(); return {}; },
   cover: q => {

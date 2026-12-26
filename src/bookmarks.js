@@ -40,7 +40,8 @@ class Bookmarks {
   }
   /* each back in its place, the last one first (not where its star was lit again meanwhile) */
   restore(id) {
-    const out = this.gone.get(id), again = new Set(this.urls().map(whole)); if (!out) return; this.gone.delete(id);
+    const out = this.gone.get(id), again = new Set(this.urls().map(whole)), top = this.store.data.children; if (!out) return; this.gone.delete(id);
+    if (out.children) { if (top.includes(out)) top.splice(top.indexOf(out), 1); return this.done(); }   // (what came, and goes again: folder())
     for (const { parent, at, item } of out.reverse()) if (!again.has(whole(item.url))) parent.children.splice(at, 0, item);
     this.done();
   }
@@ -49,6 +50,8 @@ class Bookmarks {
     const old = this.of(url), id = old && this.remove([old]); if (id) return this.gone.get(id).length > 1 ? id : 0;
     this.store.data.children.push({ title: title || url, url }); this.done(); return 0;
   }
+  /* a new folder; the number takes it away again */
+  folder(title, children) { const f = { title, children }; this.store.data.children.push(f); this.gone.set(++this.last, f); this.done(); return this.last; }
   done() { this.store.save(); this.changed(); }
 }
 module.exports = { Bookmarks };
