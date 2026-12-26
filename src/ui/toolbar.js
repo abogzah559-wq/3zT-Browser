@@ -561,7 +561,7 @@ async function fillMenu(kind, d) {
         bar = `<span class="pb${x.paused ? ' paused' : ''}${x.total ? '' : ' ind'}"><i></i></span>`;
         acts = `<button class="ab" data-dla="${x.paused ? 'resume' : 'pause'}" title="${x.paused ? L('استئناف', 'Resume') : L('إيقاف مؤقت', 'Pause')}">${x.paused ? ICO.play : ICO.pause}</button><button class="ab" data-dla="cancel" title="${L('إلغاء', 'Cancel')}">${ICO.x}</button>`;
       } else if (x.state === 'completed') {
-        st = x.exists ? size(x.total || x.received) : L('الملف انحذف أو انتقل', 'File moved or deleted');
+        st = dlDone(x);
         if (x.exists) acts = `<button class="ab" data-dla="show" title="${L('عرض في المجلد', 'Show in folder')}">${ICO.folder}</button>`;
       } else {
         st = dlWhy(x); const next = dlNext(x);
