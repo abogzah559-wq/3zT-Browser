@@ -55,6 +55,14 @@ module.exports = host => {
   }
   ipcMain.on('ask:answer', (e, id, a) => { const x = asked.get(id); if (x && host.uiWin(e) === x.w) answer(id, a); });
 
+  /* ---------- where text is typed: in a page, and in the bar itself ---------- */
+  const edit = (wc, can) => [
+    { label: T('قص', 'Cut'), click: () => wc.cut(), enabled: can.canCut, keys: 'Ctrl+X' },
+    { label: T('نسخ', 'Copy'), click: () => wc.copy(), enabled: can.canCopy, keys: 'Ctrl+C' },
+    { label: T('لصق', 'Paste'), click: () => wc.paste(), enabled: can.canPaste, keys: 'Ctrl+V' },
+    { label: T('تحديد الكل', 'Select all'), click: () => wc.selectAll(), keys: 'Ctrl+A' }];
+  const field = (w, p) => popup(w, edit(w.ui.webContents, p.editFlags), { x: p.x, y: p.y, first: p.menuSourceType === 'keyboard' }, w.ui.webContents);
+
   /* ---------- on a page ---------- */
   function page(tab, p) {
     const wc = tab.view.webContents, w = tab.win, items = [], add = (label, click, more) => items.push(Object.assign({ label, click }, more)), line = () => items.push(null);
@@ -82,12 +90,8 @@ module.exports = host => {
     }
     line();
     const text = (p.selectionText || '').trim();
-    if (p.isEditable) {
-      add(T('قص', 'Cut'), () => wc.cut(), { enabled: p.editFlags.canCut, keys: 'Ctrl+X' });
-      add(T('نسخ', 'Copy'), () => wc.copy(), { enabled: p.editFlags.canCopy, keys: 'Ctrl+C' });
-      add(T('لصق', 'Paste'), () => wc.paste(), { enabled: p.editFlags.canPaste, keys: 'Ctrl+V' });
-      add(T('تحديد الكل', 'Select all'), () => wc.selectAll(), { keys: 'Ctrl+A' }); line();
-    } else if (text) {
+    if (p.isEditable) { items.push(...edit(wc, p.editFlags)); line(); }
+    else if (text) {
       add(T('نسخ', 'Copy'), () => wc.copy(), { keys: 'Ctrl+C' });
       add(T('ابحث في Google عن "', 'Search Google for "') + (text.length > 24 ? text.slice(0, 24) + '…' : text) + '"', () => w.createTab(host.search(text), { after: tab.id })); line();
     }
@@ -120,5 +124,5 @@ module.exports = host => {
       { label: T('إغلاق التبويبات على اليسار', 'Close tabs to the right'), enabled: i < w.tabs.length - 1, click: () => { for (const x of w.tabs.slice(i + 1)) w.closeTab(x.id); } },   // (what comes after it: in Arabic that is the left)
     ], at);
   }
-  return { page, tab, popup, key, leave, ask, ready, gone, asking: w => [...asked.values()].some(x => x.w === w) };
+  return { page, field, tab, popup, key, leave, ask, ready, gone, asking: w => [...asked.values()].some(x => x.w === w) };
 };

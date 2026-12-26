@@ -37,9 +37,9 @@ html.tzt-placed #tzt-toggle {
 [data-tzt-nav],
 html.tzt-placed [data-tzt-part="nav"] {
   position: fixed !important;
-  left: 28px !important;
+  left: var(--tzt-nav-left, 28px) !important;
   right: auto !important;
-  top: 50% !important;
+  top: var(--tzt-nav-top, 50%) !important;
   bottom: auto !important;
   transform: translateY(-50%) !important;
   z-index: 2147482999 !important;

@@ -49,9 +49,10 @@ async function download(id, url, sha, agree) {
   const dir = path.join(root(), id, crypto.randomUUID() + '.new');
   try {
     await fs.promises.mkdir(dir, { recursive: true }); await unzip(crx.contents, dir);
-    const m = patch(dir, host.shim(), { store: true, key: crx.publicKey.toString('base64') });
+    const m = readManifest(dir);
     if (!/^\d+(\.\d+){0,3}$/.test(m.version)) throw new Error('not a version: ' + m.version);
-    if (!await agree(m)) throw new Error('not wanted');
+    if (!await agree(m)) throw new Error('not wanted');   // (before 3zT adds what it needs itself)
+    patch(dir, host.shim(), { store: true, key: crx.publicKey.toString('base64') });
     const to = path.join(root(), id, m.version + '_0'); await moveDir(dir, to); return to;
   } catch (e) { await rmDir(dir); await fs.promises.rmdir(path.dirname(dir)).catch(() => {}); throw e; }   // (its folder too, if nothing else is in it)
 }
@@ -102,7 +103,7 @@ function check() {
 /* what an extension may do: [the websites it reads and changes ('*': every one), the rest] */
 function wants(m) {
   const sites = new Set(), rest = new Set();
-  for (const x of [...m.host_permissions || [], ...(m.content_scripts || []).flatMap(c => c.matches || []), ...m.permissions || []]) {
+  for (const x of [...m.host_permissions || [], ...(m.content_scripts || []).filter(c => String(c.js) !== 'tzt_shim.js').flatMap(c => c.matches || []), ...m.permissions || []]) {
     const at = x === '<all_urls>' ? '*' : (/^(?:\*|https?|wss?):\/\/([^/]+)\//.exec(x) || [])[1];
     if (at) sites.add(at.replace(/^\*\.(?=.*\.)/, '')); else if (typeof x === 'string') rest.add(x);
   }
@@ -112,7 +113,8 @@ const some = l => l.slice(0, 8).join(T('، ', ', ')) + (l.length > 8 ? ' …' : 
 function describe(m) {
   const [sites, rest] = wants(m);
   return [sites[0] === '*' ? T('تقدر تقرأ وتغيّر كل المواقع اللي تفتحها.', 'It can read and change every website you open.') : sites.length ? T('تقدر تقرأ وتغيّر هذي المواقع: ', 'It can read and change these websites: ') + some(sites) : '',
-    rest.length ? T('تستعمل: ', 'It uses: ') + some(rest) : ''].filter(Boolean).join(' ');
+    rest.length ? T('تستعمل: ', 'It uses: ') + some(rest) : '',
+    rest.some(x => /^(declarativeNetRequest|webRequest)/.test(x)) ? T('قواعدها على الطلبات (مثل حجب الإعلانات) ما لها أثر هنا: هذا شغل مانع الإعلانات اللي في 3zT.', "Its rules about requests (such as blocking ads) have no effect here: 3zT's own ad blocker does that.") : ''].filter(Boolean).join(' ');
 }
 let asking = false;   // one question at a time for all pages of the store
 async function once(f) { if (asking) return false; asking = true; try { return await f(); } finally { asking = false; } }

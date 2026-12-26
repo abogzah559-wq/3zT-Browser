@@ -66,3 +66,5 @@ $('imp').onclick = async () => {
   load();
 };
 speak(() => { texts(); load(); });
+// (it is open already, and something was saved meanwhile)
+document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });

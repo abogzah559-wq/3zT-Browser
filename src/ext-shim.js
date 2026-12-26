@@ -14,6 +14,10 @@
       };
     };
     var ev = function () { return { addListener: function () {}, removeListener: function () {}, hasListener: function () { return false; }, hasListeners: function () { return false; } }; };
+    // a part of Chrome that is not here: nothing happens in it, and what listens to it does not end the extension's code
+    var none = function (k) { return new Proxy(k ? ret(/^(getAll|search|getRecent)/.test(k) ? [] : undefined) : {}, { get: function (t, p) {
+      return typeof p !== 'string' || p === 'then' || /^[A-Z]/.test(p) ? undefined : t['_' + p] || (t['_' + p] = /^on[A-Z]/.test(p) ? ev() : none(p));
+    } }); };
     var def = function (obj, key, val) { try { Object.defineProperty(obj, key, { value: val, configurable: true, writable: true }); } catch (e) {} };
 
     names.forEach(function (c) {
@@ -38,7 +42,12 @@
     }
     if (!c.fontSettings) def(c, 'fontSettings', { getFontList: ret([]) });
     if (!c.contextMenus) def(c, 'contextMenus', { create: ret(undefined), update: ret(undefined), remove: ret(undefined), removeAll: ret(undefined), onClicked: ev() });
-    if (c.action && !c.action.setBadgeText) { def(c.action, 'setBadgeText', ret(undefined)); def(c.action, 'setBadgeBackgroundColor', ret(undefined)); }
+    if (!c.tabs) return;   // (the part that is in websites: Chrome has little more there either)
+    var m = c.runtime.getManifest();
+    [].concat(m.permissions || [], m.optional_permissions || [], m.omnibox ? 'omnibox' : []).forEach(function (p) {
+      if (!c[p] && /^(bookmarks|cookies|downloads|gcm|history|identity|notifications|omnibox|privacy|readingList|sessions|sidePanel|tabCapture|tabGroups|tts)$/.test(p)) def(c, p, none());
+    });
+    if (!c.tabs.create && globalThis.open) def(c.tabs, 'create', ret(function (o) { var url = new URL(o && o.url || 'about:blank', location).href; open(url); return { id: -1, index: 0, windowId: 1, active: true, pinned: false, incognito: false, url: url }; }));
     });
     // Electron never fires runtime.onInstalled for extensions added from the Chrome Web Store:
     // fire it once per version from the background worker (remembered in the worker's own IndexedDB)
