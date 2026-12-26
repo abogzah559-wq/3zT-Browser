@@ -108,16 +108,19 @@ async function askRemove(page, id) {
   const sure = process.env.TZT_E2E === '1' || (await ask(page, { icon: extIcon(ext), title: T(`إزالة "${ext.name}"؟`, `Remove "${ext.name}"?`), ok: T('إزالة', 'Remove'), risky: true })).ok;   // (automated tests only)
   return sure && removeExtension(id);
 }
+/* like Chrome: with an extension goes what it saved. Windows lets nobody delete a file that Chromium has open, and that is
+   until 3zT ends: the next start deletes the rest (extGone), unless the extension is back by then */
+const saved = id => ['Local', 'Sync', 'Managed'].map(k => path.join(app.getPath('userData'), k + ' Extension Settings', id));
+const gone = (id, yes) => { const list = (settings.data.extGone || []).filter(x => x !== id); if (yes || list.length !== (settings.data.extGone || []).length) { settings.data.extGone = yes ? [...list, id] : list; settings.save(); } };
 function removeExtension(id) {
   const ext = extApi().getExtension(id); if (!ext) return false;
   extApi().removeExtension(id);
   if (ext.path.startsWith(extRoot() + path.sep)) try { fs.rmSync(ext.path, { recursive: true, force: true }); } catch (err) {}
   settings.data.extensions = settings.data.extensions.filter(p => p !== ext.path); forget(id);
   for (const list of ['pinnedExt', 'extSyncInLocal']) if (settings.data[list]) settings.data[list] = settings.data[list].filter(x => x !== id);
-  settings.save();
-  // like Chrome: removing an extension also removes what it saved
+  gone(id, true);
   session.defaultSession.clearStorageData({ origin: `chrome-extension://${id}` }).catch(() => {});
-  setTimeout(() => { for (const k of ['Local Extension Settings', 'Sync Extension Settings', 'Managed Extension Settings']) { try { fs.rmSync(path.join(app.getPath('userData'), k, id), { recursive: true, force: true }); } catch (err) {} } }, 1500);
+  setTimeout(() => { if (!extApi().getExtension(id)) for (const d of saved(id)) try { fs.rmSync(d, { recursive: true, force: true }); } catch (err) {} }, 1500);
   return true;
 }
 
@@ -190,6 +193,7 @@ async function importAgain() {
      changed    one was added or removed */
 async function loadAll(from) {
   ({ ask, logError } = from);
+  for (const id of settings.data.extGone || []) { await Promise.all(saved(id).map(d => EXT.rmDir(d).catch(() => {}))); gone(id); }
   if ((settings.data.extPatchLevel || 0) < 5) { await splitStorage(); repatchAll(); settings.data.extPatchLevel = 5; settings.save(); }
   if (!settings.data.extImported) {
     try { console.log('[3zT] extensions imported:', (await importChromeExtensions()).join(', ')); } catch (e) { console.warn('extension import failed', e.message); }
@@ -206,6 +210,7 @@ async function loadAll(from) {
     const queue = () => extApi().loadExtension(path.join(app.getPath('userData'), 'no-such-extension')).catch(() => {}), web = loaded.at(-1);
     reading = Promise.race([Promise.all([queue(), web && web.started]).then(queue), new Promise(done => setTimeout(done, 2000))]).then(() => { reading = null; });
   }
+  extApi().on('extension-loaded', (e, x) => gone(x.id));
   for (const ev of ['extension-loaded', 'extension-unloaded']) extApi().on(ev, from.changed);
 }
 
