@@ -174,10 +174,10 @@ async function runAI(t){
       tzt.note(en()?'Paste it with Ctrl+V':'الصق بـ Ctrl+V'); }catch(e){} }
   location.href=to.home;
 }
-function go(t){
+async function go(t){
   t=(t||'').trim();
   if (aiMode||aiImg) return runAI(t);
-  if (t) tzt.go(t);   /* as in the address bar: an address, or a search */
+  if (t) location.href=await tzt.urlOf(t);   /* as in the address bar: an address, or a search */
 }
 $('search').onsubmit = e => { e.preventDefault(); go($('q').value); };
 $('ai').addEventListener('mousedown',e=>e.preventDefault());

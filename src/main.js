@@ -1701,7 +1701,6 @@ function setupIpc() {
   ipcMain.handle('bm:import', e => (uiWin(e) ? importChromeBookmarks() : 0));
   ipcMain.handle('bm:remove', async (e, urls) => { if (!newtabPage(e) || !Array.isArray(urls)) return 0; await bookmarks.ready; return BM.remove(urls.map(String)); });
   ipcMain.handle('bm:removeFolder', async (e, way, title) => { if (!newtabPage(e) || !Array.isArray(way)) return null; await bookmarks.ready; return BM.removeFolder(way, title); });
-  ipcMain.on('newtab:go', (e, text) => { const t = newtabPage(e) && tabOfWc(e.sender); if (t && t.win.active() === t) navigate(t.win, String(text)); });
   ipcMain.handle('bm:get', async e => { await bookmarks.ready; return internalPage(e) || uiWin(e) ? bookmarks.data : { children: [] }; });
   ipcMain.on('ntp:first', (e, urls) => { const t = newtabPage(e) && tabOfWc(e.sender); e.returnValue = t && Array.isArray(urls) ? [ICONS.first(urls.map(String)), overNewtab(t.win)] : null; });
   ipcMain.handle('fav:get', async (e, urls) => {
@@ -1788,6 +1787,8 @@ function setupIpc() {
     } catch (err) { return []; }
   });
   ipcMain.handle('lang:get', () => settings.data.lang);
+  // what somebody typed on one of our own pages: its address, or that of a search
+  ipcMain.handle('url:of', (e, text) => (internalPage(e) ? toUrl(String(text)) : null));
   ipcMain.handle('tasks:get', e => (internalPage(e) ? taskRows() : null));
   ipcMain.on('tab:typed', (e, v) => { const t = tabOfWc(e.sender), f = e.senderFrame; if (t && f) (t.typed ||= new Set())[v === true ? 'add' : 'delete'](f.frameToken); });   // (each document has its own: it goes with it)
   ipcMain.handle('tasks:sleep', (e, id) => {

@@ -59,8 +59,8 @@ const c = await page('newtab.html'), kept = () => JSON.parse(fs.readFileSync(pat
 }
 /* ---------- the search box ---------- */
 {
-  const went = []; for (const text of [host + '/typed', '3zt://settings', 'localhost:9/x', 'two words']) { const p = await newTab(); await p.ev(`document.getElementById('q').value = ${JSON.stringify(text)}, document.getElementById('search').requestSubmit(), 1`); await sleep(1200); p.close(); went.push(await S('url')); }
-  ok('the search box takes an address for one, as the address bar does', went[0] === site + '/typed' && /settings/.test(went[1]) && went[2] === 'http://localhost:9/x' && /google\.com\/search\?q=two(%20|\+)words/.test(went[3]), went.join(' '));
+  const went = [await c.ev(`tzt.urlOf?.('two words')`)]; for (const text of [host + '/typed', '3zt://settings', host.replace('127.0.0.1', 'localhost') + '/x']) { const p = await newTab(); await p.ev(`document.getElementById('q').value = ${JSON.stringify(text)}, document.getElementById('search').requestSubmit(), 1`); await sleep(1200); p.close(); went.push(await S('url')); }
+  ok('the search box takes an address for one, as the address bar does', went[1] === site + '/typed' && /settings/.test(went[2]) && went[3] === site.replace('127.0.0.1', 'localhost') + '/x' && /google\.com\/search\?q=two(%20|\+)words/.test(went[0]), went.join(' '));
 }
 /* ---------- the history ---------- */
 {
