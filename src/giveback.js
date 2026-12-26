@@ -3,18 +3,19 @@
  * Memory that closed tabs leave behind. JavaScript keeps the room it once needed: after an evening of tabs the main
  * process and the bar hold some 40 MB with nothing in them. Once a few tabs are gone (closed, or asleep) and nobody has
  * touched the computer for a moment, both are asked to clean up. Not earlier: it takes them a few hundredths of a second.
- *   The bar works its look out again with every tab that comes, changes or goes. What that leaves behind is only cleaned up
- * once there are 10 MB of it, and on Windows the program keeps that much room from then on. So the bar is also asked in
- * between, after every few tabs: it has little to do then.
+ *   The bar works its look out again with every tab that comes, changes, goes or is looked at. What that leaves behind is only
+ * cleaned up once there are 10 MB of it, and on Windows the program keeps that much room from then on. So the bar is also
+ * asked in between, after every few tabs: it has little to do then.
  */
 const { app, powerMonitor } = require('electron');
 const v8 = require('v8');
 const vm = require('vm');
 
 const MANY = 5, QUIET = 20;   // pages; seconds
-const FEW = 8, CALM = 1;       // pages that came or went; seconds without another
+const FEW = 8, CALM = 1;       // pages that came or went, or were turned to; seconds without another
 
-/* bars(): the pages of the bars. unused(): lets go of what no page needs that is open, and can be had again */
+/* bars(): the pages of the bars. unused(): lets go of what no page needs that is open, and can be had again.
+   Gives back what is to be called when another tab is looked at */
 module.exports = ({ bars, unused }) => {
   let gone = 0, timer = null, clean = null, moved = 0, calm = null;
   const sweep = async wc => { try { const d = wc.debugger; d.attach('1.3'); try { await d.sendCommand('HeapProfiler.collectGarbage'); } finally { d.detach(); } } catch (e) {} };   // (its window is closing, or somebody looks into it)
@@ -31,4 +32,5 @@ module.exports = ({ bars, unused }) => {
     for (const wc of bars()) { wc.send('tidy'); await sweep(wc); }
   }
   app.on('web-contents-created', (e, wc) => { stir(); wc.once('destroyed', () => { stir(); if (!wc.isNote && ++gone >= MANY) soon(); }); });   // (a note leaves nothing behind)
+  return stir;
 };

@@ -385,7 +385,7 @@ class Win {
     t.lastActive = Date.now();
     this.layout();
     if (isNewtab(t.url)) this.focusAddress(); else if (!t.pip) t.view.webContents.focus();
-    this.pushState(); saveSessionSoon(); perms.show(this);   // (its page may have a question that waits)
+    this.pushState(); saveSessionSoon(); stirred(); perms.show(this);   // (its page may have a question that waits)
   }
 
   /* its page had the whole screen: not any more, and the window is as it was before (F11) */
@@ -1600,7 +1600,7 @@ function setupSongIpc() {
 const uiWin = e => winOfUi(e.sender);
 const internalPage = e => { try { return isInternal(e.senderFrame.url); } catch (x) { return false; } };
 require('./presence')({ internalPage });
-require('./giveback')({ bars: () => wins.map(w => w.ui.webContents).filter(wc => !wc.isDestroyed()), unused: () => { if (!allTabs().some(t => t.view && /^http/.test(t.url))) AC.rest(); } });
+const stirred = require('./giveback')({ bars: () => wins.map(w => w.ui.webContents).filter(wc => !wc.isDestroyed()), unused: () => { if (!allTabs().some(t => t.view && /^http/.test(t.url))) AC.rest(); } });
 // the passwords page itself, in the main frame of its tab: the only page that may list, show or delete passwords
 const passwordsPage = e => { try { return e.senderFrame === e.sender.mainFrame && !!e.senderFrame.url && isPasswords(e.senderFrame.url); } catch (x) { return false; } };
 const newtabPage = e => { try { return e.senderFrame === e.sender.mainFrame && !!e.senderFrame.url && isNewtab(e.senderFrame.url); } catch (x) { return false; } };
