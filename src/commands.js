@@ -52,9 +52,9 @@ module.exports = host => {
   const say = (w, ...a) => { const wc = w.ui.webContents; if (!wc.isDestroyed()) { wc.focus(); wc.send(...a); } };
   const all = () => host.wins().flatMap(w => w.tabs);
 
-  /* one of our own pages: the tab that has it already, or a new one */
+  /* one of our own pages: the tab that has it already, or a new one (a private window has downloads of its own) */
   function show(w, isIt, address) {
-    const t = all().find(x => isIt(x.url)); if (!t) return void w.createTab(address);
+    const t = all().find(x => isIt(x.url) && (isIt !== is.downloads || x.win.partition === w.partition)); if (!t) return void w.createTab(address);
     t.win.activate(t.id); if (t.win.win.isMinimized()) t.win.win.restore(); t.win.win.focus();
   }
   /* the page this many steps from here */

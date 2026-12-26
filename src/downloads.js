@@ -436,7 +436,7 @@ class DownloadManager {
   }
   remove(id) { const i = this.store.data.findIndex(r => r.id === id); if (i >= 0) this.store.data.splice(i, 1); this.store.save(); }
   going(r) { return this.ariaLive.has(r.id) || r.state === 'progressing'; }
-  clear() { this.keep(r => this.going(r)); this.store.save(); }
+  clear(mine = () => true) { this.keep(r => this.going(r) || !mine(r)); this.store.save(); }
   shorten() { if (this.store.data.length > 300) this.keep((r, i) => i < 300); }
   /* what leaves the list half way leaves no part behind: nothing can continue it any more */
   keep(which) {

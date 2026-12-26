@@ -338,7 +338,7 @@ class Win {
       ytAds: settings.data.ytAds !== false,
       media: !!(t && (t.media || t.mediaSeen) && /^https?:/i.test(url)),
       reader: !!(t && t.readerable && /^https?:/i.test(url) && settings.data.reader !== false), readerOn: isReader(url),
-      dl: dlSummary(),
+      dl: dlSummary(this),
       isDefault: WINDOWS.isDefault(), canDefault: process.platform === 'win32',
       pinned: webOpen ? EXT.pinnedExtensions() : [],
       versions: { app: app.getVersion(), chrome: process.versions.chrome }
@@ -1261,7 +1261,7 @@ function closeBlankTab(id) {
 }
 function dlNotify(rec, ev) {
   if (ev === 'start' || ev === 'done') closeBlankTab(rec.id);
-  const w = wins.find(x => x.id === rec.winId) || focusedWin();
+  const w = wins.find(x => x.id === rec.winId) || (!rec.partition && focusedWin());   // (nothing of a private window shows in another one)
   if ((ev === 'start' || ev === 'done') && w && !w.ui.webContents.isDestroyed()) {
     w.ui.webContents.send('download', { id: rec.id, name: rec.name, path: rec.path, state: ev === 'start' ? 'started' : rec.state });
   }
@@ -1271,10 +1271,10 @@ function dlNotify(rec, ev) {
     for (const t of allTabs()) if (t.view && isDownloads(t.url) && !t.view.webContents.isDestroyed()) t.view.webContents.send('dl:changed');
   }, ev === 'update' ? 400 : 0);
 }
-function dlSummary() {
-  const live = dl && dl.store.loaded ? dl.list().filter(r => r.state === 'progressing') : [];
+function dlSummary(w) {
+  const mine = r => samePart(r, w.partition), live = dl && dl.store.loaded ? dl.list().filter(r => r.state === 'progressing' && mine(r)) : [];
   let got = 0, all = 0; for (const r of live) { got += r.received || 0; all += r.total || 0; }
-  return { active: live.length, progress: all ? got / all : -1, session: dl ? dl.sessionList().length : 0 };
+  return { active: live.length, progress: all ? got / all : -1, session: dl ? dl.sessionList().filter(mine).length : 0 };
 }
 const LEAVING = require('./leaving')({ dl: () => dl, ask: (...a) => MENUS.ask(...a), T, home: w => w.createTab(NEWTAB_URL) });
 /* the video downloader's window */
@@ -1365,7 +1365,7 @@ function setupDownloadIpc() {
     else { dl.action(r.id, cmd, ses); dlNotify(r, 'refresh'); }
   };
   ipcMain.handle('dl:act', (e, id, cmd) => {
-    const r = okPage(e) && dl.get(id), t = tabOfWc(e.sender); if (!r || !t) return false;
+    const r = okPage(e) && dl.get(id), t = tabOfWc(e.sender); if (!r || !t || !samePart(r, partOf(t))) return false;
     act(t.win, r, cmd, t.view.webContents.session); return true;
   });
   // the bar's download list: this run's downloads only (they leave the list when the browser closes)
@@ -1389,7 +1389,7 @@ function setupDownloadIpc() {
     const vt = w.private ? w.tabs.find(x => x.view && !x.view.webContents.isDestroyed()) : null;   // (a sleeping first tab has no page)
     act(w, r, cmd, vt ? vt.view.webContents.session : w.private ? session.fromPartition(w.partition) : session.defaultSession);
   });
-  ipcMain.handle('dl:clear', e => { if (!okPage(e)) return false; dl.clear(); dlNotify({}, 'refresh'); return true; });
+  ipcMain.handle('dl:clear', e => { if (!okPage(e)) return false; const part = partOfSender(e); dl.clear(r => samePart(r, part)); dlNotify({}, 'refresh'); return true; });
   ipcMain.handle('dl:folder', e => { if (okPage(e)) shell.openPath(dl.folder()); return true; });
   ipcMain.handle('dl:icon', (e, id) => (okPage(e) ? fileIcon(dl.get(id)) : ''));
 }

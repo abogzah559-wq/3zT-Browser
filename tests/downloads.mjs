@@ -178,6 +178,7 @@ const later = r => { dl.live.delete(r.id); dl.ariaLive.delete(r.id); r.state = '
   ok('a name that is too long keeps its ending', named(`attachment; filename*=UTF-8''${encodeURIComponent(long)}.pdf`).endsWith('.pdf') && named(`attachment; filename="${'a'.repeat(300)}.docx"`).length === 200);
   ok('a name in the letters of old Windows', named("attachment; filename*=windows-1256''%E3%E1%DD.pdf") === 'ملف.pdf', named("attachment; filename*=windows-1256''%E3%E1%DD.pdf"));
   ok('a name written the way of e-mails', named(`attachment; filename="=?UTF-8?B?${b64}?=.pdf"`) === 'تقرير السنة.pdf' && named('attachment; filename="=?utf-8?Q?=D9=85=D9=84=D9=81_1?= =?utf-8?Q?=2Epdf?="') === 'ملف 1.pdf', named(`attachment; filename="=?UTF-8?B?${b64}?=.pdf"`)); }
+{ const mine = stops(big('normal.zip')), hers = Object.defineProperty(stops(big('hers.zip')), 'partition', { value: 'p9' }); dl.clear(r => r.partition === 'p9'); ok('clearing the list of one window leaves the others\' alone', !!dl.get(mine.id) && !dl.get(hers.id)); }
 /* what a row says, in the bar and on the page */
 { let row = {}; try { row = vm.runInNewContext(`const L = (ar, en) => en; ${fs.readFileSync(new URL('../src/ui/dlrow.js', import.meta.url), 'utf8')}; ({ dlWhy, dlNext })`); } catch (e) {} const next = r => row.dlNext && row.dlNext(r), stopped = { state: 'interrupted', received: 5 };
   ok('a full disk is called that', !!row.dlWhy && /room/.test(row.dlWhy({ ...stopped, torn: true })) && /stopped/.test(row.dlWhy(stopped)));

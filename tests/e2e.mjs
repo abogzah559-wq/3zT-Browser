@@ -272,6 +272,7 @@ window.bigPost = (to = '/bigpost') => { const f = document.createElement('form')
       if (u.pathname === '/big') return trickle(q, r, HUGE, 'big.bin', 3 * 1024 * 1024);
       if (u.pathname === '/bigslow') return trickle(q, r, SLOWBIG, 'bigslow.bin', 1024 * 1024);
       if (u.pathname === '/twice') return trickle(q, r, SLOWBIG, 'twice.bin', 512 * 1024);
+      if (u.pathname === '/hers') return trickle(q, r, BIG, 'hers.bin', 0);
       if (u.pathname === '/link') { r.writeHead(302, { Location: '/smallslow?sign=' + dlSign }); return r.end(); }
       if (u.pathname === '/smallslow' && u.search && u.search !== '?sign=' + dlSign) { r.writeHead(403); return r.end(); }
       if (u.pathname === '/smallslow') return trickle(q, r, BIG, 'smallslow.bin', 0, 80);
@@ -397,7 +398,7 @@ async function downloads() {
     // private window: its download is saved but not listed in normal windows
     { const tb = await toolbar(); await tb.ev(`ui.send('tab','incognito'),1`); tb.close(); }
     await sleep(2500);
-    const priv = await poll(async () => { for (const x of (await targets()).filter(x => x.url.includes('ui/toolbar.html'))) { const c = await connect(x); if (await c.ev('S.private')) return c; c.close(); } return null; }, 15000);
+    const barOf = own => poll(async () => { for (const x of (await targets()).filter(x => x.url.includes('ui/toolbar.html'))) { const c = await connect(x); if (await c.ev('!!S.private') === own) return c; c.close(); } return null; }, 15000), priv = await barOf(true);
     if (priv) {
       await priv.ev(`ui.send('tab','go',{text:'http://127.0.0.1:8791/?private',newTab:false}),1`);
       const pp = await connect(await find(u => u.includes('8791/?private'), 30));
@@ -407,8 +408,16 @@ async function downloads() {
       const inNormal = (await list()).some(x => x.name === 'خاص.txt');
       const inPrivate = await priv.ev(`ui.invoke('dl:session').then(l => l.some(x => x.name === 'خاص.txt'))`);
       ok('a private window\'s download stays out of normal windows\' lists', !inNormal && inPrivate === true, `normal ${inNormal}, private ${inPrivate}`);
-      pp.close();
-      await priv.ev(`ui.send('win','close'),1`); priv.close(); await sleep(1500);
+      // each kind of window has a list, a page and a count of its own
+      const has = (await list()).length, nb = await barOf(false), inBars = [await priv.ev('S.dl.session'), await nb.ev('S.dl.session')], full = await nb.ev(`ui.invoke('dl:session').then(l => l.length)`); nb.close();
+      await priv.ev(`ui.send('misc','downloads'),1`); const own = await poll(async () => { for (const x of (await targets()).filter(x => /newtab\/downloads\.html/.test(x.url))) { const c = await connect(x), l = await c.ev(`tzt.dlList().then(d => d.items.map(x => x.name).join())`); if (l === 'خاص.txt') return c; c.close(); } return null; }, 8000);
+      if (own) { await own.ev(`tzt.dlClear()`); await sleep(500); } const left = [(await list()).length, await priv.ev(`ui.invoke('dl:session').then(l => l.length)`)]; if (own) own.close();
+      ok('a private window opens a downloads page of its own, counts its own, and clears only that', !!own && inBars[0] === 1 && inBars[1] === full && left[0] === has && left[1] === 0, JSON.stringify({ own: !!own, inBars, full, has, left }));
+      // it closes while a download of its own still comes: that ends without a word in the other windows
+      await priv.ev(`ui.send('tab','go',{text:'http://127.0.0.1:8791/hers',newTab:false}),1`); await poll(() => priv.ev(`ui.invoke('dl:session').then(l => l.some(x => x.name === 'hers.bin' && x.received > 0))`), 8000);
+      const nb2 = await barOf(false); await nb2.ev(`window.told = [], ui.on('download', d => told.push(d.name)), 1`); pp.close();
+      await priv.ev(`ui.send('win','close'),1`); priv.close(); const hers = path.join((await dp.ev(`tzt.dlList()`)).folder, 'hers.bin'), whole = await poll(() => sameFile({ path: hers }, BIG), 15000); await sleep(800); const told = await nb2.ev('told.join()'); nb2.close();
+      ok('what a private window was downloading ends without a word in the others', !!whole && told === '', JSON.stringify({ whole: !!whole, told }));
     } else ok('a private window\'s download stays out of normal windows\' lists', false, 'no private window');
     // the browser is closed while a big download runs, and it goes on after the next start
     const item = (c, id) => c.ev(`tzt.dlList().then(d => d.items.find(x => ${id ? `x.id === ${JSON.stringify(id)}` : `/^bigslow/.test(x.name) && x.state === 'progressing'`}))`);
