@@ -86,7 +86,6 @@ function mediaEngine() {
     fetch: (u, o) => net.fetch(u, o),
     jsRuntime: process.execPath,
     packedDir: app.isPackaged ? path.join(process.resourcesPath, 'tools') : path.join(__dirname, '..', 'tools-cache'),
-    version: app.getVersion(),
     userAgent: app.userAgentFallback,
     log: (...a) => console.log('[3zT media]', ...a),
     onChange: job => {
@@ -136,10 +135,11 @@ async function currentMediaUrl(t) {
   } catch (e) {}
   return u;
 }
-/* the cookies of the link's own site only (for posts you can see because you are signed in) */
+/* the cookies of the link's own site only (for posts you can see because you are signed in); a short link's site is the one it leads to */
+const HOME = { 'youtu.be': 'youtube.com', 'fb.watch': 'facebook.com', 'twitter.com': 'x.com', 'redd.it': 'reddit.com' };
 async function mediaCookies(url, ses) {
   let host = ''; try { host = new URL(url).hostname; } catch (e) { return []; }
-  const s = siteOf(host); if (!s) return [];
+  const s = HOME[siteOf(host)] || siteOf(host); if (!s) return [];
   try { return (await ses.cookies.get({})).filter(c => { const d = c.domain.replace(/^\./, ''); return d === s || d.endsWith('.' + s); }); } catch (e) { return []; }
 }
 function setup() {

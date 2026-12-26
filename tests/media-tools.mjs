@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { ok, report } from './lib/report.mjs';
 
 const { MediaEngine } = createRequire(import.meta.url)('../src/media/engine.js');
@@ -19,7 +20,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), '3zt-tools-')), says = path.j
 const tool = v => `#!${process.execPath}
 const fs = require('fs'), path = require('path'), a = process.argv.slice(2), at = n => a[a.indexOf(n) + 1], url = a.includes('--') ? a.at(-1) : JSON.parse(fs.readFileSync(at('--load-info-json'))).asked;
 const cookies = a.includes('--cookies') ? fs.readFileSync(at('--cookies'), 'utf8') : '', q = new URL(url).searchParams;
-fs.appendFileSync(${JSON.stringify(says)}, JSON.stringify({ v: ${v}, url, cookies: /SAPISID/.test(cookies), read: a.includes('-J'), waits: at('--retry-sleep'), alone: a.includes('--ignore-config'), info: a.includes('--load-info-json'), part: a.includes('--download-sections') }) + '\\n');
+fs.appendFileSync(${JSON.stringify(says)}, JSON.stringify({ v: ${v}, url, cookies: /SAPISID/.test(cookies), whose: cookies.split('\\n').slice(1).map(l => l.split('\\t')[0]).join(''), read: a.includes('-J'), waits: at('--retry-sleep'), alone: a.includes('--ignore-config'), info: a.includes('--load-info-json'), part: a.includes('--download-sections') }) + '\\n');
 const no = t => { console.error('ERROR: [test] ' + t); process.exit(1); };
 if (q.get('need') === 'account' && !cookies) no('Private video. Sign in if you have been granted access');
 if (+q.get('need') > ${v} || q.has('broken') || q.has('only') && !a.includes('-J')) no('Unable to download API page');
@@ -152,5 +153,14 @@ c = c.filter(x => !x.read && !x.photos); ok('a lost connection is waited for, lo
 { const cp = createRequire(import.meta.url)('node:child_process'), started = [], was = [cp.execFile, cp.execFileSync, process.platform], win = v => Object.defineProperty(process, 'platform', { value: v }), file = createRequire(import.meta.url).resolve('../src/media/engine.js'), cache = createRequire(import.meta.url).cache;
   cp.execFile = cp.execFileSync = f => started.push(f); win('win32'); delete cache[file]; const W = createRequire(import.meta.url)(file).MediaEngine; for (const wait of [false, true]) W.prototype.killTree({ pid: 1, exitCode: null }, wait); [cp.execFile, cp.execFileSync] = was; win(was[2]);
   ok('a tool is stopped with the program of Windows, by its full name', started.length === 2 && started.every(f => /System32.taskkill\.exe$/.test(f)), started.join()); }
+/* ---------- the window behind it (downloaderwin.js, with a stand-in for Electron): whose cookies go along ---------- */
+{ const need = createRequire(import.meta.url), Module = need('node:module'), load = Module._load, doors = {}, sites = ['youtube.com', 'facebook.com', 'x.com', 'reddit.com', 'tiktok.com', 'notx.com'];
+  const session = { cookies: { get: async () => sites.map(s => ({ ...account[0], domain: '.' + s })) } }, on = () => {}, wc = { id: 7, on, send: on, setWindowOpenHandler: on, session };
+  const electron = { app: { getPath: n => path.join(root, n), isPackaged: true, getVersion: () => '0', on }, BrowserWindow: class { webContents = wc; isDestroyed() { return false; } once() {} on() {} loadFile() {} }, screen: { getPrimaryDisplay: () => ({ workAreaSize: { height: 900 } }) }, session: { defaultSession: session }, net: {}, shell: {}, dialog: {}, ipcMain: { on, handle: (k, f) => { doors[k] = f; } } };
+  process.resourcesPath = path.join(root, 'res'); fs.mkdirSync(process.resourcesPath); fs.symlinkSync(packed, path.join(process.resourcesPath, 'tools')); Module._load = (k, ...a) => (k === 'electron' ? electron : load(k, ...a));
+  const W = need('../src/downloaderwin.js')({ wins: [], quitting: () => false, isDownloads: () => false }); Module._load = load; W.setup(); W.open('');
+  const page = { sender: wc, senderFrame: { url: pathToFileURL(need.resolve('../src/newtab/media.html')).href } }, went = {}; calls();
+  for (const u of ['https://youtu.be/x?need=account', 'https://fb.watch/x/', 'https://twitter.com/a/status/1', 'https://redd.it/x', 'https://vm.tiktok.com/x/', 'https://m.youtube.com/watch?v=x&need=account', 'https://t.co/x']) { await doors['media:info'](page, u); went[new URL(u).host] = calls().pop().whose; }
+  ok('a short link goes with the account of the site it leads to, and with no other', JSON.stringify(went) === JSON.stringify({ 'youtu.be': '.youtube.com', 'fb.watch': '.facebook.com', 'twitter.com': '.x.com', 'redd.it': '.reddit.com', 'vm.tiktok.com': '.tiktok.com', 'm.youtube.com': '.youtube.com', 't.co': '' }), JSON.stringify(went)); }
 srv.close(); fs.rmSync(root, { recursive: true, force: true });
 process.exit(report('media tools'));
