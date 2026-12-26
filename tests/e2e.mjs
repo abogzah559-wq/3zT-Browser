@@ -150,6 +150,7 @@ window.askNotif = () => Notification.requestPermission().then(r => log('notif:' 
 window.askGeo = () => navigator.geolocation.getCurrentPosition(() => log('geo:ok'), e => log('geo:err' + e.code), { timeout: 30000 });
 window.askWin = () => window.getScreenDetails().then(() => log('win:ok'), e => log('win:' + e.name));
 window.askScreen = () => navigator.mediaDevices.getDisplayMedia({ video: true }).then(st => { log('screen:ok'); st.getTracks().forEach(t => t.stop()); }, e => log('screen:' + e.name));
+window.changed = () => [navigator.credentials.get, navigator.permissions.query, PublicKeyCredential.isConditionalMediationAvailable].map(x => x.toString()).join(' | ');
 window.fonts = () => queryLocalFonts().then(l => 'fonts:' + (l.length > 0), e => 'fonts:' + e.name);
 let given = []; ondragover = e => e.preventDefault(); ondrop = async e => { e.preventDefault(); given = await Promise.all([...e.dataTransfer.items].map(i => i.getAsFileSystemHandle())); };
 const each = async (h, f) => { if (h.kind === 'file') return [await f(h)]; const r = []; for await (const x of h.values()) r.push(...await each(x, f)); return r; };
@@ -168,6 +169,8 @@ async function asking() {
   // the same question three times at once
   let c = await open('/three'); await c.ev('askNotif(), askNotif(), askNotif(), 1', true); let n = 0; while (n < 4 && await asked(1500)) { n++; await say('block'); }
   ok('the same question three times at once is asked once', n === 1 && (await c.ev('out()')).split('notif:denied').length === 4, `asked ${n} times`);
+  const looks = await c.ev(`(async () => { const w = document.querySelector('iframe').contentWindow; await new Promise(r => setTimeout(r, 200)); return w.changed(); })()`);
+  ok('what 3zT changed looks built in, in a frame of the page too', looks.split(' | ').every(x => /^function \w+\(\) \{\s*\[native code\]\s*\}$/.test(x)), looks.slice(0, 200));
   // what every browser gives without a question, what it gives only after one, and what nobody asked for
   ok('a page can keep the screen on', await c.ev(`navigator.wakeLock.request('screen').then(l => l.release()).then(() => 'ok', e => e.name)`, true) === 'ok');
   const look = await c.ev(`navigator.permissions.query({ name: 'local-fonts' }).then(s => s.state)`, true), quiet = !(await asked(700)), before = await c.ev('fonts()', true), q = await asked(); await say('allow');
@@ -196,7 +199,7 @@ async function asking() {
   c.close(); await t.ev(`S.tabs.filter(x => x.url.startsWith('${at}')).forEach(x => ui.send('tab', 'close', x.id)), 1`); t.close();
 }
 async function permissions() {
-  const srv = http.createServer((q, r) => { r.setHeader('Content-Type', 'text/html'); r.end(PERM_PAGE); }).listen(8790, '127.0.0.1');
+  const srv = http.createServer((q, r) => { r.setHeader('Content-Type', 'text/html'); r.end(PERM_PAGE + (q.url === '/three' ? '<iframe src=/frame></iframe>' : '')); }).listen(8790, '127.0.0.1');
   try {
     await go('http://127.0.0.1:8790/', true);
     const t = await find(u => u.startsWith('http://127.0.0.1:8790'), 40);

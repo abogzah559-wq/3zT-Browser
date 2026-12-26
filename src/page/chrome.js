@@ -7,8 +7,7 @@
 (function (BLOCKED) {
   'use strict';
   const ASKED = ['notifications', 'push', 'geolocation', 'camera', 'microphone', 'clipboard-read', 'midi', 'window-management', 'idle-detection', 'local-fonts', 'persistent-storage', 'captured-surface-control'];
-  const fts0 = Function.prototype.toString;
-  const src = f => { try { return fts0.call(f); } catch (e) { return 'function () { [native code] }'; } };
+  const src = f => { try { return Object.getPrototypeOf(f).toString.call(f); } catch (e) { return 'function () { [native code] }'; } };
   const native = new WeakMap(), done = new WeakSet(), asked = new WeakSet();
   const nat = (f, name, len, text) => {
     native.set(f, text || 'function ' + name + '() { [native code] }');
