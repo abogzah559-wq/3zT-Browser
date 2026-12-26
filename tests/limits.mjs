@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import Module, { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
+import { brotliCompressSync } from 'node:zlib';
 import { ok, report } from './lib/report.mjs';
 
 const require = createRequire(import.meta.url), load = Module._load, dir = fs.mkdtempSync(path.join(os.tmpdir(), '3zt-limits-'));
@@ -19,7 +20,7 @@ ok('and what is put in again counts as new', k.get('again') === 2 && k.size === 
 
 /* the rules for cookie popups: a file that cannot be read once is not the end of it */
 { const { readFile } = fs.promises, { warn } = console, AC = require('../src/autoconsent.js'); let tries = 0; const want = () => AC.forPage('https://site.test/').then(r => (r ? r.rules : 'none'));
-  console.warn = () => {}; fs.promises.readFile = async f => { if (!tries++) throw new Error('busy'); return f.endsWith('.js') ? 'module.exports = { filterCompactRules: () => ["one"] }' : '[]'; };
+  console.warn = () => {}; fs.promises.readFile = async f => { if (!tries++) throw new Error('busy'); return f.endsWith('.js') ? 'module.exports = { filterCompactRules: () => ["one"] }' : f.endsWith('.br') ? brotliCompressSync('[]') : '[]'; };
   const got = [await want(), await want()]; fs.promises.readFile = readFile; console.warn = warn;
   ok('cookie popups: the next page has its rules after a file could not be read', String(got) === 'none,one', got.join(', ')); }
 

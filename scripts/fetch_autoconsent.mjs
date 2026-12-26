@@ -1,11 +1,13 @@
 // DuckDuckGo's Autoconsent (MPL-2.0): answers cookie-consent popups ("reject" / "necessary only") for the
 // cookie-popup setting. Taken from the npm registry at build time, pinned version, checked against the
-// registry's sha512 integrity:  <out>/autoconsent.cjs.js, <out>/compact-rules.json, <out>/LICENSE, <out>/VERSION
+// registry's sha512 integrity:  <out>/autoconsent.cjs.js, <out>/compact-rules.json.br (packed: a sixth of its size on the
+// disk), <out>/LICENSE, <out>/VERSION
 // usage: node scripts/fetch_autoconsent.mjs [out dir]   (default src/vendor/autoconsent)
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
+import zlib from 'node:zlib';
 import { execFileSync } from 'node:child_process';
 
 const VERSION = process.env.AUTOCONSENT_VERSION || '18.2.0';
@@ -35,7 +37,9 @@ for (const [from, to] of [['dist/autoconsent.cjs.js', 'autoconsent.cjs.js'], ['r
   if (!fs.existsSync(f)) throw new Error(`autoconsent ${VERSION}: ${from} missing (has: ${fs.readdirSync(pkg).join(', ')})`);
   fs.copyFileSync(f, path.join(OUT, to));
 }
+{ const rules = path.join(OUT, 'compact-rules.json'), all = fs.readFileSync(rules), { BROTLI_PARAM_SIZE_HINT: hint, BROTLI_PARAM_MODE: mode, BROTLI_MODE_TEXT: text } = zlib.constants;
+  fs.writeFileSync(rules + '.br', zlib.brotliCompressSync(all, { params: { [hint]: all.length, [mode]: text } })); fs.rmSync(rules); }
 fs.writeFileSync(path.join(OUT, 'VERSION'), VERSION + '\n');
 fs.rmSync(tmp, { recursive: true, force: true });
 const kb = f => (fs.statSync(path.join(OUT, f)).size / 1024).toFixed(0) + ' KB';
-console.log(`autoconsent ${VERSION} (sha512 ok): autoconsent.cjs.js ${kb('autoconsent.cjs.js')}, compact-rules.json ${kb('compact-rules.json')}`);
+console.log(`autoconsent ${VERSION} (sha512 ok): autoconsent.cjs.js ${kb('autoconsent.cjs.js')}, compact-rules.json.br ${kb('compact-rules.json.br')}`);

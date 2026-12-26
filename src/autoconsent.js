@@ -7,6 +7,8 @@
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
+const { promisify } = require('util');
+const unpack = promisify(require('zlib').brotliDecompress);
 const Kept = require('./kept');
 
 const DIR = path.join(__dirname, 'vendor', 'autoconsent');
@@ -17,7 +19,7 @@ const cache = new Kept(100);   // page (without its query) -> its rules
 let loading = null;
 async function load() {
   const read = f => fs.promises.readFile(f, 'utf8');
-  const [c, r, o] = await Promise.all([read(path.join(DIR, 'autoconsent.cjs.js')), read(path.join(DIR, 'compact-rules.json')),
+  const [c, r, o] = await Promise.all([read(path.join(DIR, 'autoconsent.cjs.js')), fs.promises.readFile(path.join(DIR, 'compact-rules.json.br')).then(unpack),
     read(path.join(__dirname, 'consent-rules.json'))]);   // (the last: 3zT's own rules, for popups the shared list does not know yet)
   // only its rule filter is used here, in a bare JavaScript context: no Node, no require, no process, no files
   const m = { exports: {} }, quiet = Object.fromEntries(['log', 'warn', 'error', 'debug', 'info'].map(k => [k, () => {}]));

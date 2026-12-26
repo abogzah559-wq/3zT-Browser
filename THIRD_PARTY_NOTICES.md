@@ -72,7 +72,7 @@ Licensed under the Apache License, Version 2.0; the full text is in `src/vendor/
 
 Used for the "Cookie popups" setting. The npm package `@duckduckgo/autoconsent` (<https://github.com/duckduckgo/autoconsent>)
 is downloaded unmodified when the setup is built (`scripts/fetch_autoconsent.mjs`, pinned version, checked against the
-registry's sha512 integrity) and shipped in `resources\app\src\vendor\autoconsent\` with its license.
+registry's sha512 integrity; its list of rules is packed with Brotli) and shipped in `resources\app\src\vendor\autoconsent\` with its license.
 Copyright (c) DuckDuckGo, Inc. and contributors. Licensed under the Mozilla Public License 2.0
 (<https://mozilla.org/MPL/2.0/>); its source is available at the address above.
 
