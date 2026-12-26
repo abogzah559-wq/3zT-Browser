@@ -13,7 +13,8 @@ import { ok, report } from './lib/report.mjs';
 const { MediaEngine } = createRequire(import.meta.url)('../src/media/engine.js');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), '3zt-tools-')), says = path.join(root, 'says.jsonl'), sleep = ms => new Promise(r => setTimeout(r, ms));
 /* a yt-dlp that writes down how it was called and fails or works as told by the link: need=account (only with it),
-   need=2 (only the second version or a newer one), broken (never), slow. What it saves holds the link's file=…, for `shell` */
+   need=2 (only the second version or a newer one), broken (never), slow, two (a post with two videos).
+   What it saves holds the link's file=…, for `shell` */
 const tool = v => `#!${process.execPath}
 const fs = require('fs'), path = require('path'), a = process.argv.slice(2), at = n => a[a.indexOf(n) + 1], url = a.includes('--') ? a.at(-1) : JSON.parse(fs.readFileSync(at('--load-info-json'))).asked;
 const cookies = a.includes('--cookies') ? fs.readFileSync(at('--cookies'), 'utf8') : '', q = new URL(url).searchParams;
@@ -21,8 +22,9 @@ fs.appendFileSync(${JSON.stringify(says)}, JSON.stringify({ v: ${v}, url, cookie
 const no = t => { console.error('ERROR: [test] ' + t); process.exit(1); };
 if (q.get('need') === 'account' && !cookies) no('Private video. Sign in if you have been granted access');
 if (+q.get('need') > ${v} || q.has('broken') || q.has('only') && !a.includes('-J')) no('Unable to download API page');
-if (a.includes('-J')) { console.log(JSON.stringify({ title: 'clip', duration: 5, asked: url, formats: [{ height: 720, vcodec: 'avc1', acodec: 'mp4a', url: 'https://x/', protocol: 'https' }] })); process.exit(0); }
-setTimeout(() => { const f = path.join(at('-P'), 'clip.mp4'); fs.writeFileSync(f, 'video ' + (q.get('file') || ${v})); console.log('3ZTF ' + f); }, q.has('slow') ? 2500 : 0);
+const names = !q.has('two') ? ['clip'] : at('-I') === '1' ? ['first'] : ['first', 'second'];
+if (a.includes('-J')) { const [one, ...more] = names.map(title => ({ title, duration: 5, formats: [{ height: 720, vcodec: 'avc1', acodec: 'mp4a', url: 'https://x/', protocol: 'https' }] })); console.log(JSON.stringify({ ...(q.has('two') ? { _type: 'playlist', title: 'post', entries: [one, ...more] } : one), asked: url })); process.exit(0); }
+setTimeout(() => { for (const n of names) { const f = path.join(at('-P'), n + '.mp4'); fs.writeFileSync(f, 'video ' + (q.get('file') || ${v})); console.log('3ZTF ' + f); } }, q.has('slow') ? 2500 : 0);
 `;
 /* an FFmpeg that says of a file what is written in it */
 const shell = `#!${process.execPath}
@@ -106,6 +108,8 @@ web.yt = tool(5); old(2 * 3600e3); m = engine(dir); i = await m.info({ url: YT +
 m = engine(dir); const kept = async (file, o) => { const j = await get(m, `${YT}&file=${file}`, o); return j.state === 'done' && fs.existsSync(j.file) ? 'kept' : j.error; };
 ok('a video that does not say how long it is is kept', await kept('nolength') === 'kept'); ok('so is one FFmpeg says nothing about: the download is trusted then', await kept('silent') === 'kept');
 { const real = setTimeout; globalThis.setTimeout = (f, ms, ...a) => real(f, ms === 15000 ? 700 : ms, ...a); c = await kept('stuck'); globalThis.setTimeout = real; ok('and one FFmpeg does not get through in time', c === 'kept', c); }
-c = [await kept('nothing'), await kept('page'), await kept('sound'), await kept('sound', { mode: 'audio' })].join(); ok('an empty one, a page and one without a picture are not; sound is when it was asked for', c === 'empty,no-picture,no-picture,kept', c); calls(); m.close();
+c = [await kept('nothing'), await kept('page'), await kept('sound'), await kept('sound', { mode: 'audio' })].join(); ok('an empty one, a page and one without a picture are not; sound is when it was asked for', c === 'empty,no-picture,no-picture,kept', c); calls();
+i = await m.info({ url: YT + '&two', cookies: [], key: 1 }); r = await get(m, YT + '&two', { infoId: i.infoId }); const r2 = await get(m, YT + '&two');
+ok('a post with two videos: the first is shown, and it is the one that is saved', i.title === 'first' && i.duration === 5 && [r, r2].every(j => /^first/.test(j.name)), [i.title, r.name, r2.name].join()); calls(); m.close();
 srv.close(); fs.rmSync(root, { recursive: true, force: true });
 process.exit(report('media tools'));

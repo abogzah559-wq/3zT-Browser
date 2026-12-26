@@ -181,7 +181,7 @@ class MediaEngine {
     if (!await this.ready(job)) return this.public(job);
     const p = this.paths();
     job.stage = 'preparing';
-    const args = ['--no-playlist', '--newline', '--no-warnings', '--no-mtime', '--color', 'never',
+    const args = ['--no-playlist', '-I', '1', '--newline', '--no-warnings', '--no-mtime', '--color', 'never',
       '-P', job.dir, '-o', '%(title).80B [%(id)s].%(ext)s',
       '--progress', '--progress-template', 'download:3ZTP %(progress.downloaded_bytes)s %(progress.total_bytes,progress.total_bytes_estimate)s',
       '--print', 'before_dl:3ZTT %(title)s', '--print', 'after_move:3ZTF %(filepath)s',
@@ -409,7 +409,7 @@ class MediaEngine {
     const dir = path.join(this.tmp, 'info-' + crypto.randomBytes(4).toString('hex'));
     fs.mkdirSync(dir, { recursive: true });
     const job = { dir };
-    const args = ['-J', '--no-playlist', '--no-warnings', '--color', 'never', ...this.commonArgs(job, cookies)];
+    const args = ['-J', '--no-playlist', '-I', '1', '--no-warnings', '--color', 'never', ...this.commonArgs(job, cookies)];
     if (this.o.jsRuntime) args.push('--js-runtimes', 'node:' + this.o.jsRuntime);
     args.push('--', url);
     return new Promise(res => {
@@ -422,7 +422,7 @@ class MediaEngine {
       const done = r => { clearTimeout(t); if (key != null && this.infoProcs.get(key) === pr) this.infoProcs.delete(key); fs.rm(path.join(dir, 'cookies.txt'), { force: true }, () => {}); res(r); };
       pr.on('error', e => done({ error: e.message }));
       pr.on('close', () => {
-        let j = null; try { j = JSON.parse(out); } catch (e) {}
+        let j = null; try { j = JSON.parse(out); while (j.entries && j.entries[0]) j = j.entries[0]; } catch (e) {}   // of several videos (a post, a list) the first: the one that is saved (-I 1)
         // the window was closed (or another link asked) meanwhile: nothing is kept
         if (key != null && this.infoProcs.get(key) !== pr) { fs.rm(dir, { recursive: true, force: true }, () => {}); return done({ error: 'cancelled' }); }
         if (!j) { fs.rm(dir, { recursive: true, force: true }, () => {}); return done({ error: this.cleanErr(err) || 'no-info' }); }
