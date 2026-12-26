@@ -8,6 +8,7 @@
 // FLUSH: names of the ways to give memory back that are then tried, one after the other (tests/lib/probe/main.js).
 // SWITCHES: for Chromium's start. FEATURES_ON, FEATURES_OFF: names of its features. PROFILE: clean or heavy. Writes tests/out/left-….json
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { OUT, sleep, profileDir, connect } from './lib/browser.mjs';
 import { makeProfile } from './lib/profiles.mjs';
@@ -20,6 +21,11 @@ const [what, folder] = process.argv.slice(2), TIMES = +process.env.TIMES || 3, K
 const [side] = sidesOf([folder]), site = await startSite(), dir = path.join(profileDir(), 'left'), args = (process.env.SWITCHES || '').split(' ').filter(Boolean);
 const chrome = process.env.CHROME || [`${process.env.ProgramFiles}/Google/Chrome/Application/chrome.exe`, '/usr/bin/google-chrome'].find(f => fs.existsSync(f));
 await makeProfile(what === 'chrome' ? 'clean' : KIND, { dir, active: KIND === 'heavy' ? site.url + '/p0' : '', settings: { dlAsk: false } });
+// (in the empty Electron the extensions run as well: as 3zT makes them ready, or they stop at the first thing of Chrome's that Electron does not have)
+if (what === 'blank' && KIND === 'heavy') {
+  const at = path.join(side.dir, 'src'), { patch } = createRequire(import.meta.url)(path.join(at, 'ext-import.js')), shim = fs.readFileSync(path.join(at, 'ext-shim.js'), 'utf8'), kept = path.join(dir, 'webstore');
+  for (const id of fs.readdirSync(kept)) for (const v of fs.readdirSync(path.join(kept, id))) patch(path.join(kept, id, v), shim, { store: true });
+}
 const o = { args, first: [site.url + '/p0'], launch: { profile: dir, log: `left-${NAME}.log` }, env: /clear/.test(process.env.FLUSH || '') ? { TZT_PROBE_CLEAR: '1' } : {} }, app = what === '3zt' ? await open3zt(side, o) : what === 'blank' ? await openBlank(side, o) : await openChrome(chrome, o);
 const MB = v => Math.round(v / 104857.6) / 10;
 
