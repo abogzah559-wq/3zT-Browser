@@ -189,6 +189,7 @@ if (WEB && !(SUB && CAPTCHA_FRAME)) {
     suggest: (q, hl) => ipcRenderer.invoke('suggest', q, hl),
     getLang: () => ipcRenderer.invoke('lang:get'),
     setLang: l => ipcRenderer.send('set', 'lang', l),
+    urlOf: text => ipcRenderer.invoke('url:of', text),   // what was typed: its address, or that of a search
     onLang: fn => ipcRenderer.on('lang', (e, l) => fn(l)),
     takeImport: () => ipcRenderer.invoke('ntp:take'),
     onImportReady: fn => ipcRenderer.on('import-ready', () => fn()),

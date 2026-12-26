@@ -87,7 +87,7 @@ module.exports = host => {
       add(T('تحديد الكل', 'Select all'), () => wc.selectAll(), { keys: 'Ctrl+A' }); line();
     } else if (text) {
       add(T('نسخ', 'Copy'), () => wc.copy(), { keys: 'Ctrl+C' });
-      add(T('ابحث في Google عن "', 'Search Google for "') + (text.length > 24 ? text.slice(0, 24) + '…' : text) + '"', () => w.createTab(host.toUrl(text), { after: tab.id })); line();
+      add(T('ابحث في Google عن "', 'Search Google for "') + (text.length > 24 ? text.slice(0, 24) + '…' : text) + '"', () => w.createTab(host.search(text), { after: tab.id })); line();
     }
     const nav = wc.navigationHistory;
     add(T('رجوع', 'Back'), () => nav.goBack(), { enabled: nav.canGoBack(), keys: 'Alt+←' });

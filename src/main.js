@@ -35,6 +35,7 @@ const { UiState } = require('./uistate');
 const { Bookmarks } = require('./bookmarks');
 const NOTES = require('./notes');
 const makeDownloaderWindows = require('./downloaderwin');
+const { addressOf, search } = require('./address');
 
 if (process.platform === 'win32') app.setAppUserModelId(PROFILE.appId);
 if (early.hwAccel === false) app.disableHardwareAcceleration();
@@ -823,10 +824,7 @@ function toUrl(text) {
   if (/^3zt:\/\/passwords/i.test(t)) return PASSWORDS_URL;
   if (/^3zt:\/\/settings/i.test(t)) return SETTINGS_URL;
   if (/^3zt:\/\/downloads/i.test(t)) return DOWNLOADS_URL;
-  if (/^(https?|file|chrome-extension|about|view-source):/i.test(t)) return t;
-  if (/^localhost(:\d+)?(\/|$)/i.test(t) || /^\d{1,3}(\.\d{1,3}){3}(:\d+)?(\/|$)/.test(t)) return 'http://' + t;
-  if (!/\s/.test(t) && /^[\w-]+(\.[\w-]+)+(:\d+)?(\/\S*)?$/.test(t)) return 'https://' + t;
-  return 'https://www.google.com/search?q=' + encodeURIComponent(t);   // always Google
+  return addressOf(t) || search(t);
 }
 function navigate(w, text, newTab) {
   const url = toUrl(text); if (!url) return;
@@ -933,7 +931,7 @@ function detachToNewWindow(t, at) {
 
 // (the right-click menus and the questions of the browser)
 const MENUS = require('./menus')({ windows: () => [lastFocused, ...wins].filter(w => w && !w.win.isDestroyed()), uiWin: e => uiWin(e), newWindow: o => newWindow(o), askWhere: u => dlAskFor.set(u, true),
-  clean: u => (linkCleaner && settings.data.cleanLinks !== false ? linkCleaner.clean(u) : u), pip: (wc, x, y) => togglePip(wc, x, y), toUrl, translate, newtab: NEWTAB_URL, togglePin, toggleMute, detach: t => detachToNewWindow(t) });
+  clean: u => (linkCleaner && settings.data.cleanLinks !== false ? linkCleaner.clean(u) : u), pip: (wc, x, y) => togglePip(wc, x, y), search, external: isExternalUrl, translate, newtab: NEWTAB_URL, togglePin, toggleMute, detach: t => detachToNewWindow(t) });
 const COMMANDS = require('./commands')({ wins: () => wins, menus: MENUS, bookmarks: BM, newWindow, navigate, toUrl, load: (t, url) => { if (!t.view) makeView(t); t.url = url; loadInto(t, url); }, reopen: reopenClosed, saveSoon: saveSessionSoon, translate, mute: toggleMute, pip: wc => togglePip(wc), adSite, darkSite,
   saveFile: (wc, u) => { dlAskFor.set(u, true); wc.downloadURL(u); }, folder: () => (dl ? dl.folder() : app.getPath('downloads')), logError: (...a) => logError(...a),
   url: { newtab: NEWTAB_URL, history: HISTORY_URL, tasks: TASKS_URL, passwords: PASSWORDS_URL, settings: SETTINGS_URL, downloads: DOWNLOADS_URL, store: EXT.STORE_URL }, is: { newtab: isNewtab, history: isHistory, tasks: isTasks, passwords: isPasswords, settings: isSettings, downloads: isDownloads } });
@@ -1786,6 +1784,8 @@ function setupIpc() {
   });
   ipcMain.handle('lang:get', () => settings.data.lang);
   ipcMain.handle('tasks:get', e => (internalPage(e) ? taskRows() : null));
+  // what somebody typed on one of our own pages: its address, or that of a search
+  ipcMain.handle('url:of', (e, text) => (internalPage(e) ? toUrl(String(text)) : null));
   ipcMain.on('tab:typed', (e, v) => { const t = tabOfWc(e.sender), f = e.senderFrame; if (t && f) (t.typed ||= new Set())[v === true ? 'add' : 'delete'](f.frameToken); });   // (each document has its own: it goes with it)
   ipcMain.handle('tasks:sleep', (e, id) => {
     if (!internalPage(e)) return false;
