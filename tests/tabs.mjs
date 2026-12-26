@@ -3,7 +3,8 @@
 //   node tests/tabs.mjs <3zT source folder with Electron>      ONLY=address,sleep,clear
 import fs from 'node:fs';
 import path from 'node:path';
-import { website, html, start, click, until, sleep, probe, profileDir } from './lib/drive.mjs';
+import { pathToFileURL } from 'node:url';
+import { website, html, start, click, until, sleep, connect, probe, profileDir } from './lib/drive.mjs';
 import { sidesOf } from './lib/sides.mjs';
 import { ok, report } from './lib/report.mjs';
 
@@ -57,11 +58,15 @@ if (ONLY.includes('clear')) {
   fs.writeFileSync(path.join(ext, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: 'Keeper', version: '1.0', permissions: ['storage'], options_ui: { page: 'own.html', open_in_tab: true } })); fs.writeFileSync(path.join(ext, 'own.html'), '<!doctype html><title>keeper</title>own');
   const b = await start(side, 'clears', { settings: { extensions: [ext], extPatchLevel: 4 } }), n = await b.page('newtab.html'); await b.go(w.base + '/shop'); const p = await b.page('/shop'); await sleep(800);
   const { id } = JSON.parse(await b.bar.ev(`ui.invoke ? ui.invoke('ext:list').then(l => JSON.stringify(l.find(x => x.name === 'Keeper') || {})) : '{}'`) || '{}'); await b.go(`chrome-extension://${id}/own.html`); const x = await b.page(`${id}/own.html`); await sleep(500);
+  // (a website in a frame of a page from the disk)
+  const disk = path.join(b.dir, 'disk'); fs.mkdirSync(disk); fs.writeFileSync(path.join(disk, 'page.html'), '<!doctype html><title>disk</title><iframe src="' + w.base + '/framed"></iframe>');
+  await b.go(pathToFileURL(path.join(disk, 'page.html')).href); const f = await connect(await until(async () => (await b.targets()).find(t => /\/framed$/.test(t.url)))); await sleep(500);
   await b.go('3zt://settings'); const set = await b.page('settings.html'); await sleep(800);
-  for (const c of [n, p, x]) await c.ev(`localStorage.mark = 'kept', new Promise(done => { const q = indexedDB.open('box', 1); q.onsuccess = () => { q.result.close(); done(1); }; })`); await x.ev(`chrome.storage.local.set({ mark: 'kept' })`); await p.ev(`document.cookie = 'who=me'`);
-  const see = c => c.ev(`indexedDB.databases().then(l => (localStorage.mark || 'gone') + ' ' + l.length)`), had = await see(p); fs.writeFileSync(path.join(b.dir, 'passwords.json'), '{"none":1}');
+  for (const c of [n, p, x, f]) await c.ev(`localStorage.mark = 'kept', new Promise(done => { const q = indexedDB.open('box', 1); q.onsuccess = () => { q.result.close(); done(1); }; })`); await x.ev(`chrome.storage.local.set({ mark: 'kept' })`); await p.ev(`document.cookie = 'who=me'`);
+  const see = c => c.ev(`indexedDB.databases().then(l => (localStorage.mark || 'gone') + ' ' + l.length)`), had = await see(p), framed = await see(f); fs.writeFileSync(path.join(b.dir, 'passwords.json'), '{"none":1}');
   set.ev(`tzt.act('clearData').then(() => { window.done = 1; })`); await b.asks(); await b.answer(true); await until(() => set.ev('window.done'), 15000); await sleep(500);
   ok('what a website has stored is gone', had === 'kept 1' && await see(p) === 'gone 0' && !(await p.ev('document.cookie')), `${had}; ${await see(p)}`); ok('the new tab page has its settings', await see(n) === 'kept 1', await see(n));
+  ok('also in a frame of a page from the disk', framed === 'kept 1' && await see(f) === 'gone 0', `${framed}; ${await see(f)}`);
   ok('an extension has what it stored', await see(x) === 'kept 1' && await x.ev(`chrome.storage.local.get('mark').then(o => o.mark)`) === 'kept', await see(x)); ok('the passwords are untouched', fs.readFileSync(path.join(b.dir, 'passwords.json'), 'utf8') === '{"none":1}');
   await b.stop();
 }

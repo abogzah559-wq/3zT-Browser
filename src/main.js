@@ -1810,7 +1810,7 @@ async function runMisc(w, cmd) {
     await ses.clearCache(); await ses.clearAuthCache();
     await ses.clearStorageData({ storages: ['cookies', 'cachestorage', 'serviceworkers', 'shadercache', 'websql'] });
     // what websites keep besides; not what our own pages (the new tab page's settings) and the extensions do
-    await ses.clearData({ dataTypes: ['localStorage', 'indexedDB', 'fileSystems'], excludeOrigins: ['file://', ...EXT.extApi().getAllExtensions().map(x => 'chrome-extension://' + x.id)] });
+    await ses.clearData({ dataTypes: ['localStorage', 'indexedDB', 'fileSystems'], originMatchingMode: 'origin-in-all-contexts', excludeOrigins: ['file://', ...EXT.extApi().getAllExtensions().map(x => 'chrome-extension://' + x.id)] });
     return true;
   }
 }
