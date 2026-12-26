@@ -54,6 +54,7 @@ async function serve(ses, q) {
   try {
     if (web) {
       const headers = new Headers(q.headers); if (reads) headers.set('origin', 'null');   // (Chromium looks for the website's permission then)
+      else if (/^image/.test(q.headers.get('accept'))) headers.set('sec-fetch-dest', 'image');
       return await ses.fetch(url, { method: q.method, headers, body: q.body, duplex: 'half', credentials: 'omit' });
     }
     const Range = q.headers.get('range'), [, a, b] = /^bytes=(\d+)-(\d*)$/.exec(Range || '') || [];
