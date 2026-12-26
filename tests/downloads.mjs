@@ -11,7 +11,7 @@ const require = createRequire(import.meta.url), load = Module._load, dir = fs.mk
 Module._load = (name, ...a) => (name === 'electron' ? { app: { getPath: () => dir, on() {} } } : load(name, ...a));
 const { DownloadManager } = require('../src/downloads.js');
 
-const at = n => path.join(dir, n), has = n => fs.existsSync(at(n)), put = (n, text = 'x') => fs.writeFileSync(at(n), text);
+const list = () => fs.readdirSync(dir), at = n => path.join(dir, n), has = n => fs.existsSync(at(n)), put = (n, text = 'x') => fs.writeFileSync(at(n), text);
 let atOnce = null;   // what happens while aria2 is asked to forget a finished download
 const jobs = new Map(), aria = { running: () => true, available: () => true, start: async () => true, shutdown: async () => {},
   call: async (m, gid) => { if (m === 'tellStatus') return jobs.get(gid) || { status: 'active', totalLength: '9', completedLength: '3' }; if (m === 'removeDownloadResult' && atOnce) { atOnce(); atOnce = null; } return gid; } };
@@ -118,9 +118,9 @@ const chromium = (name, o = {}) => {
   const on = {}, i = { state: 'progressing', path: '', received: 0, total: 9, etag: '"1"', changed: '', type: '', chain: ['http://site.test/' + name], did: [], ...o };
   const say = (k, ...a) => { for (const f of on[k] || []) f({}, ...a); }, end = s => { i.state = s; say('done', s); };
   return Object.assign(i, { say, end, on: (k, f) => { (on[k] ||= []).push(f); }, once: (k, f) => { (on[k] ||= []).push(f); }, getURL: () => i.chain.at(-1), getURLChain: () => i.chain, getFilename: () => i.name ?? name, getContentDisposition: () => i.says || '', getMimeType: () => i.type,
-    getTotalBytes: () => i.total, getReceivedBytes: () => i.received, getState: () => i.state, isPaused: () => i.did.at(-1) === 'pause', canResume: () => i.state === 'interrupted' && !i.never, getETag: () => i.etag, getLastModifiedTime: () => i.changed, getStartTime: () => 1,
+    getTotalBytes: () => i.total, getReceivedBytes: () => i.received, getState: () => i.state, isPaused: () => i.did.at(-1) === 'pause', canResume: () => i.state === 'interrupted' && !i.never, getETag: () => i.etag, getLastModifiedTime: () => i.changed, getStartTime: () => i.began || 1,
     setSavePath: v => { i.path = v; }, getSavePath: () => i.path, setSaveDialogOptions() {}, pause() { i.did.push('pause'); }, resume() { i.did.push('resume'); }, cancel() { i.did.push('cancel'); end('cancelled'); },
-    comes(n) { i.state = 'progressing'; i.received = n; fs.writeFileSync(i.path, '#'.repeat(n)); say('updated', 'progressing'); }, breaks() { i.state = 'interrupted'; say('updated', 'interrupted'); } });
+    comes(n) { i.state = 'progressing'; i.received = n; fs.writeFileSync(i.beside || i.path, '#'.repeat(n)); say('updated', 'progressing'); }, breaks() { i.state = 'interrupted'; say('updated', 'interrupted'); } });
 };
 const told = []; dl.notify = (rec, ev) => told.push(rec.id + ' ' + ev);
 const handle = (i, o = {}) => dl.handle(i, o);
@@ -148,6 +148,22 @@ const later = r => { dl.live.delete(r.id); dl.ariaLive.delete(r.id); r.state = '
   let how = await asksOf(() => { for (const { r } of [a, b]) dl.action(r.id, 'resume', web); }); ok('closing the browser keeps what can go on later, and it goes on from there', how === 'later.zip from 4, stopped.zip from 4' && a.r.state === 'progressing' && !has('later.zip.part'), how);
   ok('nothing stays of what cannot', ![form, bare, long, own].some(x => has(x.r.name) || has(x.r.name + '.part')) && ![form, bare, long].some(x => x.r.received), [form, bare, long].map(x => x.r.received).join());
   ok('one from a form remembers its page', form.r.posted && form.r.page === 'http://site.test/form'); }
+/* the save window: a file that is there is to be replaced. Chromium writes beside it until it is done (as seen in Electron 45) */
+{ const over = (name, o = {}) => { put(name, 'the old one'); const i = chromium(name, { began: Date.now() / 1000 + 5, beside: at(name + '.beside'), ...o }), r = handle(i); i.path = at(name); i.comes(o.has || 4); return { i, r }; }, old = n => has(n) && fs.readFileSync(at(n), 'utf8') === 'the old one';
+  const shut = over('letter.doc'), lost = dl.loses().includes(shut.r); dl.keepHalves(); const kept = has('letter.doc.part'), how = await asksOf(() => dl.action(shut.r.id, 'resume', web));
+  const cut = over('sheet.xls'), says = cut.r.canResume; later(cut.r); const how2 = await asksOf(() => dl.action(cut.r.id, 'resume', web)), gone = over('gone.xls'); later(gone.r); dl.action(gone.r.id, 'remove', web);
+  ok('a file that is being replaced is not taken for what came: closing says so, going on starts over, and it stays as it was', lost && !kept && !says && how === 'http://site.test/letter.doc' && how2 === 'http://site.test/sheet.xls' && ['letter.doc', 'sheet.xls', 'gone.xls'].every(old), [lost, kept, says, how, how2, ...['letter.doc', 'sheet.xls', 'gone.xls'].map(old)].join());
+  // the big ones, that aria2 gets when some of it is there
+  const call = aria.call, MB = 1 << 20, begins = []; aria.call = async (m, a, o) => { if (m !== 'addUri') return call(m, a); begins.push(has(o.out) ? fs.statSync(at(o.out)).size : 0); const gid = 'over' + begins.length; put(o.out, 'the new one'); jobs.set(gid, { status: 'complete', totalLength: String(12 * MB), completedLength: String(12 * MB) }); return gid; };
+  const gives = async x => { await dl.handOff(x.i, x.r, { ses: web }); for (let i = 0; i < 260 && x.r.state === 'progressing'; i++) await new Promise(y => setTimeout(y, 50)); return `${x.r.state} ${x.r.name} ${fs.readFileSync(x.r.path, 'utf8').slice(0, 11)}`; }, a = over('film.mkv', { has: 3 * MB, total: 12 * MB }), first = await gives(a);
+  const b = chromium('fresh.mkv', { total: 12 * MB, began: Date.now() / 1000 }), r = handle(b); b.comes(3 * MB); b.cancel = () => { b.state = 'cancelled'; fs.rmSync(at('fresh.mkv'), { force: true }); }; const second = await gives({ i: b, r });
+  ok('given to aria2: nothing of the old one gets into the new one, which takes its place', first === 'completed film.mkv the new one' && second === 'completed fresh.mkv the new one' && begins.join() === `0,${3 * MB}` && !list().some(f => /\(1\)\.mkv|mkv\.part/.test(f)), `${first}, ${second}, begun with ${begins.join()}`);
+  // the old one is open in another program
+  const move = fs.renameSync, now = Date.now; let skip = 0; fs.renameSync = (x, y) => { if (y === at('open.mkv')) { skip += 70000; throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); } return move(x, y); }; const c = over('open.mkv', { has: 3 * MB, total: 12 * MB }); Date.now = () => now() + skip; const third = await gives(c); Date.now = now; fs.renameSync = move;
+  ok('or gets a place beside it, when that is in use', third === 'completed open (1).mkv the new one' && old('open.mkv'), third); aria.call = call; }
+/* the entry of an older version, and a newer download of the same file that has a part with that name */
+{ const was = chromium('twice.zip'), r = handle(was); was.comes(4); later(r); fs.unlinkSync(at('twice.zip')); const newer = stops(big('twice.zip')); r.part = newer.part; delete r.inOrder; const how = await asksOf(() => dl.action(r.id, 'resume', web));
+  ok('going on with the entry of an older version leaves the part of a newer one alone', how === 'http://site.test/twice.zip' && has('twice.zip.part') && !has('twice.zip'), how); }
 /* an address that has ended: the first one leads to a new one */
 { const call = aria.call, given = []; aria.call = async (m, a, o) => { if (m !== 'addUri') return call(m, a); given.push(a[0] + ' ' + o.out); return 'n' + given.length; }; const S = 'http://site.test/', chain = n => [S + 'get', S + 'signed?' + n];
   const ends = async (name, error = 'The response status is not successful. status=403') => { const r = big(name); Object.assign(r, { urlChain: chain(1), url: chain(1)[1], ariaUrl: chain(1)[1], total: 9, received: 3, etag: '"1"' }); dl.ariaLive.get(r.id).ses = web; jobs.set(r.id, { status: 'error', totalLength: '9', completedLength: '0', errorCode: '22', errorMessage: error }); dl.ariaWatch(); await new Promise(y => setTimeout(y, 900)); return r; };

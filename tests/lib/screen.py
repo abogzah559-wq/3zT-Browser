@@ -4,7 +4,7 @@
 #   python tests/lib/screen.py shot <file.png>     python tests/lib/screen.py move|press <x> <y> [back|forward]
 #   python tests/lib/screen.py pull <x> <y> <x> <y>     held down from the first to the second, and let go
 #   python tests/lib/screen.py wheel <x> <y> <notches> [ctrl|shift]     below 0: towards you
-#   python tests/lib/screen.py keys <name+name+…> [seconds held]        ctrl, alt, shift, escape, f4, space, or a letter
+#   python tests/lib/screen.py keys <name+name+…> [seconds held]        ctrl, alt, shift, escape, f4, space, enter, or a letter
 #   python tests/lib/screen.py menu            waits until a menu of Windows itself is open: yes or no (Windows only)
 #   python tests/lib/screen.py touch <x> <y>       a finger, short (Windows only)
 #   python tests/lib/screen.py theme [light|dark]  prints the theme for programs that was there before (Windows only)
@@ -83,7 +83,7 @@ def mouse(x, y, press=None, to=None, key=None):
 
 
 # name: (Windows' number of the key, X11's name of it)
-KEYS = {'ctrl': (0x11, 'Control_L'), 'alt': (0x12, 'Alt_L'), 'shift': (0x10, 'Shift_L'), 'escape': (0x1B, 'Escape'), 'f4': (0x73, 'F4'), 'space': (0x20, 'space')}
+KEYS = {'ctrl': (0x11, 'Control_L'), 'alt': (0x12, 'Alt_L'), 'shift': (0x10, 'Shift_L'), 'escape': (0x1B, 'Escape'), 'f4': (0x73, 'F4'), 'space': (0x20, 'space'), 'enter': (0x0D, 'Return')}
 
 
 def hold(names, act):

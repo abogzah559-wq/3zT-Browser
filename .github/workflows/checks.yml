@@ -234,6 +234,11 @@ jobs:
           E2E_ONLY: ${{ matrix.group }}
           TZT_PROFILE: ${{ runner.temp }}\profile
         run: node tests/e2e.mjs electron-bin/electron.exe . --store
+      - name: The save window, and a file of that name that is there
+        if: always() && contains(matrix.group, 'downloads')
+        env:
+          TZT_PROFILE: ${{ runner.temp }}\profile-save
+        run: node tests/savewindow.mjs .
       - name: The engine of the big downloads, everything it has to do
         if: always() && contains(matrix.group, 'downloads')
         shell: pwsh
