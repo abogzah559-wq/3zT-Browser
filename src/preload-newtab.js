@@ -129,8 +129,8 @@ const readerPage = !SUB && location.protocol === 'file:' && /\/newtab\/reader\.h
 
 /* pop-up blocking (main.js, popupCheck): the link a click or Enter was on, if any. A new tab the page opens to
    another site is let through when it is that link (or the form being sent); one a script opens on a click
-   anywhere else is a pop-under ad. Only real input counts (isTrusted). */
-if (WEB) {
+   anywhere else is a pop-under ad. Only real input counts (isTrusted). And a mail link opens the mail program when it was pressed */
+if (!internal) {
   const tell = e => {
     if (!e.isTrusted) return;
     let href = '';
@@ -189,8 +189,8 @@ if (WEB && !(SUB && CAPTCHA_FRAME)) {
     clearHistory: () => ipcRenderer.invoke('history:clear'),
     suggest: (q, hl) => ipcRenderer.invoke('suggest', q, hl),
     getLang: () => ipcRenderer.invoke('lang:get'),
-    setLang: l => ipcRenderer.send('set', 'lang', l),
     urlOf: text => ipcRenderer.invoke('url:of', text),   // what was typed: its address, or that of a search
+    setLang: l => ipcRenderer.send('set', 'lang', l),
     onLang: fn => ipcRenderer.on('lang', (e, l) => fn(l)),
     takeImport: () => ipcRenderer.invoke('ntp:take'),
     onImportReady: fn => ipcRenderer.on('import-ready', () => fn()),

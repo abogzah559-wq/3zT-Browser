@@ -455,7 +455,9 @@ async function openExternalAsk(tab, url) {
   const site = (hostOf(tab.url || '') || '').replace(/^www\./, '') || T('هذي الصفحة', 'This page');
   const key = site + '|' + scheme;
   const allowed = settings.data.extProto || (settings.data.extProto = []);
-  if (allowed.includes(key) || scheme === 'mailto') { shell.openExternal(url).catch(() => {}); return; }
+  // (a mail link that was just pressed opens the mail program, once)
+  const g = tab.gesture, pressed = scheme === 'mailto' && g && !g.mail && Date.now() - g.t < 4000; if (pressed) g.mail = true;
+  if (allowed.includes(key) || pressed) { shell.openExternal(url).catch(() => {}); return; }
   if (askingExternal.has(key)) return; askingExternal.add(key);
   try {
     let name = ''; try { name = (app.getApplicationNameForProtocol(url) || '').replace(/\.exe$/i, ''); } catch (e) {}
@@ -485,7 +487,8 @@ const pagePrefs = win => ({
   contextIsolation: true, sandbox: true, nodeIntegration: false,
   plugins: true,                   // built-in PDF viewer
   spellcheck: false, backgroundThrottling: !FAST,
-  focusOnNavigation: false         // (a page that goes on by itself does not take the keyboard from the address being typed)
+  focusOnNavigation: false,        // (a page that goes on by itself does not take the keyboard from the address being typed)
+  safeDialogs: true, safeDialogsMessage: T('لا تطلّع لي رسائل ثانية من هذي الصفحة', 'Show no more messages from this page')   // (from its second one on)
 });
 /* where a page leads out of its tab or small window: to other programs, and to new tabs and windows */
 function doors(tab, wc) {
@@ -827,7 +830,7 @@ function navigate(w, text, newTab) {
   const t = w.active();
   if (newTab || !t) { w.createTab(url); return; }
   if (!t.view) makeView(t);
-  t.url = url; loadInto(t, url); t.view.webContents.focus(); w.layout(); w.pushState();
+  loadInto(t, url); t.view.webContents.focus(); w.pushState();
 }
 
 /* ---------- page translation (Google Translate) ---------- */
