@@ -1,7 +1,8 @@
 'use strict';
 /*
  * An update being installed right now (its setup runs after the browser has closed, see updater.js). A copy opened
- * meanwhile asks the setup to open 3zT again, with the same arguments, when it is done. Loaded before anything else.
+ * meanwhile asks the setup to open 3zT again, with the same arguments, when it is done. Loaded before anything else,
+ * with the little that boot.js and updater.js both need.
  */
 const fs = require('fs');
 const path = require('path');
@@ -25,9 +26,15 @@ function waitIfInstalling(dir) {
   if (process.platform !== 'win32') return false;
   const lock = path.join(dir, 'installing.lock');
   let at = 0; try { at = +fs.readFileSync(lock, 'utf8') || fs.statSync(lock).mtimeMs; } catch (e) { return false; }
-  if (Date.now() - at > 3 * 60 * 1000) { try { fs.unlinkSync(lock); } catch (e) {} return false; }   // stale
+  if (Math.abs(Date.now() - at) > 3 * 60 * 1000) { try { fs.unlinkSync(lock); } catch (e) {} return false; }   // stale
   try { fs.writeFileSync(path.join(dir, 'relaunch.flag'), process.argv.slice(1).map(quoteArg).join(' ')); } catch (e) { return false; }
   return true;
 }
 
-module.exports = { waitIfInstalling };
+const readJson = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { return null; } };
+/* a folder can be held for a moment, for example by an antivirus */
+function move(from, to, tries = 40) {
+  for (let i = 1; ; i++) try { return fs.renameSync(from, to); } catch (e) { if (i > tries) throw e; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250); }
+}
+
+module.exports = { waitIfInstalling, readJson, move };

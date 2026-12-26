@@ -11,14 +11,21 @@ let shown = true; const waits = [];   // (has the browser shown a window?)
 const require = createRequire(import.meta.url), dir = fs.mkdtempSync(path.join(os.tmpdir(), '3zt-history-')), load = Module._load;
 Module._load = (name, ...a) => (name === 'electron' ? { app: { getPath: () => dir, once: (n, f) => (shown ? f() : waits.push(f)) } } : load(name, ...a));
 const { History } = require('../src/history.js'), file = path.join(dir, 'history.ndjson'), old = path.join(dir, 'history.json');
-const sleep = ms => new Promise(r => setTimeout(r, ms)), urls = async () => { const h = new History(); await h.ready; return h.list.map(x => `${x.url.slice(8)} ${x.title}`).join(', '); };
+const sleep = ms => new Promise(r => setTimeout(r, ms)), urls = async () => { const was = shown; shown = false; const h = new History(); waits.pop(); shown = was; await h.ready; return h.list.map(x => `${x.url.slice(8)} ${x.title}`).join(', '); };
 const lines = () => fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).length, fresh = () => { for (const f of fs.readdirSync(dir)) fs.rmSync(path.join(dir, f)); };
+// (urls: a look only. A copy that is shown would write the file anew, later, under the next check)
 /* a file another program holds: `name` of fs.promises says no for it, `times` times */
 const held = (name, f, times = Infinity) => { const was = fs.promises[name]; let n = times; fs.promises[name] = async (x, ...a) => { if (x === f && n-- > 0) throw Object.assign(new Error('EBUSY ' + name), { code: 'EBUSY' }); return was(x, ...a); }; return () => { fs.promises[name] = was; }; };
 const log = console.error; console.error = () => {};   // (they say so when a file is held)
 
 let h = new History(); await h.ready; h.add('https://w/a', 'A'); h.add('https://w/b', 'B'); h.retitle('https://w/b', 'B2'); h.end();
 ok('visits and a later title', await urls() === 'w/a A, w/b B2', await urls());
+
+fresh(); h = new History(); await h.ready; for (const x of ['a', 'b', 'c']) h.add('https://w/' + x, '');
+for (const x of ['b', 'a', 'c']) h.retitle('https://w/' + x, x.toUpperCase()); await h.flush(); h.retitle('https://w/a', 'A2'); h.end();
+ok('pages opened together: each has its own title', await urls() === 'w/a A2, w/b B, w/c C', await urls());
+fresh(); h = new History(); await h.ready; const now = Date.now; h.add('https://w/a', 'A'); h.add('https://w/b', 'B'); await h.flush(); const two = lines();
+Date.now = () => now() + 61000; for (let i = 0; i < 5; i++) { h.retitle('https://w/a', `(${i}) A`); await h.flush(); } Date.now = now; h.end(); ok('one that blinks for hours behind another page writes nothing', lines() === two && await urls() === 'w/a A, w/b B', `${lines()} lines`);
 
 fresh(); h = new History(); await h.ready; h.add('https://w/a', 'A');
 for (let i = 0; i < 80; i++) { h.retitle('https://w/a', i % 2 ? 'A' : '(1) A'); await sleep(50); }

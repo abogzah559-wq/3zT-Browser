@@ -235,6 +235,7 @@ class Win {
     w.on('close', () => {
       if (!quitting && wins.length === 1) { quitting = true; saveSession(); }
     });
+    onShutdown(w);
     w.on('closed', () => {
       this.bar.stop(); MENUS.gone(this);
       for (const q of (this.permQueue || []).slice()) { clearTimeout(q.timer); q.resolve({ choice: 'ignore', pick: null }); }
@@ -906,7 +907,7 @@ function togglePin(w, t) {
   w.tabs.splice(i, 1);
   t.pinned = !t.pinned;
   const pins = w.tabs.filter(x => x.pinned).length;
-  w.tabs.splice(t.pinned ? pins : pins, 0, t);
+  w.tabs.splice(pins, 0, t);
   w.pushState(); saveSessionSoon();
 }
 function toggleMute(t) {
@@ -1887,7 +1888,7 @@ async function runMisc(w, cmd) {
     const t = w.active();
     if (cmd === 'makeDefault') WINDOWS.makeDefault();
     if (['downloads', 'devtools', 'fullscreen'].includes(cmd)) COMMANDS.run(w, cmd);
-    if (cmd === 'relaunch') { saveAll(); relaunch(); app.exit(0); }
+    if (cmd === 'relaunch') { restarting = true; relaunch(); app.quit(); }
     if (cmd === 'clearData') {
       if (!(await MENUS.ask(w, { risky: true, ok: T('مسح', 'Clear'), title: T('مسح السجل والكاش والكوكيز؟', 'Clear history, cache and cookies?'), detail: T('بيطلعك من حساباتك في المواقع.', 'This signs you out of websites.') })).ok) return;
       await clearHistory();
@@ -1971,22 +1972,25 @@ app.on('second-instance', (e, argv) => {
   if (w.win.isMinimized()) w.win.restore();
   w.win.focus();
 });
-function saveAll() {
-  if (!quitting) { quitting = true; saveSession(); }
+function saveAll(last = true) {
+  if (!quitting) { quitting = last; saveSession(); }
   REQ.flush();
   for (const s of stores()) s.end();
 }
+/* Windows shuts down or signs out: nothing is closed then, the browser just ends. (Asked first, and it may still go on) */
+function onShutdown(w) { w.on('query-session-end', () => saveAll(false)); w.on('session-end', () => saveAll()); }
+app.on('browser-window-created', (e, w) => onShutdown(w));
 /* open again once this copy has closed (without the link it was started with: that is a tab now) */
 const relaunch = () => app.relaunch({ args: process.argv.slice(1).filter(a => !WINDOWS.urlFromArgv(['', a])) });
-let ariaClosing = false;
+let ariaClosing = false, restarting = false;
 app.on('before-quit', e => {
   saveAll();
   MEDIA.close();
   // aria2 first writes down where it stopped (a third of a second), then the browser quits
   if (dl && dl.ariaRunning() && !ariaClosing) { ariaClosing = true; e.preventDefault(); dl.stopAll().finally(() => app.quit()); }
 });
-// a downloaded update is installed silently once the browser has closed
-app.on('will-quit', () => { try { UPD.installOnQuit(); } catch (e) {} });
+// a downloaded update is installed silently once the browser has closed (one that takes long not while somebody waits for it to open again)
+app.on('will-quit', () => { try { UPD.install(restarting); } catch (e) {} });
 
 const log = (...a) => console.log('[3zT]', ...a), userDir = name => path.join(app.getPath('userData'), name);
 const pushAll = () => { for (const w of wins) w.pushState(); };
@@ -2099,11 +2103,13 @@ app.whenReady().then(async () => {
   pushAll();
 
   // just updated: a short green note in the bar, with the release notes behind "Details"
-  const u = UPD.takeUpdated(settings.data.lang === 'en' ? 'en' : 'ar');
-  if (u && !ui.webContents.isDestroyed()) {
-    const send = () => setTimeout(() => { if (!ui.webContents.isDestroyed()) ui.webContents.send('updated', u); }, 700);
+  const u = UPD.takeUpdated(settings.data.lang === 'en' ? 'en' : 'ar'), unread = NOTES.unread([[settings, T('الإعدادات', 'settings')], [sessionStore, T('التبويبات', 'tabs')], [bookmarks, T('المفضلة', 'bookmarks')]]);
+  const tell = (...a) => {
+    if (ui.webContents.isDestroyed()) return;
+    const send = () => setTimeout(() => { if (!ui.webContents.isDestroyed()) ui.webContents.send(...a); }, 700);
     if (ui.webContents.isLoading()) ui.webContents.once('did-finish-load', send); else send();
-  }
+  };
+  if (u) tell('updated', u); if (unread) tell('note', unread, false, 12000);
   UPD.start({ log });   // looks for updates in the background (installed copies only)
   WINDOWS.watch(pushAll);
   keepRulesFresh();

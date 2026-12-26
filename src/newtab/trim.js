@@ -36,7 +36,8 @@ const fileUrl = p => 'file:///' + String(p).replace(/\\/g, '/').split('/').map((
 /* ================= trimming ================= */
 let T = null;   // { file, jobId | listId, dur }
 const fmt = s => { s = Math.max(0, s || 0); const m = Math.floor(s / 60), x = s - m * 60; return (m >= 60 ? Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0') : m) + ':' + x.toFixed(1).padStart(4, '0'); };
-const parse = t => { const p = String(t).trim().split(':').map(Number); if (p.some(isNaN)) return NaN; return p.reduce((a, v) => a * 60 + v, 0); };
+// (١:٣٠٫٥ is what an Arabic keyboard types for 1:30.5)
+const parse = t => t.replace(/[٠-٩۰-۹]/g, d => d.charCodeAt() & 15).replace('٫', '.').split(':').reduce((a, v) => a * 60 + (v.trim() ? +v : NaN), 0);
 // the chosen times in seconds are the real state; the sliders only show them
 function tval() { return { s: T.s || 0, e: T.e != null ? T.e : (T.dur || 0) }; }
 function tsync() { if (!T.dur) return; $('ts').value = Math.round(T.s / T.dur * 1000); $('te').value = Math.round((T.e != null ? T.e : T.dur) / T.dur * 1000); }
@@ -79,8 +80,9 @@ const setBy = (which, sec) => {
   tpaint();
   if (T.dur) $('tv').currentTime = sec;
 };
-$('tsi').addEventListener('change', () => setBy('ts', parse($('tsi').value)));
-$('tei').addEventListener('change', () => setBy('te', parse($('tei').value)));
+// (the field then shows the time it stands for: the one before when it was not a time)
+$('tsi').addEventListener('change', () => { setBy('ts', parse($('tsi').value)); $('tsi').value = fmt(tval().s); });
+$('tei').addEventListener('change', () => { setBy('te', parse($('tei').value)); $('tei').value = fmt(tval().e); });
 $('tsNow').onclick = () => setBy('ts', $('tv').currentTime);
 $('teNow').onclick = () => setBy('te', $('tv').currentTime);
 /* the preview only ever plays the chosen part: playing starts at its start, stops at its end,

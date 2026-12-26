@@ -10,9 +10,9 @@
 const fs = require('fs');
 const path = require('path');
 const { app } = require('electron');
-const { Writer } = require('./store');
+const { Writer, read } = require('./store');
 
-const KEEP = 8000, MANY = 12000, SOON = 250, LATER = 3000;
+const KEEP = 8000, MANY = 12000, SOON = 250, LATER = 3000, FRESH = 60000;
 
 /* one line's meaning */
 function put(list, x) {
@@ -42,10 +42,9 @@ class History {
     this.whole = new Writer(this.file, () => this.list.map(x => line(x)).join(''), { again: () => this.rewrite() });
     this.ready = this.load().catch(e => { console.error('history', e.message); this.list = this.list || []; });
   }
-  /* both files; one that is held by another program for a moment is asked for again */
+  /* both files */
   async read() {
-    const one = async f => { for (let i = 0; ; i++) try { return await fs.promises.readFile(f, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return ''; if (i === 5) throw e; await new Promise(r => setTimeout(r, 300)); } };
-    const [text, old] = await Promise.all([one(this.file), one(this.before)]), { list, lines } = parse(text);
+    const [text, old] = (await Promise.all([read(this.file), read(this.before)])).map(t => t || ''), { list, lines } = parse(text);
     return { list: old ? this.merge(list, old) : list, lines, old, cut: !!text && !text.endsWith('\n') };
   }
   async load() {
@@ -79,14 +78,18 @@ class History {
     if (again) { last.t = t; this.change(last); return; }
     this.list.push({ url, title: title || '', t }); this.cut(); this.append(line(this.list.at(-1)));
   }
-  /* the title of the page that was opened last */
+  /* a page's title, looked for as far back as put() does. A page behind the last one is given a minute for it: some titles blink
+     for hours */
   retitle(url, title) {
     if (!this.list) { this.early.push(() => this.retitle(url, title)); return; }
-    const last = this.list.at(-1); if (!last || last.url !== url || last.title === title) return;
-    last.title = title; this.change(last);
+    const x = this.list.slice(-20).findLast(v => v.url === url); if (!x || x.title === title || (x !== this.list.at(-1) && Date.now() - x.t > FRESH)) return;
+    x.title = title; this.change(x);
   }
   /* one line for all that changed in a while: some titles blink */
-  change(x) { this.changed = x; if (!this.timer) this.timer = setTimeout(() => this.flush(), LATER); }
+  change(x) {
+    if (this.changed && this.changed !== x) { this.lines = this.rest(); this.long++; }
+    this.changed = x; if (!this.timer) this.timer = setTimeout(() => this.flush(), LATER);
+  }
   /* urls: one, or several */
   async remove(urls) {
     await this.ready; const gone = new Set([].concat(urls));

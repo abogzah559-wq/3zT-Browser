@@ -5,6 +5,8 @@
  *   - 3zT is already open: it gets the link, and this copy closes without loading the rest
  *   - a light update (updater.js) leaves the version it replaced in resources/app.old until the new one has shown its
  *     toolbar. Two starts in a row without it: that version is put back, the new one is not downloaded again
+ *   - a light update still waits: Windows was shut down with 3zT open, so it never closed. It goes in now, and this copy
+ *     starts again with it
  */
 process.env.UV_THREADPOOL_SIZE = 1;   // (Node reads and writes files beside the program in threads: four of them, and on Windows each takes 8 MB
                                       // at once, needed or not. Our files are small and few: one does it. Before anything reads one)
@@ -13,7 +15,7 @@ const path = require('path');
 const { app } = require('electron');
 require('./startlog');   // (counts from here)
 const PROFILE = require('./profile');
-const { waitIfInstalling } = require('./installing');
+const { waitIfInstalling, readJson, move } = require('./installing');
 
 const WINDOW_MS = 30000;   // (the slowest starts seen take 8 s)
 
@@ -22,12 +24,7 @@ const DIR = path.join(app.getPath('userData'), 'update'), TRIAL = path.join(DIR,
 if (waitIfInstalling(DIR) || !app.requestSingleInstanceLock()) process.exit(0);
 
 const APP = path.join(__dirname, '..');
-const read = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { return null; } };
 const again = () => { app.relaunch(); app.exit(0); };
-/* a folder can be held for a moment, for example by an antivirus */
-function move(from, to) {
-  for (let i = 0; ; i++) try { return fs.renameSync(from, to); } catch (e) { if (i > 40) throw e; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250); }
-}
 
 function goBack(trial) {
   const failed = APP + '.next';   // (cleared by the updater on the next start)
@@ -40,7 +37,7 @@ function goBack(trial) {
 
 /* the start of a version that has not shown its toolbar yet. true: this copy is closing */
 function onTrial(trial) {
-  if (trial.to !== read(path.join(APP, 'package.json')).version) { fs.unlinkSync(TRIAL); return false; }
+  if (trial.to !== readJson(path.join(APP, 'package.json')).version) { fs.unlinkSync(TRIAL); return false; }
   if (trial.starts >= 2) {
     goBack(trial);   // (not possible now: this version is tried once more, and the next start goes back)
     fs.unlinkSync(TRIAL); again(); return true;
@@ -53,7 +50,8 @@ function onTrial(trial) {
   return true;
 }
 
-const trial = app.isPackaged ? read(TRIAL) : null;
-let done = false;
+let left = [], done = false; if (app.isPackaged) try { left = fs.readdirSync(DIR); } catch (e) {}   // (one look for both)
+const trial = left.includes('trial.json') && readJson(TRIAL);
 if (trial) try { done = onTrial(trial); } catch (e) { console.error('[3zT] going back failed', e); }
+else if (left.includes('pending.json')) try { done = require('./updater').install(true); if (done) again(); } catch (e) { console.error('[3zT] update', e); }
 if (!done) require('./main');

@@ -14,9 +14,12 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { Readable } = require('stream');
+const { pipeline } = require('stream/promises');
 const { spawn } = require('child_process');
 const { app, net } = require('electron');
 const PROFILE = require('./profile');
+const { readJson, move } = require('./installing');
 
 const REPO = 'abogzah559-wq/3zT-Browser';
 const API = process.env.TZT_UPDATE_URL || `https://api.github.com/repos/${REPO}/releases/latest`;
@@ -57,7 +60,6 @@ function newer(a, b) {   // is version a newer than b?
   for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); }
   return false;
 }
-function readJson(f) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { return null; } }
 function sha256File(f) {
   return new Promise((res, rej) => { const h = crypto.createHash('sha256'); fs.createReadStream(f).on('data', d => h.update(d)).on('end', () => res(h.digest('hex'))).on('error', rej); });
 }
@@ -76,6 +78,18 @@ function notesFor(body, lang) {
 
 let busy = false, timer = null, log = () => {};
 
+const assetOf = (rel, name) => (rel.assets || []).find(a => a.name === name);
+/* was this file, with this checksum, signed for this version? */
+async function signed(rel, ver, sha, name) {
+  const sig = Buffer.from((await (await net.fetch(assetOf(rel, name + '.sig').browser_download_url)).text()).trim(), 'base64');
+  return sig.length === 64 && crypto.verify(null, Buffer.from(signedText(ver, sha, name)), KEY, sig);
+}
+/* the one file that waits for the browser to close */
+function waits(rel, version, file, more) {
+  for (const n of fs.readdirSync(dir())) if (/^3zT-(Setup|app)-.*\.(exe|json)$/.test(n) && n !== path.basename(file)) { try { fs.unlinkSync(path.join(dir(), n)); } catch (e) {} }
+  fs.writeFileSync(pendingFile(), JSON.stringify({ version, file, ...more, body: String(rel.body || '').slice(0, 20000), at: Date.now() }));
+}
+
 /* returns { state: 'latest' | 'ready' | 'error', version } (the settings page shows it) */
 async function check() {
   if (busy) return { state: 'busy' }; busy = true;
@@ -92,7 +106,7 @@ async function check() {
     const ver = String(rel.tag_name || '').replace(/^v/, '');
     if (!ver || !newer(ver, app.getVersion())) return { state: 'latest', version: app.getVersion() };
     if (readJson(failedFile())?.version === ver) { log('update: this version did not start here, skipped', ver); return { state: 'latest', version: app.getVersion() }; }
-    const asset = (rel.assets || []).find(a => a.name === ASSET);
+    const asset = assetOf(rel, ASSET);
     if (!asset) return { state: 'error', error: 'the release has no setup file' };
     // already downloaded and verified?
     const pend = readJson(pendingFile());
@@ -101,36 +115,21 @@ async function check() {
     // the expected checksum: GitHub's own digest of the file, or the .sha256 file next to it
     let want = String(asset.digest || '').replace(/^sha256:/, '').toLowerCase();
     if (!/^[0-9a-f]{64}$/.test(want)) {
-      const sh = (rel.assets || []).find(a => a.name === ASSET + '.sha256');
+      const sh = assetOf(rel, ASSET + '.sha256');
       if (sh) { const t = await (await net.fetch(sh.browser_download_url)).text(); want = (t.match(/[0-9a-f]{64}/i) || [''])[0].toLowerCase(); }
     }
     if (!/^[0-9a-f]{64}$/.test(want)) { log('update: no checksum, skipped'); return { state: 'error', error: 'no checksum' }; }
     // the signature must match this version and checksum before anything is downloaded
-    const sigAsset = (rel.assets || []).find(a => a.name === ASSET + '.sig');
-    if (!sigAsset) { log('update: not signed, skipped'); return { state: 'error', error: 'not signed' }; }
-    let sigOk = false;
-    try {
-      const sig = Buffer.from((await (await net.fetch(sigAsset.browser_download_url)).text()).trim(), 'base64');
-      sigOk = sig.length === 64 && crypto.verify(null, Buffer.from(signedText(ver, want)), KEY, sig);
-    } catch (e) {}
-    if (!sigOk) { log('update: bad signature, skipped'); return { state: 'error', error: 'bad signature' }; }
+    if (!assetOf(rel, ASSET + '.sig')) { log('update: not signed, skipped'); return { state: 'error', error: 'not signed' }; }
+    if (!await signed(rel, ver, want, ASSET).catch(() => false)) { log('update: bad signature, skipped'); return { state: 'error', error: 'bad signature' }; }
     fs.mkdirSync(dir(), { recursive: true });
     const file = path.join(dir(), `3zT-Setup-${ver}.exe`), part = file + '.part';
     const d = await net.fetch(asset.browser_download_url);
     if (!d.ok || !d.body) { log('update download', d.status); return { state: 'error', error: 'HTTP ' + d.status }; }
-    const out = fs.createWriteStream(part);
-    const reader = d.body.getReader();
-    for (;;) {
-      const { done, value } = await reader.read(); if (done) break;
-      if (!out.write(Buffer.from(value))) await new Promise(r2 => out.once('drain', r2));
-    }
-    await new Promise((r2, j) => out.end(e => (e ? j(e) : r2())));
+    await pipeline(Readable.fromWeb(d.body), fs.createWriteStream(part));
     const got = await sha256File(part);
     if (got !== want) { try { fs.unlinkSync(part); } catch (e) {} log('update: checksum mismatch'); return { state: 'error', error: 'checksum' }; }
-    // keep only this setup
-    for (const n of fs.readdirSync(dir())) if (/^3zT-Setup-.*\.exe$/.test(n) && n !== path.basename(file)) { try { fs.unlinkSync(path.join(dir(), n)); } catch (e) {} }
-    fs.renameSync(part, file);
-    fs.writeFileSync(pendingFile(), JSON.stringify({ version: ver, file, sha: want, body: String(rel.body || '').slice(0, 20000), at: Date.now() }));
+    fs.renameSync(part, file); waits(rel, ver, file, { sha: want });
     log('update ready', ver);
     return { state: 'ready', version: ver };
   } catch (e) { log('update failed', e && e.message); return { state: 'error', error: String(e && e.message) }; }
@@ -147,22 +146,17 @@ function exeId() {
 /* light update: the app folder alone, signed like the setup, for the same Electron only */
 async function checkLight(rel, ver) {
   try {
-    const a = (rel.assets || []).find(x => x.name === APP_ASSET);
-    const sa = (rel.assets || []).find(x => x.name === APP_ASSET + '.sig');
-    if (!a || !sa) return false;
+    const a = assetOf(rel, APP_ASSET); if (!a || !assetOf(rel, APP_ASSET + '.sig')) return false;
     const r = await net.fetch(a.browser_download_url);
     if (!r.ok) return false;
     const buf = Buffer.from(await r.arrayBuffer());
     const sha = crypto.createHash('sha256').update(buf).digest('hex');
-    const sig = Buffer.from((await (await net.fetch(sa.browser_download_url)).text()).trim(), 'base64');
-    if (!(sig.length === 64 && crypto.verify(null, Buffer.from(signedText(ver, sha, APP_ASSET)), KEY, sig))) { log('update: light bundle bad signature'); return false; }
+    if (!await signed(rel, ver, sha, APP_ASSET)) { log('update: light bundle bad signature'); return false; }
     const b = JSON.parse(buf.toString('utf8'));
     if (b.version !== ver || b.electron !== exeId() || !b.files) return false;   // new Chromium or new program icon: full setup
     fs.mkdirSync(dir(), { recursive: true });
     const file = path.join(dir(), `3zT-app-${ver}.json`);
-    fs.writeFileSync(file, buf);
-    for (const n of fs.readdirSync(dir())) if (/^3zT-(Setup|app)-.*\.(exe|json)$/.test(n) && n !== path.basename(file)) { try { fs.unlinkSync(path.join(dir(), n)); } catch (e) {} }
-    fs.writeFileSync(pendingFile(), JSON.stringify({ version: ver, file, kind: 'app', sha, body: String(rel.body || '').slice(0, 20000), at: Date.now() }));
+    fs.writeFileSync(file, buf); waits(rel, ver, file, { kind: 'app', sha });
     log('update ready (light)', ver);
     return true;
   } catch (e) { log('update: light bundle failed', e && e.message); return false; }
@@ -172,20 +166,20 @@ async function checkLight(rel, ver) {
    shown a window */
 function applyLight(pend) {
   const res = resources();
-  const cur = path.join(res, 'app'), next = path.join(res, 'app.next'), old = path.join(res, 'app.old');
+  const cur = path.join(res, 'app'), made = path.join(res, 'app.new'), next = path.join(res, 'app.next'), old = path.join(res, 'app.old');
   const b = JSON.parse(fs.readFileSync(pend.file, 'utf8'));
-  fs.rmSync(next, { recursive: true, force: true });
-  fs.rmSync(old, { recursive: true, force: true });
+  for (const d of [made, next, old]) fs.rmSync(d, { recursive: true, force: true });
   for (const [rel, data] of Object.entries(b.files)) {
-    const out = path.join(next, rel);
-    if (!out.startsWith(next + path.sep)) throw new Error('bad path ' + rel);
+    const out = path.join(made, rel);
+    if (!out.startsWith(made + path.sep)) throw new Error('bad path ' + rel);
     fs.mkdirSync(path.dirname(out), { recursive: true });
     fs.writeFileSync(out, Buffer.from(data, 'base64'));
   }
-  if (readJson(path.join(next, 'package.json'))?.version !== pend.version) throw new Error('bundle version');
+  if (readJson(path.join(made, 'package.json'))?.version !== pend.version) throw new Error('bundle version');
   fs.writeFileSync(trialFile(), JSON.stringify({ from: app.getVersion(), to: pend.version }));
-  fs.renameSync(cur, old);
-  try { fs.renameSync(next, cur); } catch (e) { fs.renameSync(old, cur); fs.unlinkSync(trialFile()); throw e; }
+  // an antivirus may still be reading what was just written: waited for while the version in use is in its place
+  move(made, next, 12); move(cur, old, 12);
+  try { move(next, cur, 12); } catch (e) { move(old, cur); fs.unlinkSync(trialFile()); throw e; }
 }
 
 /* the first window is open: the version before this one is no longer needed */
@@ -197,11 +191,12 @@ function settled(tries = 10) {
   });
 }
 
-/* called when the browser is closing for good: install the waiting update silently */
-function installOnQuit() {
+/* called when the browser is closing for good: install the waiting update silently. `light`: only one that takes no time (when
+   the browser starts, or starts again). True when the new version is in place, or its setup at work */
+function install(light) {
   if (!installed()) return false;
   const pend = readJson(pendingFile());
-  if (!pend || !pend.file || !fs.existsSync(pend.file) || !newer(pend.version, app.getVersion())) return false;
+  if (!pend || !pend.file || (light && pend.kind !== 'app') || !fs.existsSync(pend.file) || !newer(pend.version, app.getVersion())) return false;
   // the files on disk may already be newer than the running copy (replaced while it ran): never go back
   const onDisk = readJson(path.join(app.getAppPath(), 'package.json'))?.version;
   if (onDisk && !newer(pend.version, onDisk)) { try { fs.unlinkSync(pendingFile()); } catch (e) {} return false; }
@@ -211,12 +206,13 @@ function installOnQuit() {
     if (!pend.sha || got !== pend.sha) { log('update: waiting file changed, dropped'); try { fs.unlinkSync(pendingFile()); fs.unlinkSync(pend.file); } catch (e) {} return false; }
   } catch (e) { log('update: waiting file unreadable', e && e.message); return false; }
   if (pend.kind === 'app') {
+    let is = false;
+    try { applyLight(pend); is = true; } catch (e) { log('light update failed', e && e.message); }
     try {
-      applyLight(pend);
-      fs.writeFileSync(path.join(dir(), 'updated.json'), JSON.stringify({ from: app.getVersion(), to: pend.version, body: pend.body || '' }));
-      try { fs.unlinkSync(pendingFile()); fs.unlinkSync(pend.file); } catch (e) {}
-    } catch (e) { log('light update failed', e && e.message); try { fs.unlinkSync(pendingFile()); } catch (x) {} }
-    return false;   // nothing left running: the next start is the new version
+      fs.unlinkSync(pendingFile());
+      if (is) { fs.unlinkSync(pend.file); fs.writeFileSync(path.join(dir(), 'updated.json'), JSON.stringify({ from: app.getVersion(), to: pend.version, body: pend.body || '' })); }
+    } catch (e) {}
+    return is;   // nothing left running: the next start is the new version
   }
   try {
     // the setup removes this lock when it has finished copying (installer/3zT.iss)
@@ -240,7 +236,7 @@ function cleanup() {
     const keep = pend && newer(pend.version, app.getVersion()) ? path.basename(pend.file || '') : '';
     for (const n of fs.readdirSync(dir())) if (/^(relaunch\.flag|3zT-(Setup-.*\.exe(\.part)?|app-.*\.json))$/.test(n) && n !== keep) { try { fs.unlinkSync(path.join(dir(), n)); } catch (e) {} }
     // a light update that was interrupted half way
-    for (const d of fs.existsSync(trialFile()) ? ['app.next'] : ['app.next', 'app.old']) fs.rmSync(path.join(resources(), d), { recursive: true, force: true });
+    for (const d of ['app.new', 'app.next', ...(fs.existsSync(trialFile()) ? [] : ['app.old'])]) fs.rmSync(path.join(resources(), d), { recursive: true, force: true });
   } catch (e) {}
 }
 
@@ -263,4 +259,4 @@ function start(opts = {}) {
   return true;
 }
 
-module.exports = { start, check, installOnQuit, settled, takeUpdated, installed, newer };
+module.exports = { start, check, install, settled, takeUpdated, installed };

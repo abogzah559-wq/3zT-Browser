@@ -10,7 +10,7 @@ const KEPT = 50;   // deletions that can still be taken back
 const whole = url => normUrl(url) + hashOf(url);
 
 class Bookmarks {
-  /* store: bookmarks.json (json.js)   changed(): something came or went */
+  /* store: bookmarks.json (store.js)   changed(): something came or went */
   constructor(store, changed) { this.store = store; this.changed = changed; this.norms = new WeakMap(); this.gone = new Map(); this.last = 0; }
   // a bookmark's address, as addresses are compared: with the page's every time the bar is drawn
   norm(c) { let v = this.norms.get(c); if (!v || v.of !== c.url) this.norms.set(c, v = { of: c.url, page: normUrl(c.url), part: hashOf(c.url) }); return v; }
@@ -23,10 +23,17 @@ class Bookmarks {
   }
   has(url) { return this.store.loaded && !!this.of(url); }
   urls() { const l = []; this.each(c => l.push(c.url)); return l; }
-  /* what is not there yet, at the end; says how many that were */
+  /* the links that are not there yet, at the end, or in the folder that has the name of theirs; says how many those were */
   add(items) {
-    const have = new Set(this.urls().map(whole)), come = items.filter(c => !c.url || !have.has(whole(c.url)));
-    this.store.data.children.push(...come); this.done(); return come.length;
+    const have = new Set(this.urls().map(whole)); let n = 0;
+    const put = (to, from, was = [...to]) => {
+      for (const c of from) {
+        if (c.url) { if (!have.has(whole(c.url))) { to.push(c); n++; } continue; }
+        const own = was.find(f => f.children && f.title === c.title), f = own || { ...c, children: [] }, had = n;
+        put(f.children, c.children || []); if (!own && (n > had || !(c.children || []).length)) to.push(f);   // (not one whose links are all somewhere else)
+      }
+    };
+    put(this.store.data.children, items); this.done(); return n;
   }
   /* returns a number for restore(), 0 when there was none */
   remove(urls) {
@@ -36,8 +43,9 @@ class Bookmarks {
       for (let at = 0; at < l.length;) { const c = l[at]; if (c.url && from.has(whole(c.url))) { out.push({ parent, at, item: c }); l.splice(at, 1); } else { if (c.children) look(c); at++; } }
     };
     look(this.store.data); if (!out.length) return 0;
-    this.gone.set(++this.last, out); this.gone.delete(this.last - KEPT); this.done(); return this.last;
+    return this.undoable(out);
   }
+  undoable(what) { this.gone.set(++this.last, what); this.gone.delete(this.last - KEPT); this.done(); return this.last; }
   /* each back in its place, the last one first (not where its star was lit again meanwhile) */
   restore(id) {
     const out = this.gone.get(id), again = new Set(this.urls().map(whole)), top = this.store.data.children; if (!out) return; this.gone.delete(id);
@@ -51,7 +59,7 @@ class Bookmarks {
     this.store.data.children.push({ title: title || url, url }); this.done(); return 0;
   }
   /* a new folder; the number takes it away again */
-  folder(title, children) { const f = { title, children }; this.store.data.children.push(f); this.gone.set(++this.last, f); this.done(); return this.last; }
+  folder(title, children) { const f = { title, children }; this.store.data.children.push(f); return this.undoable(f); }
   done() { this.store.save(); this.changed(); }
 }
 module.exports = { Bookmarks };

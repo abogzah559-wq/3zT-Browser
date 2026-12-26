@@ -5,7 +5,7 @@
 const NOTE_MS = 3000;
 let noteWin = null, noteT = 0, noteN = 0;
 /* btn: { label, fn, alt: not the main one }, or a list of them */
-async function toast(text, btn) {
+async function toast(text, btn, ms = NOTE_MS) {
   hideNote();
   const w = noteWin = window.open('about:blank', 'note' + ++noteN); if (!w) return;
   const d = w.document, btns = [].concat(btn || []);
@@ -18,9 +18,9 @@ async function toast(text, btn) {
   await Promise.race([d.fonts.ready, new Promise(done => setTimeout(done, 300))]);
   if (noteWin !== w || w.closed) return;
   const r = d.getElementById('note').getBoundingClientRect(); ui.send('note:size', r.width, r.height);
-  noteT = setTimeout(hideNote, NOTE_MS);
+  noteT = setTimeout(hideNote, ms);
 }
 function hideNote() { clearTimeout(noteT); if (!noteWin) return; noteWin = null; ui.send('note:close'); }
 addEventListener('pointerdown', hideNote, true);
 ui.on('note:away', () => { clearTimeout(noteT); noteWin = null; });
-ui.on('note', (text, undo) => toast(text, undo ? { label: L('تراجع', 'Undo'), fn: () => ui.send('note:undo') } : null));   // from a page of ours
+ui.on('note', (text, undo, ms) => toast(text, undo ? { label: L('تراجع', 'Undo'), fn: () => ui.send('note:undo') } : null, ms));   // from a page of ours
