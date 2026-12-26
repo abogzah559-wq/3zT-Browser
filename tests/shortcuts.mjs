@@ -17,10 +17,11 @@ const dir = path.join(profileDir(), 'shortcuts'), DOWN = path.join(profileDir(),
 
 /* ---------- a website ---------- */
 const PDF = '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 400 400]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF';
-const hits = [], srv = http.createServer((q, r) => {
+const FILM = fs.readFileSync(new URL('./lib/video.mp4', import.meta.url)), hits = [], srv = http.createServer((q, r) => {
   hits.push({ url: q.url, cache: q.headers['cache-control'] || '' });
   if (q.url === '/x.pdf') { r.setHeader('Content-Type', 'application/pdf'); r.end(PDF); return; }
   if (q.url === '/file.bin') { r.setHeader('Content-Type', 'application/octet-stream'); r.end(Buffer.alloc(5000, 7)); return; }
+  if (q.url === '/film.mp4') { r.setHeader('Content-Type', 'video/mp4'); r.end(FILM); return; }
   if (q.url === '/never') return;   // (it has the connection, and that is all it ever gets)
   r.setHeader('Content-Type', 'text/html; charset=utf-8');
   r.end(`<title>${q.url}</title><style>body{margin:0;font:16px sans-serif;height:4000px;width:3000px}#link,#file,#second,#third{position:absolute;left:300px;top:90px}#file{top:140px}#second,#third{left:500px}#third{top:140px}#small{position:absolute;left:300px;top:260px}#words{position:absolute;left:300px;top:200px;width:300px}</style>
@@ -221,7 +222,7 @@ const LINES = async () => {
   /* ----- a small window of a site (signing in) ----- */
   const small = async () => { await click(page, '#small'); return wait(() => at(SITE + '/small')); }, sizeOf = async u => ((await state()).pages.find(p => p.url === u) || {}).zoom;
   for (const k of ['Ctrl+W', 'Ctrl+F4']) await row(`${k} in a small window`, 'it is closed', async () => { const c = await small(); if (!c) return 'no small window'; await key(c, k); return yes(await wait(async () => !(await at(SITE + '/small', false)), 2500) && (await count()) === 3); });
-  await row('Alt', 'no menu of Windows comes out, in no window', async () => { const c = await small(); if (!c) return 'no small window'; const look = async () => (await state()).windows.map(w => [w.top, w.id === home ? 0 : +w.menu]).join(' '), a = await look(); system('keys', 'alt'); await sleep(500); const b = await look(); await bar(`ui.send('tab', 'focusPage'), 1`); system('keys', 'alt'); await sleep(500); const d = await look(); return yes(a === b && b === d && a.split(' ').every(x => x.endsWith(',0')) && a.includes('0,0'), [a, b, d]); });
+  await row('Alt', 'no menu of Windows comes out, in no window', async () => { const c = await small(); if (!c) return 'no small window'; const look = async () => (await state()).windows.map(w => [w.top, w.id === home ? 0 : +w.menu]).join(' '), a = await look(); system('keys', 'alt'); await sleep(500); const b = await look(); await bar(`ui.send('tab', 'focusPage'), 1`); system('keys', 'alt'); await sleep(500); const d = await look(); await c.ev('setTimeout(close, 50), 1'); await wait(async () => !(await at(SITE + '/small', false)), 2500); return yes(a === b && b === d && a.split(' ').every(x => x.endsWith(',0')) && a.includes('0,0'), [a, b, d]); });
   await row('Ctrl+=, Ctrl+-, F5 in a small window', 'its size, and once more', async () => { const c = await small(); if (!c) return 'no small window'; await key(c, 'Ctrl+Equal'); const a = await wait(async () => (await sizeOf(SITE + '/small')) === 110, 2000); await key(c, 'Ctrl+0'); const b = await wait(async () => (await sizeOf(SITE + '/small')) === 100, 2000), n = hits.length; await key(c, 'F5'); const d = await wait(() => hits.slice(n).some(h => h.url === '/small'), 2500); await key(await wait(() => at(SITE + '/small')), 'Ctrl+W'); await wait(async () => !(await at(SITE + '/small', false))); return yes(a && b && d, [a, b, d]); });
 
   /* ----- Ctrl and the wheel ----- */
@@ -234,6 +235,12 @@ const LINES = async () => {
   await row('Ctrl+=, Ctrl+-', 'a PDF', async () => { await bar(`ui.send('tab', 'go', { text: '${SITE}/x.pdf' }), 1`); await is('/x.pdf'); await sleep(2500); const seen = [await pdf(), await zoom()]; await key(await front(), 'Ctrl+Equal'); await sleep(600); seen.push(await pdf(), await zoom()); await key(await front(), 'Ctrl+0'); await sleep(600); seen.push(await pdf(), await zoom()); rows.pdfKeys = seen; return yes(seen[2] > seen[0] || seen[3] > seen[1], seen); });
   await row('the size of a website', 'is that of all its tabs, not of other sites', async () => {
     await key1('Ctrl+Equal'); await wait(async () => (await zoom()) === 110); const z = async u => ((await state()).pages.find(p => p.url === u) || {}).zoom, same = await z(SITE + '/a'); await bar(`ui.send('tab', 'go', { text: '${HOST2}/z', newTab: true }), 1`); await wait(async () => (await active()).url === HOST2 + '/z' && !(await S('loading'))); const other = await z(HOST2 + '/z'), said = await zoom(); await base(); const back = await zoom(); await key1('Ctrl+0'); await wait(async () => (await zoom()) === 100); return yes(same === 110 && other === 100 && said === 100 && back === 110, [same, other, said, back]);
+  });
+
+  /* ----- 3zT's own ----- */
+  await row('Alt+P', 'the video alone in a small window, and back into its page (the real keys)', async () => {
+    await bar(`ui.send('tab', 'go', { text: '${SITE}/film.mp4' }), 1`); await is('/film.mp4'); await sleep(1500); const seen = [], small = async () => (await br.targets()).some(t => /ui\/pip\.html/.test(t.url));
+    for (const want of [true, false, true, false]) { system('keys', 'alt+p'); seen.push(!!(await wait(async () => (await small()) === want, 6000))); await sleep(500); } return yes(seen.every(Boolean), seen);
   });
 
   /* ----- a page's own shortcuts ----- */

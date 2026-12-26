@@ -100,7 +100,7 @@ if (process.env.TZT_PROBE_PAGES) {
 const add2 = app.commandLine.appendSwitch.bind(app.commandLine), MORE = { 'enable-features': process.env.FEATURES_ON, 'disable-features': process.env.FEATURES_OFF };
 app.commandLine.appendSwitch = (k, v) => add2(k, ...(MORE[k] ? [`${v},${MORE[k]}`] : v === undefined ? [] : [v]));
 if (process.env.TZT_PROBE_CLEAR) {   // (the flush "clear")
-  const f = path.join(process.env.TZT_PROFILE, 'probe-clear.js'); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, "const { ipcRenderer, webFrame } = require('electron'); ipcRenderer.on('probe:clear', () => webFrame.clearCache());");
+  const f = path.join(process.env.TZT_PROFILE, 'probe-clear.js'); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, "const { ipcRenderer, webFrame } = require('electron'); ipcRenderer.on('probe:clear', () => webFrame.clearCache()); ipcRenderer.on('probe:blink', () => ipcRenderer.send('probe:blink', process.getBlinkMemoryInfo()));");
   app.on('session-created', s => s.registerPreloadScript({ type: 'frame', filePath: f }));
 }
 let answers = null;
@@ -130,8 +130,10 @@ const DO = {
     const { nativeTheme, powerMonitor, screen, session } = electron, count = o => o.eventNames().reduce((a, e) => a + o.listenerCount(e), 0);
     global.gc && global.gc();
     return { app: count(app), ipcMain: count(ipcMain), nativeTheme: count(nativeTheme), powerMonitor: count(powerMonitor), screen: count(screen), session: count(session.defaultSession), process: count(process),
-      contents: webContents.getAllWebContents().length, windows: BaseWindow.getAllWindows().length, waiting: process.getActiveResourcesInfo().reduce((o, k) => (o[k] = (o[k] || 0) + 1, o), {}), memory: process.memoryUsage(), heap: Math.round(v8.getHeapStatistics().used_heap_size / 104857.6) / 10 };
+      contents: webContents.getAllWebContents().length, windows: BaseWindow.getAllWindows().length, heap: Math.round(v8.getHeapStatistics().used_heap_size / 104857.6) / 10 };
   },
+  // the same, with what Node waits for and what it holds (tests/left.mjs)
+  alive: () => ({ ...DO.listeners(), waiting: process.getActiveResourcesInfo().reduce((o, k) => (o[k] = (o[k] || 0) + 1, o), {}), memory: process.memoryUsage() }),
   // how long nobody has touched the computer, as the browser is told: s seconds ago, and counting (below 0: somebody is there)
   idle: q => { const from = Date.now() - 1000 * q.get('s'); electron.powerMonitor.getSystemIdleTime = () => Math.max(0, Math.floor((Date.now() - from) / 1000)); return {}; },
   // where the mouse is, as the browser is told
@@ -151,6 +153,8 @@ const DO = {
     if (how === 'kill') return { how, killed: app.getAppMetrics().filter(p => /Audio|VideoCapture/.test(p.serviceName)).map(p => { process.kill(p.pid); return p.serviceName; }) };
     return { how };
   },
+  // the bar's DOM memory, as Chromium counts it (with TZT_PROBE_CLEAR)
+  blink: () => new Promise(done => { ipcMain.once('probe:blink', (e, b) => done(b)); webContents.getAllWebContents().find(w => /ui\/toolbar\.html/.test(w.getURL())).send('probe:blink'); }),
   heap: q => { global.gc && global.gc(); return { file: v8.writeHeapSnapshot(q.get('file')) }; },
   windows: () => ({ windows: BaseWindow.getAllWindows().map(w => ({ visible: w.isVisible(), bounds: w.getBounds(), title: w.getTitle() })), contents: webContents.getAllWebContents().map(w => ({ type: w.getType(), pid: w.getOSProcessId(), url: w.getURL().slice(0, 160) })) }),
   choose: q => { choose.open = q.get('open') || ''; choose.save = q.get('save') || ''; return {}; },

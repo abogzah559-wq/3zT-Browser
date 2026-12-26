@@ -603,7 +603,9 @@ async function passkeys() {
     // the cause, shown once without the fix (reported only)
     await stop(); await start({ TZT_NO_PASSKEY_FIX: '1' }); await sleep(3000);
     await run('without fix');
-    await stop(); await start(); await sleep(3000);
+    // (its window may take a while to come, and is not the next one's: waited for, closed, and what stays of it is known)
+    await stop(); await poll(() => credUi().length, 10000); credUiShown(); await sleep(2000); for (const p of credUi()) credBefore.add(p.pid);
+    await start(); await sleep(3000);
     const w = await run('with fix');
     ok('sign-in pages: background passkey requests do not open the Windows Security window', w.v.conditionalAvailable === false && /^rejected NotAllowedError/.test(w.v.immediate) && /^rejected NotAllowedError/.test(w.v.background) && w.v.conditionalAfter2s === 'waiting' && /^autofill false background rejected NotAllowedError/.test(w.v.frame || '') && !w.win, JSON.stringify(w));
     // blank frames made by the page get the same (Google takes an untouched copy from one)

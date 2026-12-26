@@ -43,7 +43,7 @@ async function read(name, deep = true) {
   const l = (await app.memory()).filter(p => p.kind !== 'Tracing'), r =   // (that one is started by the report itself)
      { name, total: sum(l), kinds: kinds(l), processes: l };
   if (deep) r.chromium = await report().catch(e => ({ error: e.message }));
-  r.open = (await app.ids()).length; if (what === '3zt') r.alive = await probe('listeners');
+  r.open = (await app.ids()).length; if (what === '3zt') r.alive = await probe('alive');
   console.log(name, r.total + ' MB', r.open + ' open', JSON.stringify(r.kinds), r.alive ? JSON.stringify(r.alive) : ''); return r;
 }
 async function bar(file) {   // everything the toolbar's JavaScript holds

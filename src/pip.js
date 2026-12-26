@@ -211,10 +211,9 @@ module.exports = function createPip(o) {
     layout();
     overlay.webContents.loadFile(o.file, { query: { lang: o.settings.data.lang === 'en' ? 'en' : 'ar' } }).catch(() => {});
     overlay.webContents.once('did-finish-load', () => { if (cur && cur.win === win && !win.isDestroyed()) win.showInactive(); });
-    overlay.webContents.on('before-input-event', (e, i) => {
-      // Alt+P again: back to the page, like in the browser window
-      if (i.type === 'keyDown' && i.alt && !i.control && !i.meta && i.code === 'KeyP') { e.preventDefault(); exit({ focus: true }); }
-    });
+    // Alt+P again: back to the page, like in the browser window
+    cur.key = (e, i) => { if (i.type === 'keyDown' && i.alt && !i.control && !i.meta && i.code === 'KeyP') { e.preventDefault(); exit({ focus: true }); } };
+    overlay.webContents.on('before-input-event', cur.key); wc.on('before-input-event', cur.key);
     // closed some other way (Alt+F4): like its close button
     win.on('close', e => { if (cur && cur.win === win) { e.preventDefault(); exit({ pause: true }); } });
     win.on('closed', () => { if (cur && cur.win === win) exit({ gone: true }); });
@@ -241,7 +240,7 @@ module.exports = function createPip(o) {
     const { tab, win, overlay } = c;
     tab.pip = false;
     clearInterval(c.tick);
-    try { if (c.onNav && tab.view && !tab.view.webContents.isDestroyed()) tab.view.webContents.removeListener('did-navigate', c.onNav); } catch (e) {}
+    try { if (c.onNav && tab.view && !tab.view.webContents.isDestroyed()) tab.view.webContents.off('did-navigate', c.onNav).off('before-input-event', c.key); } catch (e) {}
     const view = tab.view;
     if (view) {
       try { if (!win.isDestroyed()) win.contentView.removeChildView(view); } catch (e) {}
