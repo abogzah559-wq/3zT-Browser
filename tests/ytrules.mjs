@@ -1,13 +1,16 @@
-// Offline checks for src/ytrules.js (how AdGuard's YouTube rules are read and chosen). No network, no Electron:
+// Offline checks for YouTube's parts: src/ytrules.js (how AdGuard's rules are read and chosen) and SponsorBlock's silent
+// parts in src/page/youtube.js. No network, no Electron:
 //
 //   node tests/ytrules.mjs            (also run by tests/e2e.mjs with the "features" part)
 //
 // The list below is written for this test; it only has the shape of AdGuard's rules.
 import { createRequire } from 'node:module';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 
-const Y = createRequire(import.meta.url)('../src/ytrules.js');
+const Y = createRequire(import.meta.url)('../src/ytrules.js'), read = text => { const l = new Y.List(); l.push(text); return l.end(); };
 
 export function ytrulesUnit(ok) {
   const list = [
@@ -55,8 +58,23 @@ export function ytrulesUnit(ok) {
     && JSON.stringify(sandbox.__sc) === JSON.stringify(['set-constant', ['x', '1']]) && sandbox.__raw === 1, `ok ${b.ok}, failed ${b.failed.length}, ran ${JSON.stringify(sandbox.__sc)}`);
 }
 
+/* a video with a silent part from 10 to 20 s, and a page that stands in for YouTube's */
+async function silentParts(ok) {
+  const at = {}, on = {}, v = { muted: false, paused: false, currentTime: 1, addEventListener: (n, f) => { on[n] = f; }, removeEventListener() {} };
+  const document = { addEventListener: (n, f) => { (at[n] ||= []).push(f); }, querySelector: s => (/video/.test(s) ? v : null), documentElement: {}, hidden: false, body: null }, location = { pathname: '/watch' };
+  const parts = { one: [{ s: 10, e: 20, c: 'sponsor', a: 'mute' }] }, id = n => n.padEnd(11, '-');
+  vm.runInNewContext(fs.readFileSync(new URL('../src/page/youtube.js', import.meta.url), 'utf8'), { document, location, URL, setTimeout, clearTimeout, setInterval: () => 0, clearInterval, Intl })(
+    { ipcRenderer: { send() {}, on() {}, invoke: async (c, x) => parts[x.replace(/-+$/, '')] || [] } }, { lang: 'en', sponsor: ['sponsor'], clean: {}, event: 'x' });
+  const go = async n => { location.href = 'https://www.youtube.com/watch?v=' + id(n); for (const f of at['yt-navigate-finish']) await f(); }, sound = t => { v.currentTime = t; on.timeupdate({ target: v }); return v.muted ? 'off' : 'on'; };
+  await go('one'); const plain = [5, 12, 21].map(sound).join(); v.muted = true; const mine = [5, 12, 21].map(sound).join(); v.muted = false;
+  ok('SponsorBlock: a silent part gives the sound back, and leaves a video you muted yourself silent', plain === 'on,off,on' && mine === 'off,off,off', `${plain}; muted by you: ${mine}`);
+  sound(12); await go('two'); const next = v.muted; v.muted = true; await go('one'); sound(12); await go('two');
+  ok('SponsorBlock: another video opened from the middle of one has the sound you left', !next && v.muted, `${next ? 'off' : 'on'}; muted by you: ${v.muted ? 'off' : 'on'}`);
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   let failed = 0;
-  ytrulesUnit((name, pass, info = '') => { if (!pass) failed++; console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${info && !pass ? '  - ' + info : ''}`); });
+  const ok = (name, pass, info = '') => { if (!pass) failed++; console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${info && !pass ? '  - ' + info : ''}`); };
+  ytrulesUnit(ok); await silentParts(ok);
   process.exit(failed ? 1 : 0);
 }
