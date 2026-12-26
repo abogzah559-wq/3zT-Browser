@@ -1005,6 +1005,9 @@ async function privacy() {
     window.fp = () => { const off = draw(Object.assign(document.createElement('canvas'), { width: 200, height: 60 })); const on = draw(document.getElementById('on'));
       return JSON.stringify({ off1: off.toDataURL(), off2: off.toDataURL(), on: on.toDataURL(), px: Array.from(on.getContext('2d').getImageData(0, 0, 200, 60).data.slice(0, 64)).join(','),
         native: /\[native code\]/.test(HTMLCanvasElement.prototype.toDataURL.toString()) && HTMLCanvasElement.prototype.toDataURL.name === 'toDataURL' }); };
+    // the same drawing in a part of the page that a script adds: at once, and when its page is there
+    window.inside = async how => { const f = document.createElement('iframe'), read = () => draw(Object.assign(f.contentDocument.createElement('canvas'), { width: 200, height: 60 })).toDataURL(); how(f);
+      const there = new Promise(r => { f.onload = () => setTimeout(r, 300); setTimeout(r, 3000); }); document.body.append(f); const once = /blank/.test(how) ? read() : ''; await there; const later = read(); f.remove(); return [once || later, later]; };
   </script></body>`;
   const srv = http.createServer((q, r) => { r.setHeader('Content-Type', 'text/html; charset=utf-8'); r.end(page); }).listen(8800);
   try {
@@ -1019,6 +1022,9 @@ async function privacy() {
     const a = JSON.parse(await c.ev('fp()'));
     ok('fingerprinting protection: a hidden canvas reads back changed and stable, the page\'s own canvas untouched',
       a.off1 === a.off2 && a.off1 !== a.on && a.native, `stable ${a.off1 === a.off2}, differs from page canvas ${a.off1 !== a.on}, looks built in ${a.native}`);
+    const kinds = { blank: `f => { f.blank = 1; }`, 'without scripts': `f => { f.blank = 1; f.sandbox = 'allow-same-origin'; }`, text: `f => { f.srcdoc = 'x'; }`, address: `f => { f.src = '/in'; }` }, seen = {};
+    for (const [k, how] of Object.entries(kinds)) { const r = await c.ev(`inside(${how}).then(r => JSON.stringify(r))`, true); seen[k] = JSON.parse(r || '[]').map(x => (x === a.off1 ? 'the same' : x === a.on ? 'as drawn' : 'other')).join(); }
+    ok('fingerprinting protection: the same in every kind of frame a page makes', Object.values(seen).every(x => x === 'the same,the same'), JSON.stringify(seen));
     c.close();
     // another site: other changes
     await go('http://localhost:8800/p2', true);

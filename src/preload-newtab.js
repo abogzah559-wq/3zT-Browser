@@ -164,7 +164,8 @@ if (WEB && !(SUB && CAPTCHA_FRAME)) {
   const stopped = [], fold = need('empty-slots');
   ipcRenderer.on('ad:blocked', (e, url) => { if (typeof url === 'string') { stopped.push(url); fold(stopped); } });
   if (!SUB) website(page, () => { if (page.fold) fold(stopped); });
-} else if (SUB && location.protocol === 'about:') {   // written by the page itself: as it was made when the page is
+} else if (SUB && location.protocol === 'about:') {   // written by the page itself: the same changes as in the page, and as it was made when the page is
+  try { const { all } = parent.forFrames; globalThis.forFrames = { all }; inMainWorld(all.at(-1)); } catch (e) {}
   let on = false; const made = () => { if (!on) { on = true; darkMode('light', () => {}); } };
   try { if (getComputedStyle(parent.document.documentElement).colorScheme === 'only light') made(); } catch (e) {}
   ipcRenderer.on('dark:set', (e, s) => { if (s === 'light') made(); });

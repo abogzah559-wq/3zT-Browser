@@ -573,7 +573,12 @@ function makeView(tab, fromOpener) {
   wc.on('did-navigate-in-page', (e, url, isMain) => { if (isMain) nav(e, url, true); });
   wc.on('audio-state-changed', upd);
   wc.on('context-menu', (e, p) => { for (const k of ['linkURL', 'srcURL']) p[k] = DISK.open(p[k], wc.getURL()); MENUS.page(tab, p); });
-  wc.on('input-event', (e, i) => { if (NOTES.press(i)) tab.win.note.away(); if (extPopup && (i.type === 'mouseDown' || i.type === 'keyDown')) closeExtPopup(); });
+  let over = '';   // the link under the mouse, or the one the keyboard is on
+  wc.on('update-target-url', (e, url) => { over = url; });
+  wc.on('input-event', (e, i) => {
+    if (NOTES.press(i)) tab.win.note.away(); const press = i.type === 'mouseDown'; if (extPopup && (press || i.type === 'keyDown')) closeExtPopup();
+    if (press || i.key === 'Enter' && i.type !== 'keyUp') tab.gesture = { href: over, t: Date.now() };   // (preload-newtab.js then says which link it was, but not in frames a page has written)
+  });
   wc.on('before-input-event', (e, input) => { if (MENUS.key(tab.win, input) || DRAG.key(input) || COMMANDS.key(tab.win, input)) e.preventDefault(); });
   COMMANDS.wheel(wc, () => tab.win);
   wc.on('did-create-window', win => COMMANDS.small(win));
@@ -1616,7 +1621,7 @@ function setupIpc() {
     x.activate(t.id);   // the page itself is not loaded again
     if (x !== w) { if (x.win.isMinimized()) x.win.restore(); x.win.focus(); }
   });
-  // the link a click was on (src/preload-newtab.js): pop-up blocking
+  // the link a click was on, with what is inside links too (src/preload-newtab.js): pop-up blocking
   ipcMain.on('pop:gesture', (e, href) => { const t = tabOfWc(e.sender); if (t) t.gesture = { href: String(href || '').slice(0, 2048), t: Date.now() }; });
   ipcMain.on('pip:back', e => { const w = uiWin(e); const t = w && w.active(); if (t && t.pip && pip) pip.exit({ focus: true }); });
   // the bar's page is there (again, after its process ended): the site's colour, the state, and what waits for an answer
