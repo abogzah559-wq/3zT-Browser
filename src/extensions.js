@@ -3,13 +3,15 @@
  * Browser extensions: the ones brought over from Chrome, folders added by hand, and installs from the Chrome Web
  * Store. All of them are adapted to Electron (ext-import.js) as copies in the profile folder.
  */
-const { app, session, nativeImage, webContents } = require('electron');
+const { app, session, nativeImage } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const Kept = require('./kept');
 const { settings, T } = require('./settings');
 const { profiles, readExtStorage } = require('./chrome-import');
 const EXT = require('./ext-import');
+const WEBSTORE = require('./webstore');
+const { idOfKey } = require('./crx');
 const FEAT = require('./features');
 const PROFILE = require('./profile');
 
@@ -65,64 +67,54 @@ function pinnedExtensions() {
   const ids = settings.data.pinnedExt || [];
   return ids.map(id => extApi().getExtension(id)).filter(Boolean).map(extInfo);
 }
-let shimText = null;
-const shim = () => (shimText === null ? (shimText = fs.readFileSync(path.join(__dirname, 'ext-shim.js'), 'utf8')) : shimText);
+let shimText = '';
+const shim = () => (shimText ||= fs.readFileSync(path.join(__dirname, 'ext-shim.js'), 'utf8')).replace('stay = []', () => 'stay = ' + JSON.stringify(settings.data.extSyncInLocal || []));
 const extRoot = () => path.join(app.getPath('userData'), 'extensions');
-function manifestName(dir) {
-  try { const m = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8').replace(/^\uFEFF/, '')); return (m.name || '').toLowerCase(); } catch (e) { return ''; }
+/* the id a folder's extension has everywhere, if its manifest names its maker's key */
+const idAt = dir => { try { return idOfKey(Buffer.from(EXT.readManifest(dir).key, 'base64')); } catch (e) { return ''; } };
+/* every copy of an extension goes, but for the one in `but` */
+function forget(id, but) {
+  const gone = settings.data.extensions.filter(p => p !== but && idAt(p) === id);
+  settings.data.extensions = settings.data.extensions.filter(p => !gone.includes(p));
+  for (const p of [...gone.filter(p => p.startsWith(extRoot() + path.sep)), path.join(WEBSTORE.root(), id)]) try { fs.rmSync(p, { recursive: true, force: true }); } catch (e) {}
 }
-/* bring the user's Chrome extensions in (compatible ones, patched for Electron, with their settings) */
-function importChromeExtensions() {
-  const own = settings.data.extensions.filter(p => !p.startsWith(extRoot()));   // folders added by hand
-  const r = EXT.importFromChrome(profiles(app), app.getPath('userData'), shim());
+/* bring the user's Chrome extensions in (compatible ones, patched for Electron, with their settings): their names. A copy
+   from an earlier time stays when Chrome does not have it any more */
+async function importChromeExtensions() {
+  const got = await EXT.importFromChrome(profiles(app), app.getPath('userData'), shim()), fromChrome = p => path.dirname(p) === extRoot();
   // a folder added by hand (for example a modified build) wins over the copy imported from Chrome
-  const ownNames = new Set(own.map(manifestName).filter(Boolean));
-  const keep = r.imported.filter(x => !ownNames.has(manifestName(x.path)));
-  settings.data.extensions = [...own, ...keep.map(x => x.path)];
+  const own = settings.data.extensions.filter(p => !fromChrome(p)), nameAt = p => EXT.nameOf(p).toLowerCase(), names = new Set(own.map(nameAt).filter(Boolean)), other = p => !names.has(nameAt(p));
+  settings.data.extensions = [...own, ...new Set([...settings.data.extensions.filter(fromChrome), ...got.map(x => x.path)].filter(other))];
   settings.save();
-  return { imported: keep, skipped: r.skipped };
+  return got.filter(x => other(x.path)).map(x => x.name);
 }
-/* the user picked a folder: copy it into our extensions folder and patch the copy (the original folder is not changed) */
+/* the user picked a folder: copy it into our extensions folder, patch the copy (the original folder is not changed) and
+   load it. Returns its name */
 async function addExtensionFolder(dir) {
   const d = folderOf(dir);
   const slug = (path.basename(d === dir ? dir : path.dirname(d)) + '-' + Date.now().toString(36)).replace(/[^\w.-]+/g, '_');
   const dst = path.join(extRoot(), 'manual', slug);
-  fs.mkdirSync(dst, { recursive: true });
-  fs.cpSync(d, dst, { recursive: true, filter: s => !/[\\/]_metadata$/.test(s) });
-  EXT.patch(dst, shim());
-  return dst;
+  try {
+    await EXT.copyDir(d, dst, '_metadata'); EXT.patch(dst, shim());
+    const ext = await loadExtensionDir(dst);
+    settings.data.extensions = [...settings.data.extensions, dst]; forget(ext.id, dst); settings.save();   // (the same one from before is replaced)
+    return ext.name;
+  } catch (e) { await EXT.rmDir(dst); throw e; }
 }
 
-/* Chrome Web Store: the "Add to Chrome" button works on chromewebstore.google.com */
-const storeRoot = () => path.join(app.getPath('userData'), 'webstore');
-const STORE_URL = 'https://chromewebstore.google.com/';
-async function setupWebStore() {
-  const CWS = require('./vendor/chrome-web-store');
-  // patch every store download for Electron before it is loaded (keeps its update address so it can update)
-  globalThis.__tztCwsUnpacked = dir => { try { return EXT.patch(dir, shim(), { keepUpdateUrl: true }); } catch (e) { console.warn('patch failed', e.message); } };
-  return CWS.installChromeWebStore({
-    session: session.defaultSession, extensionsPath: storeRoot(), loadExtensions: true, autoUpdate: true,
-    beforeInstall: async d => {
-      if (process.env.TZT_E2E === '1') return { action: 'allow' };   // automated tests only
-      const perms = [...new Set([...(d.manifest.permissions || []), ...(d.manifest.host_permissions || [])])].filter(x => typeof x === 'string');
-      let page = null; try { page = webContents.fromFrame(d.frame); } catch (e) {}
-      const r = await ask(page, { site: true, icon: d.icon && !d.icon.isEmpty() ? d.icon.resize({ width: 96 }).toDataURL() : '', ok: T('إضافة الإضافة', 'Add extension'),
-        title: T(`إضافة "${d.localizedName}"؟`, `Add "${d.localizedName}"?`),
-        detail: perms.length ? T('تقدر الإضافة: ', 'It can: ') + perms.slice(0, 8).join('، ') + (perms.length > 8 ? ' …' : '') : ''
-      });
-      return { action: r.ok ? 'allow' : 'deny' };
-    }
-  });
+/* the ✕ in the bar's list, and "Remove" on the store's page. `page`: who asks */
+async function askRemove(page, id) {
+  const ext = extApi().getExtension(id); if (!ext) return false;
+  const sure = process.env.TZT_E2E === '1' || (await ask(page, { icon: extIcon(ext), title: T(`إزالة "${ext.name}"؟`, `Remove "${ext.name}"?`), ok: T('إزالة', 'Remove'), risky: true })).ok;   // (automated tests only)
+  return sure && removeExtension(id);
 }
-function isStoreExt(ext) { return !!ext && typeof ext.path === 'string' && ext.path.startsWith(storeRoot() + path.sep); }
 function removeExtension(id) {
   const ext = extApi().getExtension(id); if (!ext) return false;
   extApi().removeExtension(id);
-  settings.data.extensions = settings.data.extensions.filter(p => p !== ext.path);
-  settings.data.pinnedExt = (settings.data.pinnedExt || []).filter(x => x !== id);
+  if (ext.path.startsWith(extRoot() + path.sep)) try { fs.rmSync(ext.path, { recursive: true, force: true }); } catch (err) {}
+  settings.data.extensions = settings.data.extensions.filter(p => p !== ext.path); forget(id);
+  for (const list of ['pinnedExt', 'extSyncInLocal']) if (settings.data[list]) settings.data[list] = settings.data[list].filter(x => x !== id);
   settings.save();
-  if (ext.path.startsWith(extRoot())) { try { fs.rmSync(ext.path, { recursive: true, force: true }); } catch (err) {} }
-  if (isStoreExt(ext)) { try { fs.rmSync(path.join(storeRoot(), id), { recursive: true, force: true }); } catch (err) {} }
   // like Chrome: removing an extension also removes what it saved
   session.defaultSession.clearStorageData({ origin: `chrome-extension://${id}` }).catch(() => {});
   setTimeout(() => { for (const k of ['Local Extension Settings', 'Sync Extension Settings', 'Managed Extension Settings']) { try { fs.rmSync(path.join(app.getPath('userData'), k, id), { recursive: true, force: true }); } catch (err) {} } }, 1500);
@@ -151,7 +143,7 @@ function mergeBuiltInExtensions() {
 /* The standalone "3zT TikTok View" extension duplicates the built-in layout (src/inject/social-view.*): a copy
    added as an extension is not loaded, so the two never run together. Its source folder is not touched. */
 function retireTikTokView() {   // (every start: a few small files read; Chrome's import could bring it back)
-  const isTTV = dir => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8')).name === '3zT TikTok View'; } catch (e) { return false; } };
+  const isTTV = dir => EXT.nameOf(dir) === '3zT TikTok View';
   // (and any extension copy whose folder is gone: it can't load, and it was tried again at every start)
   const lost = (settings.data.extensions || []).filter(p => p.startsWith(extRoot() + path.sep) && !fs.existsSync(path.join(p, 'manifest.json')));
   if (lost.length) { settings.data.extensions = settings.data.extensions.filter(p => !lost.includes(p)); settings.save(); }
@@ -164,26 +156,33 @@ function retireTikTokView() {   // (every start: a few small files read; Chrome'
   }
 }
 
+/* what extensions saved in `storage.sync` was in the folder of `storage.local` up to 0.25.1 (ext-shim.js). Once, before they
+   run: everything is put into the folder of `sync` as well, `local` keeps it. `sync` takes 100 KB, as in Chrome; who has more
+   than fits with some room stays with one folder for both */
+async function splitStorage() {
+  const [local, sync] = EXT.SAVED.map(kind => path.join(app.getPath('userData'), kind)), stay = [];
+  let ids = []; try { ids = fs.readdirSync(local); } catch (e) {}
+  for (const id of ids) {
+    const from = path.join(local, id), to = path.join(sync, id), all = Object.entries(readExtStorage(from));
+    if (all.length > 400 || Buffer.byteLength(JSON.stringify(all)) > 80000 || Object.keys(readExtStorage(to)).length) { stay.push(id); continue; }
+    await EXT.rmDir(to); await EXT.copyDir(from, to, 'LOCK').catch(() => { stay.push(id); return EXT.rmDir(to); });
+  }
+  if (stay.length) settings.data.extSyncInLocal = stay;
+}
 /* the copies already on disk, when the patcher improved (also refreshes the shim)
-   (level 4: what is missing in `chrome` is filled in for `browser` too, 3: the files it adds were renamed;
-   Chrome Web Store installs are included, they keep their update address) */
+   (level 5: `storage.sync` is Chromium's own, a worker in a folder finds what is beside it, 4: what is missing in `chrome` is
+   filled in for `browser` too, 3: the files it adds were renamed; Chrome Web Store installs keep their update address) */
 function repatchAll() {
-  const repatch = (base, opts) => {
-    let names = []; try { names = fs.readdirSync(base); } catch (e) {}
-    for (const n of names) { const d = path.join(base, n); if (fs.existsSync(path.join(d, 'manifest.json'))) { try { EXT.patch(d, shim(), opts); } catch (e) { logError('extension patch ' + n, e); } } }
-  };
-  try {
-    for (const sub of ['', 'manual']) repatch(path.join(extRoot(), sub));
-    let ids = []; try { ids = fs.readdirSync(storeRoot()); } catch (e) {}
-    for (const id of ids) repatch(path.join(storeRoot(), id), { keepUpdateUrl: true });
-  } catch (e) { logError('extension patch', e); }
+  const list = base => { try { return fs.readdirSync(base).map(n => path.join(base, n)); } catch (e) { return []; } };
+  const repatch = (dirs, opts) => { for (const d of dirs) if (fs.existsSync(path.join(d, 'manifest.json'))) try { EXT.patch(d, shim(), opts); } catch (e) { logError('extension patch ' + path.basename(d), e); } };
+  repatch([...list(extRoot()), ...list(path.join(extRoot(), 'manual'))]); repatch(list(WEBSTORE.root()).flatMap(list), { store: true });
 }
 /* Chrome's extensions again: the copies made from them before are replaced */
 async function importAgain() {
-  for (const x of extApi().getAllExtensions()) if (x.path.startsWith(extRoot()) && !x.path.includes(path.sep + 'manual' + path.sep)) { try { extApi().removeExtension(x.id); } catch (err) {} }
-  const r = importChromeExtensions();
-  for (const p of settings.data.extensions) { try { await loadExtensionDir(p); } catch (err) {} }
-  return { imported: r.imported.map(x => x.name) };
+  for (const x of extApi().getAllExtensions()) if (path.dirname(x.path) === extRoot()) try { extApi().removeExtension(x.id); } catch (err) {}
+  const imported = await importChromeExtensions(), up = new Set(extApi().getAllExtensions().map(x => x.path));
+  for (const p of settings.data.extensions) if (!up.has(p)) try { await loadExtensionDir(p); } catch (err) {}
+  return { imported };
 }
 
 /* at the start, before the first website opens
@@ -191,9 +190,9 @@ async function importAgain() {
      changed    one was added or removed */
 async function loadAll(from) {
   ({ ask, logError } = from);
-  if ((settings.data.extPatchLevel || 0) < 4) { repatchAll(); settings.data.extPatchLevel = 4; settings.save(); }
+  if ((settings.data.extPatchLevel || 0) < 5) { await splitStorage(); repatchAll(); settings.data.extPatchLevel = 5; settings.save(); }
   if (!settings.data.extImported) {
-    try { const r = importChromeExtensions(); console.log('[3zT] extensions imported:', r.imported.map(x => x.name).join(', ')); } catch (e) { console.warn('extension import failed', e.message); }
+    try { console.log('[3zT] extensions imported:', (await importChromeExtensions()).join(', ')); } catch (e) { console.warn('extension import failed', e.message); }
     settings.data.extImported = true; settings.save();
   }
   if (!PROFILE.separate) try { mergeBuiltInExtensions(); } catch (e) { console.warn('merge failed', e.message); }
@@ -201,7 +200,7 @@ async function loadAll(from) {
   // all at the same time, not one after another
   const loaded = await Promise.all([
     ...settings.data.extensions.slice().map(p => loadExtensionDir(p).catch(e => console.warn('extension failed', p, e.message))),
-    setupWebStore().catch(e => console.warn('web store failed', e.message))
+    WEBSTORE.start({ ask, shim, remove: askRemove }).catch(e => console.warn('web store failed', e.message))
   ]);
   if (extApi().getAllExtensions().length) {
     const queue = () => extApi().loadExtension(path.join(app.getPath('userData'), 'no-such-extension')).catch(() => {}), web = loaded.at(-1);
@@ -210,4 +209,4 @@ async function loadAll(from) {
   for (const ev of ['extension-loaded', 'extension-unloaded']) extApi().on(ev, from.changed);
 }
 
-module.exports = { STORE_URL, extApi, extInfo, listExtensions, pinnedExtensions, importAgain, addExtensionFolder, loadExtensionDir, removeExtension, loadAll, whenRead };
+module.exports = { STORE_URL: EXT.STORE + '/', extApi, extInfo, listExtensions, pinnedExtensions, importAgain, addExtensionFolder, askRemove, removeExtension, loadAll, whenRead };

@@ -1671,14 +1671,10 @@ function setupIpc() {
     const r = await dialog.showOpenDialog(w.win, { title: T('اختر مجلد الإضافة', 'Choose the extension folder'), properties: ['openDirectory'] });
     if (r.canceled || !r.filePaths[0]) return { ok: false };
     try {
-      const dst = await EXT.addExtensionFolder(r.filePaths[0]);
-      const ext = await EXT.loadExtensionDir(dst);
-      const list = settings.data.extensions.filter(p => p !== ext.path); list.push(ext.path);
-      settings.data.extensions = list; settings.save();
-      return { ok: true, name: ext.name };
+      return { ok: true, name: await EXT.addExtensionFolder(r.filePaths[0]) };
     } catch (err) { return { ok: false, error: String(err.message || err) }; }
   });
-  ipcMain.handle('ext:remove', (e, id) => (uiWin(e) ? EXT.removeExtension(id) : false));
+  ipcMain.handle('ext:remove', (e, id) => (uiWin(e) ? EXT.askRemove(e.sender, id) : false));
   ipcMain.on('ext:popup', (e, a) => { const w = uiWin(e); if (w && a && a.id) openExtPopup(w, a.id, a.rect || { x: 0, y: 0, w: 0, h: 40 }); });
   ipcMain.on('ext:popupClose', e => { if (uiWin(e)) closeExtPopup(); });
   ipcMain.on('ext:pin', (e, id) => {
@@ -1978,7 +1974,7 @@ async function prepareForWeb() {
   socialLayout = new (require('./sociallayout').SocialLayout)(userDir('social-layout'), log);
   await Promise.all([
     adblock.load().catch(e => logError('ad blocker', e)), dl.store.ready, DARK.store.ready,
-    EXT.loadAll({ ask: (wc, q) => { const t = wc && tabOfWc(wc); return MENUS.ask(t && t.win, q); }, logError, changed: () => { pushAll(); settingsChanged(); } })
+    EXT.loadAll({ ask: (wc, q) => { const t = tabOfWc(wc); return MENUS.ask(t ? t.win : winOfUi(wc), q); }, logError, changed: () => { pushAll(); settingsChanged(); } })
   ]);
 }
 

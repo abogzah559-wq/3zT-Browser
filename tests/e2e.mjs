@@ -134,7 +134,7 @@ async function storeInstall(ext) {
   await shot(c, `store-${ext.id}-before`);
   ok(`store install button shows for ${ext.name}`, !!ready, ready ? '' : String(await c.ev('document.body && document.body.innerText.slice(0, 300)')));
   if (!ready) { c.close(); return; }
-  await c.ev(`(${btn}).click(), 1`);
+  await c.ev(`(${btn}).click(), 1`, true);   // (as a person does it: without that the store's page may ask for nothing)
   const installed = await poll(async () => (await extList()).includes(ext.id), 120000, 1500);
   await sleep(2500); await shot(c, `store-${ext.id}-after`);
   const label = await c.ev(`[...document.querySelectorAll('button')].map(b => b.textContent.trim()).filter(t => /chrome|3zt|remove|إزالة/i.test(t)).join(' / ')`);
