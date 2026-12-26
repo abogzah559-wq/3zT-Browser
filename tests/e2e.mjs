@@ -795,7 +795,7 @@ async function passwordBox() {
 
     // what is offered to be kept
     const toast = () => t.ev(`!$('toast').hidden && $('toast').textContent`), clear = () => t.ev(`hideToast(), 1`);
-    const enter = async (name, pass) => { c = await visit('/login?' + name + pass); await c.ev(`document.forms[0].user.value = '${name}', document.forms[0].pass.value = '${pass}', 1`); await press(c, 'button'); return poll(() => c.ev(`location.pathname === '/in'`), 6000, 60); };
+    const enter = async (name, pass) => { c = await visit('/login?' + name + pass); await press(c, '[name=user]'); await sleep(600); await c.send('Input.insertText', { text: name }); await press(c, '[name=pass]'); await c.send('Input.insertText', { text: pass }); await press(c, 'button'); return poll(() => c.ev(`location.pathname === '/in'`), 6000, 60); };
     const saved = async name => { await go('3zt://passwords', true); const p = await connect(await find('passwords.html', 30)); await sleep(500); const v = await p.ev(`tzt.pwList().then(async l => { const e = l.entries.find(x => x.username === '${name}'); return e ? tzt.pwReveal(e.id) : 'none'; })`); p.close(); return v; };
     await clear(); const sent = await enter('someone', 'mistyped'), slip = await poll(toast, 4000, 100); ok('a password the site did not take is not offered in place of the saved one', sent && !slip, String(slip || 'nothing offered')); c.close();
     await clear(); await enter('someone', 'the-new-one'); const next = await poll(toast, 6000, 100); await t.ev(`document.querySelector('#toast button').click(), 1`); await sleep(400); c.close(); const kept = await saved('someone');
