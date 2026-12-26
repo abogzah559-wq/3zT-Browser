@@ -45,13 +45,14 @@ const posted = chain => chain.some(u => { const t = nonGet.get(u); return t && D
 
 /* ---------- before a request is sent ---------- */
 let saving = null;   // the running total is kept in memory and written at most once a minute
-function before(d, cb) {
+function before(d, cb, ses) {
   const { url, resourceType: type, method } = d;
   if (method !== 'GET' && method !== 'HEAD') nonGet.set(url, Date.now());
   if (type === 'mainFrame') {
     // a page about to open: without the tracking parts of its address (utm_source, fbclid...), or straight to the
     // real address of a tracking redirect
-    const cleaner = host.cleaner(), at = pages.get(d.webContentsId) || {};
+    const cleaner = host.cleaner(), at = pages.get(d.webContentsId) || {}, { hold } = at;
+    if (hold) { at.hold = null; return hold(go => (go ? before(d, cb, ses) : cb({ cancel: true }))); }   // (a form: may the page before it go? pageasks.js)
     if (method === 'GET' && cleaner && settings.data.cleanLinks !== false) {
       const c = cleaner.clean(url);
       // to the same address only once: a website that puts the parts back (its server, or a script on the page) gets
@@ -130,7 +131,9 @@ const leaves = (d, h) => {   // (what a page's own rules ask for says so in its 
 const signInOpen = ses => webContents.getAllWebContents().some(wc => !wc.isDestroyed() && wc.session === ses && wc.mainFrame.framesInSubtree.some(f => SIGNIN_HOST.test(hostOf(f.url))));
 
 return {
-  FIREFOX_UA, SIGNIN_HOST, posted, askHints, hintsFor,
+  FIREFOX_UA, SIGNIN_HOST, posted, askHints, hintsFor, at: wc => pages.get(wc.id) || {},
+  /* it sends something, or did just now (a long one goes in pieces) */
+  sending: id => [...sending.values()].some(x => x.page === id) || Date.now() - (pages.get(id) || {}).sentAt < 60000,
   watch(ses) {
     const s = { every: null, signIn: null, bare: new Kept(50) }; states.set(ses, s); listen(ses);
     DISK.watch(ses);
@@ -140,7 +143,7 @@ return {
       if (!web || at && at.disk) { const a = DISK.request(d); if (!web || a.redirectURL) return cb(a); }
       const read = at && at.disk && d.resourceType === 'script';
       if (read || bare(d)) { s.bare.set(d.id, read); listen(ses); setTimeout(() => { if (s.bare.delete(d.id)) listen(ses); }, 5000); }   // (one that is stopped never gets to its headers)
-      before(d, cb);
+      before(d, cb, ses);
     });
   },
   /* before the browser closes */

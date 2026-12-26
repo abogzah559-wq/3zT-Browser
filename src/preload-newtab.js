@@ -145,6 +145,7 @@ if (WEB) {
   };
   addEventListener('pointerdown', tell, true);
   addEventListener('keydown', e => { if (e.key === 'Enter') tell(e); }, true);
+  if (window.navigation) navigation.addEventListener('navigate', e => { if (e.formData) ipcRenderer.send('form:sent'); });   // (pageasks.js)
 }
 
 if (WEB && !(SUB && CAPTCHA_FRAME)) {

@@ -62,13 +62,13 @@ if (ONLY.includes('shutdown')) {
 /* ---------- "Restart" ---------- */
 if (ONLY.includes('restart')) {
   freshProfile(FILES, dir); const b = start(), bar = await b.toolbar(), log = path.join(profileDir(), 'closing.txt'); fs.rmSync(log, { force: true }); await b.firstPage(); await sleep(3000);
-  // (a small window of a website that asks before it is left: nobody answers a question of a browser that closes)
+  // (a small window of a website that asks before it is left: it is asked about once, and does not hold the restart up after a yes)
   await bar.ev(`ui.send('tab', 'go', { text: '${SITE}/opens', newTab: true }), 1`); const page = await connect(await b.find('/opens')); await page.ev(`open('/asks', 'small', 'width=400,height=300'), 1`, true); page.close();
   const small = await connect(await b.find('/asks')); await small.ev(`document.body.append(document.createElement('input')), document.querySelector('input').focus(), addEventListener('beforeunload', e => e.preventDefault()), 1`, true); for (const type of ['mousePressed', 'mouseReleased']) await small.send('Input.dispatchMouseEvent', { type, x: 60, y: 20, button: 'left', clickCount: 1 }); small.close();
   await probe('closing&file=' + encodeURIComponent(log)); const main = async () => ((await probe('read').catch(() => null)) || { processes: [] }).processes.filter(p => p.type === 'Browser').map(p => p.pid)[0], was = await main();
-  await bar.ev(`ui.send('misc', 'relaunch'), 1`); const now = await poll(async () => { const p = await main(); return p && p !== was ? p : 0; }, 40000, 500);
+  await bar.ev(`ui.send('misc', 'relaunch'), 1`); const asks = await poll(() => bar.ev(`(b => b ? (b.click(), 1) : 0)(document.querySelector('dialog.ask button'))`), 5000, 100); const now = await poll(async () => { const p = await main(); return p && p !== was ? p : 0; }, 40000, 500);
   const again = now && await b.toolbar(), n = again && await poll(async () => (await again.ev('S.tabs.length')) >= 12 && 12, 20000, 300);
-  ok('Restart: it closes the way it always does, and is back with its tabs', !!now && n === 12 && /before-quit will-quit quit/.test(fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : ''), `${now ? 'back' : 'not back'}, ${n} tabs, ${fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : 'closed without a word'}`);
+  ok('Restart: unsaved text in a small window is asked about', asks === 1); ok('Restart: it closes the way it always does, and is back with its tabs', !!now && n === 12 && /before-quit will-quit quit/.test(fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : ''), `${now ? 'back' : 'not back'}, ${n} tabs, ${fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : 'closed without a word'}`);
   if (now) endProcess(now); await sleep(1000); await b.stop();
 }
 srv.close(); process.exit(report('ending'));

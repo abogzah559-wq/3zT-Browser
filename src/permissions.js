@@ -84,11 +84,12 @@ class Permissions {
      Resolves { choice: 'allow' | 'block' | 'ignore', pick } (pick = the device or screen chosen)
      known: an answer given since it was asked (a page may ask the same three times at once) */
   ask(tab, q, known) {
+    const back = tab && this.forward && this.forward(tab);   // (from a small window: the one with the bar comes to the front)
     return new Promise(resolve => {
       if (!tab || tab.win.win.isDestroyed()) return resolve({ choice: 'ignore', pick: null });
       (tab.permQueue || (tab.permQueue = [])).push({ id: ++lastId, tab, q, resolve, known });
       this.show(tab.win);
-    });
+    }).finally(back);
   }
   /* the first question of the page in front; one of another page goes back to waiting. again: the bar is a new one */
   show(w, again) {
@@ -97,7 +98,7 @@ class Permissions {
     if (was) { clearTimeout(was.timer); if (!ui.isDestroyed()) ui.send('perm-cancel', was.id); }
     w.permUp = item; if (!item) return;
     const said = ui.isDestroyed() ? 'ignore' : item.known && item.known(); if (said) return this.finish(item, said);
-    ui.send('perm-ask', { id: item.id, ...item.q });
+    ui.send('perm-ask', { id: item.id, ...item.q }); if (item.q.over) ui.focus();   // (one over the page has the keyboard)
     // a question nobody answers never hangs the page (the bar itself closes much sooner)
     item.timer = setTimeout(() => this.finish(item, 'ignore'), item.q.type === 'ask' ? 60000 : 10 * 60000);
   }
@@ -107,6 +108,7 @@ class Permissions {
     item.resolve({ choice, pick: pick == null ? null : String(pick) });
     if (w.permUp !== item) return;
     clearTimeout(item.timer); w.permUp = null; if (!ui.isDestroyed()) ui.send('perm-cancel', item.id);
+    if (item.q.over && item.tab.view && item.tab.id === w.activeId && ui.isFocused()) item.tab.view.webContents.focus();
     if (q.length) setTimeout(() => this.show(w), 250);
   }
   /* a page went away (closed or left): drop its questions */

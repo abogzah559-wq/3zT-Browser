@@ -4,9 +4,10 @@
  * a private window. That is asked about first; the rest is kept and offered again (downloads.js: loses, keepHalves).
  *   may(w)    true at once when nothing would be lost, otherwise the answer to the question
  *   free(w)   for the last window, which is about to close: can it? If not, it is asked, and closed after a yes
+ * stays(): the downloader's window is open, so 3zT goes on, and only what is private ends
  */
-module.exports = ({ dl, ask, T, home }) => {
-  const losing = w => dl() && !w.ui.webContents.isCrashed() && dl().loses()[0];   // (a bar that is gone can't ask)
+module.exports = ({ dl, ask, T, home, stays }) => {
+  const losing = (w, on) => dl() && !w.ui.webContents.isCrashed() && dl().loses().find(r => !on || r.partition);   // (a bar that is gone can't ask)
   async function may(w) {
     const r = losing(w);
     return !r || (await ask(w, { risky: true, title: T('فيه تنزيل شغال. توقفه وتقفل المتصفح؟', 'A download is still running. Stop it and close the browser?'),
@@ -14,10 +15,10 @@ module.exports = ({ dl, ask, T, home }) => {
   }
   const asked = new WeakSet(), sure = new WeakSet();
   function free(w) {
-    if (sure.has(w) || !losing(w)) return true;
+    if (sure.has(w) || !losing(w, stays())) return true;
     if (!asked.has(w)) { asked.add(w); may(w).then(yes => {
       asked.delete(w); if (w.win.isDestroyed()) return;
-      if (yes) { sure.add(w); w.win.close(); } else if (!w.tabs.length) home(w);   // (its last tab was closed)
+      if (yes) { sure.add(w); w.win.close(); } else { w.sure = false; if (!w.tabs.length) home(w); }   // (its last tab was closed)
     }); }
     return false;
   }

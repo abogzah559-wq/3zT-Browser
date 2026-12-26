@@ -13,8 +13,9 @@ module.exports = host => {
   /* ---------- a menu ---------- */
   // items: { label, click, enabled, keys } or null for a line; at: a point of the window; back: the page it is about, which keeps the keyboard
   function popup(w, items, at, back) {
-    const ui = uiOf(w); if (!ui || !w.bar.open) return;
     items = items.filter((x, i, a) => x || (i && a[i - 1] && i < a.length - 1));   // (no line at an end, or after another)
+    if (w.small) return w.menu(items, at);   // (it has no bar)
+    const ui = uiOf(w); if (!ui || !w.bar.open) return;
     const { width, height } = w.size(); open = { id: ++last, w, items, back, size: width + 'x' + height };
     ui.send('menu', { id: last, at: { ...at, width, height }, items: items.map(x => x && { label: x.label, keys: x.keys, off: x.enabled === false }) });
     if (w.htmlFs) ui.focus();   // (there Escape would end the whole screen before it is asked about)
@@ -73,7 +74,7 @@ module.exports = host => {
       add(T('نسخ عنوان الصورة', 'Copy image address'), () => copy(p.srcURL)); line();
     }
     const video = p.mediaType === 'video';
-    if (video) add(T('صورة داخل صورة', 'Picture in picture'), () => host.pip(wc, p.x, p.y), { keys: 'Alt+P' });
+    if (video && !w.small) add(T('صورة داخل صورة', 'Picture in picture'), () => host.pip(wc, p.x, p.y), { keys: 'Alt+P' });
     if ((video || p.mediaType === 'audio') && p.srcURL && web(p.srcURL)) {
       add(video ? T('حفظ الفيديو باسم…', 'Save video as…') : T('حفظ الصوت باسم…', 'Save audio as…'), () => save(p.srcURL));
       add(T('نسخ عنوان الملف', 'Copy media address'), () => copy(p.srcURL));
@@ -105,7 +106,7 @@ module.exports = host => {
   /* ---------- on a tab ---------- */
   function tab(w, id, at) {
     const t = w.tab(id); if (!t) return;
-    const i = w.tabs.indexOf(t), wc = t.view && t.view.webContents, many = w.tabs.length > 1;
+    const i = w.tabs.indexOf(t), wc = t.view && t.view.webContents, many = w.tabs.length > 1, rest = w.tabs.filter(x => x !== t && !x.pinned);
     popup(w, [
       { label: T('تبويب جديد بجانبه', 'New tab next to it'), click: () => w.createTab(host.newtab, { after: t.id }) }, null,
       { label: T('تحديث', 'Reload'), enabled: !!wc, click: () => wc.reload() },

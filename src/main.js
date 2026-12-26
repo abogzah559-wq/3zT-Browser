@@ -235,7 +235,10 @@ class Win {
     for (const ev of ['maximize', 'unmaximize', 'enter-full-screen']) w.on(ev, () => { if (ev !== 'enter-full-screen') this.max = ev === 'maximize'; this.layout(); this.pushState(); });
     w.on('leave-full-screen', () => { this.htmlFs = false; this.layout(); this.pushState(); });
     w.on('close', e => {
-      if (quitting || wins.length > 1) return;
+      if (quitting) return;
+      const go = this.sure ? [] : [...this.tabs, ...SMALL.going(this)];
+      if (go.some(ASKS.can)) { e.preventDefault(); ASKS.leave(go).then(yes => { if (yes && !w.isDestroyed()) { this.sure = true; w.close(); } }); return; }
+      if (wins.length > 1) return SESSION.closing(this);
       if (!LEAVING.free(this)) return e.preventDefault();
       quitting = true; saveSession();
     });
@@ -247,7 +250,7 @@ class Win {
       if (this.private && !wins.some(x => x !== this && x.partition === this.partition)) {
         if (perms) perms.forgetPartition(this.partition);
         if (dl) dl.forgetPartition(this.partition);
-        MEDIA.forget(this.partition);   // its downloader window ends with the session
+        MEDIA.forget(this.partition); SMALL.end(this.partition);   // its downloader window and its small ones end with the session
       }
       for (const t of this.tabs) { if (t.pip && pip) pip.exit({}); if (t.view) destroyView(t.view); }
       this.tabs = [];
@@ -411,7 +414,9 @@ class Win {
 
   closeTab(id, opts = {}) {
     const t = this.tab(id); if (!t) return;
-    if (!isInternal(t.url) && !this.private && !opts.forget) { closedStack.push({ url: t.url, title: t.title }); if (closedStack.length > 25) closedStack.shift(); }
+    // (sure: it may go. A page that asks to be left stays until there is an answer: pageasks.js)
+    if (!opts.sure && !opts.forget && ASKS.can(t)) { ASKS.leave([t]).then(yes => { if (yes && t.win.tab(id)) t.win.closeTab(id, { ...opts, sure: true }); }); return; }
+    if (!isInternal(t.url) && !this.private && !opts.forget) { keepClosed({ url: t.url, title: t.title }); }
     cancelPermissionsOf(t);
     thumbs.delete(t.id); forgetReader(t.id);
     this.releaseTab(t);
@@ -430,12 +435,12 @@ function onScreen(b) {
 }
 /* like: a window whose private session it shares, if it has one. (With no normal window left, those of last time come back) */
 function newWindow({ like, ...opts } = {}) {
+  if (opts.url !== null && !opts.private && !(like && like.private) && wins.every(w => w.private)) return SESSION.open(opts.url);
   const w = new Win(like ? { ...opts, private: like.private } : opts);
   if (like && like.private) { w.partition = like.partition; w.darkSites = like.darkSites; w.adSites = like.adSites; }
   if (opts.url !== null) w.createTab(opts.url || NEWTAB_URL);
   return w;
 }
-  if (opts.url !== null && !opts.private && !(like && like.private) && wins.every(w => w.private)) return SESSION.open(opts.url);
 
 /* ---------- links that belong to another program ---------- */
 const WEB_SCHEMES = new Set(['http', 'https', 'file', 'about', 'data', 'blob', 'chrome-extension', 'devtools', 'chrome', 'ws', 'wss', 'filesystem', 'ztl']);
@@ -455,10 +460,11 @@ async function openExternalAsk(tab, url) {
   try {
     let name = ''; try { name = (app.getApplicationNameForProtocol(url) || '').replace(/\.exe$/i, ''); } catch (e) {}
     const shown = name || scheme;
-    const r = await MENUS.ask(tab.win, { site: true, ok: T(`فتح ${shown}`, `Open ${shown}`), title: T(`تبي تفتح ${shown}؟`, `Open ${shown}?`),
+    const at = SMALL.tabOf(tab.view && tab.view.webContents) || tab, back = SMALL.forward(at);
+    const r = await MENUS.ask(at.win, { site: true, ok: T(`فتح ${shown}`, `Open ${shown}`), title: T(`تبي تفتح ${shown}؟`, `Open ${shown}?`),
       detail: T(`${site} يبي يفتح هذا البرنامج.`, `${site} wants to open this application.`),
       check: T(`اسمح لـ ${site} يفتح روابط ${shown} دايماً`, `Always allow ${site} to open ${shown} links`)
-    });
+    }).finally(back);
     if (!r.ok) return;
     if (r.check) { allowed.push(key); settings.save(); }
     await shell.openExternal(url);
@@ -480,6 +486,40 @@ const pagePrefs = win => ({
   spellcheck: false, backgroundThrottling: !FAST,
   focusOnNavigation: false         // (a page that goes on by itself does not take the keyboard from the address being typed)
 });
+/* where a page leads out of its tab or small window: to other programs, and to new tabs and windows */
+function doors(tab, wc) {
+  // links for other programs (mailto:, discord://, steam://...) go to Windows, like in Chrome
+  wc.on('will-frame-navigate', d => {
+    if (d.defaultPrevented) return;   // (diskpages.js)
+    if (isExternalUrl(d.url)) { d.preventDefault(); openExternalAsk(tab, d.url); }
+    else if (!webOpen && d.isMainFrame && !isInternal(d.url)) { d.preventDefault(); loadInto(tab, d.url); }
+  });
+  wc.setWindowOpenHandler(d => {
+    const url = DISK.open(d.url, wc.getURL());   // (none: a page of ours opens for nobody else)
+    if (url !== d.url) { if (url) tab.win.createTab(url, { after: tab.id }); return { action: 'deny' }; }
+    if (isExternalUrl(d.url)) { openExternalAsk(tab, d.url); return { action: 'deny' }; }
+    const pop = popupCheck(tab, d);
+    if (pop.verdict === 'block') { popupBlocked(tab, d.url); return { action: 'deny' }; }
+    // real popups (sign-in windows...) keep their opener; normal "_blank" links become tabs
+    if (d.disposition === 'new-window' && d.features) {
+      return { action: 'allow', outlivesOpener: true, overrideBrowserWindowOptions: Object.assign({ autoHideMenuBar: true, backgroundColor: '#111', webPreferences: { ...pagePrefs(tab.win), focusOnNavigation: true } }, ICON_OPT) };
+    }
+    if (!webOpen) { tab.win.createTab(d.url, { activate: d.disposition !== 'background-tab', after: tab.id }); return { action: 'deny' }; }   // (it waits its turn)
+    // a new tab made by Chromium itself, like Chrome: the site's exact request (form POST data, Referer)
+    // and window.opener are kept. Download sites depend on this; a plain loadURL of the address loses them.
+    return {
+      action: 'allow', outlivesOpener: true, overrideBrowserWindowOptions: { webPreferences: pagePrefs(tab.win) },
+      createWindow: options => {
+        // (Shift and a click: in a window of its own)
+        const t = d.disposition === 'new-window' ? newWindow({ like: tab.win, url: null }).createTab(d.url, { fromOpener: options }) : tab.win.createTab(d.url, { activate: d.disposition !== 'background-tab', after: tab.id, fromOpener: options });
+        t.from = tab.url;
+        // its first addresses are checked too: an empty tab a script fills in, or a link that hops through an ad server
+        if ('opener' in pop) t.popWatch = { until: Date.now() + 10000, opener: pop.opener, openerTab: tab, strict: pop.verdict === 'watch', link: pop.link, clicked: pop.clicked };
+        return t.view.webContents;
+      }
+    };
+  });
+}
 function makeView(tab, fromOpener) {
   // Chromium already made the page's WebContents: the tab adopts it. (Its settings have to be named here again: without
   // them Electron gives it a plain page's, and no preload)
@@ -498,38 +538,7 @@ function makeView(tab, fromOpener) {
     setImmediate(() => { if (w.win.isDestroyed()) return; try { w.win.contentView.removeChildView(view); } catch (e) {} w.closeTab(tab.id); });
   });
   wc.ipc.on('ext:closeSelf', () => { if (tab.view === view && /^chrome-extension:/.test(wc.getURL())) tab.win.closeTab(tab.id); });   // (preload-newtab.js)
-  // links for other programs (mailto:, discord://, steam://...) go to Windows, like in Chrome
-  wc.on('will-frame-navigate', d => {
-    if (d.defaultPrevented) return;   // (diskpages.js)
-    if (isExternalUrl(d.url)) { d.preventDefault(); openExternalAsk(tab, d.url); }
-    else if (!webOpen && d.isMainFrame && !isInternal(d.url)) { d.preventDefault(); loadInto(tab, d.url); }
-  });
-  wc.setWindowOpenHandler(d => {
-    const url = DISK.open(d.url, wc.getURL());   // (none: a page of ours opens for nobody else)
-    if (url !== d.url) { if (url) tab.win.createTab(url, { after: tab.id }); return { action: 'deny' }; }
-    if (isExternalUrl(d.url)) { openExternalAsk(tab, d.url); return { action: 'deny' }; }
-    const pop = popupCheck(tab, d);
-    if (pop.verdict === 'block') { popupBlocked(tab, d.url); return { action: 'deny' }; }
-    // real popups (sign-in windows...) keep their opener; normal "_blank" links become tabs
-    if (d.disposition === 'new-window' && d.features) {
-      return { action: 'allow', overrideBrowserWindowOptions: Object.assign({ autoHideMenuBar: true, backgroundColor: '#111', webPreferences: { ...pagePrefs(tab.win), focusOnNavigation: true } }, ICON_OPT) };
-    }
-    if (!webOpen) { tab.win.createTab(d.url, { activate: d.disposition !== 'background-tab', after: tab.id }); return { action: 'deny' }; }   // (it waits its turn)
-    // a new tab made by Chromium itself, like Chrome: the site's exact request (form POST data, Referer)
-    // and window.opener are kept. Download sites depend on this; a plain loadURL of the address loses them.
-    return {
-      action: 'allow', outlivesOpener: true, overrideBrowserWindowOptions: { webPreferences: pagePrefs(tab.win) },
-      createWindow: options => {
-        // (Shift and a click: in a window of its own)
-        const t = d.disposition === 'new-window' ? newWindow({ like: tab.win, url: null }).createTab(d.url, { fromOpener: options }) : tab.win.createTab(d.url, { activate: d.disposition !== 'background-tab', after: tab.id, fromOpener: options });
-        t.from = tab.url;
-        // its first addresses are checked too: an empty tab a script fills in, or a link that hops through an ad server
-        if ('opener' in pop) t.popWatch = { until: Date.now() + 10000, opener: pop.opener, openerTab: tab, strict: pop.verdict === 'watch', link: pop.link, clicked: pop.clicked };
-        return t.view.webContents;
-      }
-    };
-  });
-
+  doors(tab, wc); ASKS.watch(wc);
   const upd = () => tab.win.pushState();
   wc.on('did-start-loading', () => { tab.loading = true; upd(); });
   wc.on('did-stop-loading', () => { tab.loading = false; upd(); });
@@ -578,7 +587,7 @@ function makeView(tab, fromOpener) {
   wc.on('input-event', (e, i) => { if (NOTES.press(i)) tab.win.note.away(); if (extPopup && (i.type === 'mouseDown' || i.type === 'keyDown')) closeExtPopup(); });
   wc.on('before-input-event', (e, input) => { if (MENUS.key(tab.win, input) || DRAG.key(input) || COMMANDS.key(tab.win, input)) e.preventDefault(); });
   COMMANDS.wheel(wc, () => tab.win);
-  wc.on('did-create-window', win => COMMANDS.small(win));
+  wc.on('did-create-window', win => SMALL.add(win, tab));
   wc.on('found-in-page', (e, r) => { const w = tab.win; if (w.ui && !w.ui.webContents.isDestroyed()) w.ui.webContents.send('found', { active: r.activeMatchOrdinal, matches: r.matches }); });
   wc.on('enter-html-full-screen', () => { if (tab.pip) return; const w = tab.win; w.htmlFs = true; w.win.setFullScreen(true); w.layout(); w.pushState(); });
   wc.on('leave-html-full-screen', () => { const w = tab.win; w.htmlFs = false; w.win.setFullScreen(false); w.layout(); w.pushState(); });
@@ -906,7 +915,7 @@ function detachToNewWindow(t, at) {
 // (the right-click menus and the questions of the browser)
 const MENUS = require('./menus')({ windows: () => [lastFocused, ...wins].filter(w => w && !w.win.isDestroyed()), uiWin: e => uiWin(e), newWindow: o => newWindow(o), askWhere: u => dlAskFor.set(u, true),
   clean: u => (linkCleaner && settings.data.cleanLinks !== false ? linkCleaner.clean(u) : u), pip: (wc, x, y) => togglePip(wc, x, y), search, external: isExternalUrl, translate, newtab: NEWTAB_URL, togglePin, toggleMute, detach: t => detachToNewWindow(t) });
-const COMMANDS = require('./commands')({ wins: () => wins, menus: MENUS, bookmarks: BM, newWindow, navigate, toUrl, load: (t, url) => { if (!t.view) makeView(t); t.url = url; loadInto(t, url); }, reopen: reopenClosed, saveSoon: saveSessionSoon, translate, mute: toggleMute, pip: wc => togglePip(wc), adSite, darkSite,
+const COMMANDS = require('./commands')({ wins: () => wins, menus: MENUS, bookmarks: BM, newWindow, navigate, toUrl, load: (t, url) => { if (!t.view) makeView(t); loadInto(t, url); }, reopen: SESSION.reopen, saveSoon: saveSessionSoon, translate, mute: toggleMute, pip: wc => togglePip(wc), adSite, darkSite,
   saveFile: (wc, u) => { dlAskFor.set(u, true); wc.downloadURL(u); }, folder: () => (dl ? dl.folder() : app.getPath('downloads')), logError: (...a) => logError(...a),
   url: { newtab: NEWTAB_URL, history: HISTORY_URL, tasks: TASKS_URL, passwords: PASSWORDS_URL, settings: SETTINGS_URL, downloads: DOWNLOADS_URL, store: EXT.STORE_URL }, is: { newtab: isNewtab, history: isHistory, tasks: isTasks, passwords: isPasswords, settings: isSettings, downloads: isDownloads } });
 const DRAG = require('./tabdrag')({ windows: () => [lastFocused, ...wins], uiWin: e => uiWin(e), detach: detachToNewWindow, moved: saveSessionSoon });
@@ -951,6 +960,8 @@ function taskRows() {
 const pkMode = () => (process.env.TZT_NO_PASSKEY_FIX ? 'nofix' : settings.data.passkeys ? 'on' : 'off');
 /* what every request passes through: the ad blocker, clean links, headers (src/requests.js) */
 const REQ = require('./requests')({ tabOfWc, adblock, cleaner: () => linkCleaner, isYTAny: h => SITES.isYTAny(h), allowed: (h, wc) => SITES.allowed(h, wc && SITES.winOf(wc)), blocked: tab => { tab.blocked = (tab.blocked || 0) + 1; if (tab.id === tab.win.activeId) tab.win.bar.countSoon(); } });
+const ASKS = require('./pageasks')({ perms: () => perms, at: REQ.at, own: isInternal, tabOf: wc => tabOfWc(wc) || SMALL.tabOf(wc), quitting: () => quitting });
+const SMALL = require('./smallwindows')({ wins, newWindow, doors, menus: MENUS, commands: COMMANDS, asks: ASKS, quitting: () => quitting });
 let acceptLangs = '';
 function acceptLanguages() {
   if (acceptLangs) return acceptLangs;
@@ -976,8 +987,6 @@ function setupSession(ses) {
     const t = wc && tabOfWc(wc);
     const hk = (wc ? wc.id : 0) + ' ' + item.getURL(); const hint = dlNames.get(hk); dlNames.delete(hk);
     const askNow = dlAskFor.delete(item.getURL());
-const ASKS = require('./pageasks')({ perms: () => perms, at: REQ.at, own: isInternal, tabOf: wc => tabOfWc(wc) || SMALL.tabOf(wc), quitting: () => quitting });
-const SMALL = require('./smallwindows')({ wins, newWindow, doors, menus: MENUS, commands: COMMANDS, asks: ASKS, quitting: () => quitting });
     let referrer = ''; try { referrer = (t && !t.committed && t.from) || (wc && !wc.isDestroyed() ? wc.getURL() : ''); } catch (e) {}
     const rec = dl.handle(item, { ask: askNow, ses, referrer, posted: REQ.posted(item.getURLChain() || []), nameHint: hint && Date.now() - hint.t < 15000 ? hint.name : '', partition: ses !== session.defaultSession ? ((t && t.win.partition) || partitionOfSession(ses) || 'private') : null });
     if (!rec) return;   // (it was only about one that is in the list)
@@ -994,7 +1003,7 @@ let perms = null;
 const partOf = t => (t && t.win && t.win.private ? t.win.partition : null);
 const cancelPermissionsOf = tab => perms.cancel(tab);
 function setupPermissions(ses) {
-  const tabOf = wc => (wc && !wc.isDestroyed() ? tabOfWc(wc) : null);
+  const tabOf = wc => (wc && !wc.isDestroyed() ? tabOfWc(wc) || SMALL.tabOf(wc) : null);
   perms.guard(ses);
   // screen sharing: pick a screen or a window (asked every time, like Chrome)
   ses.setDisplayMediaRequestHandler(async (req, cb) => {
@@ -1092,7 +1101,9 @@ function dlSummary(w) {
   let got = 0, all = 0; for (const r of live) { got += r.received || 0; all += r.total || 0; }
   return { active: live.length, progress: all ? got / all : -1, session: dl ? dl.sessionList().filter(mine).length : 0 };
 }
-const LEAVING = require('./leaving')({ dl: () => dl, ask: (...a) => MENUS.ask(...a), T, home: w => w.createTab(NEWTAB_URL) });
+const LEAVING = require('./leaving')({ dl: () => dl, ask: (...a) => MENUS.ask(...a), T, home: w => w.createTab(NEWTAB_URL), stays: () => MEDIA.windows().length > 0 });
+/* all of 3zT ends: is there something that would be lost? */
+const mayEnd = async w => await ASKS.leave([...allTabs(), ...SMALL.going()]) && LEAVING.may(w);
 /* the video downloader's window */
 const MEDIA = makeDownloaderWindows({ wins, icon: ICON_OPT, dl: () => dl, dlNotify, isDownloads, tabOfWc, uiWin: e => uiWin(e), newWindow: o => newWindow(o), quitting: () => quitting, look: sendWinLook });
 /* where a window's buttons are (ui/winbuttons.js) */
@@ -1597,7 +1608,7 @@ function setupIpc() {
     if (x !== w) { if (x.win.isMinimized()) x.win.restore(); x.win.focus(); }
   });
   // the link a click was on (src/preload-newtab.js): pop-up blocking
-  ipcMain.on('pop:gesture', (e, href) => { const t = tabOfWc(e.sender); if (t) t.gesture = { href: String(href || '').slice(0, 2048), t: Date.now() }; });
+  ipcMain.on('pop:gesture', (e, href) => { const t = tabOfWc(e.sender) || SMALL.of(e.sender); if (t) t.gesture = { href: String(href || '').slice(0, 2048), t: Date.now() }; });
   ipcMain.on('pip:back', e => { const w = uiWin(e); const t = w && w.active(); if (t && t.pip && pip) pip.exit({ focus: true }); });
   // the bar's page is there (again, after its process ended): the site's colour, the state, and what waits for an answer
   ipcMain.on('ui:ready', e => {
@@ -1759,9 +1770,9 @@ function setupIpc() {
     } catch (err) { return []; }
   });
   ipcMain.handle('lang:get', () => settings.data.lang);
-  ipcMain.handle('tasks:get', e => (internalPage(e) ? taskRows() : null));
   // what somebody typed on one of our own pages: its address, or that of a search
   ipcMain.handle('url:of', (e, text) => (internalPage(e) ? toUrl(String(text)) : null));
+  ipcMain.handle('tasks:get', e => (internalPage(e) ? taskRows() : null));
   ipcMain.on('tab:typed', (e, v) => { const t = tabOfWc(e.sender), f = e.senderFrame; if (t && f) (t.typed ||= new Set())[v === true ? 'add' : 'delete'](f.frameToken); });   // (each document has its own: it goes with it)
   ipcMain.handle('tasks:sleep', (e, id) => {
     if (!internalPage(e)) return false;
@@ -1823,7 +1834,7 @@ function setupSettingsIpc() {
         return UPD.check();
       }
       // install it now: the browser closes, the update goes in, and 3zT opens again by itself
-      case 'installUpdate': { if (w && !await LEAVING.may(w)) return false; relaunch(); app.quit(); return true; }
+      case 'installUpdate': { if (w && !await mayEnd(w)) return false; relaunch(); app.quit(); return true; }
       case 'clearData': return w ? runMisc(w, 'clearData') : false;
       case 'importBookmarks': return importChromeBookmarks();
       case 'importLook': return prepareNewtabImport();
@@ -1858,6 +1869,8 @@ function setupSettingsIpc() {
 /* ---------- start ---------- */
 app.on('second-instance', (e, argv) => {
   const u = WINDOWS.urlFromArgv(argv);
+  // (a link is for a normal window: the one used last)
+  const w = u ? wins.filter(x => !x.private).sort((a, b) => (b.used || 0) - (a.used || 0))[0] : focusedWin();
   if (!w) { newWindow({ url: u }); return; }
   if (u) w.createTab(u);   // (first: the page is on its way while Windows brings the window forward)
   if (w.win.isMinimized()) w.win.restore();
@@ -1882,8 +1895,6 @@ app.on('before-quit', e => {
   if (dl && dl.ariaRunning() && !ariaClosing) { ariaClosing = true; e.preventDefault(); dl.stopAll().finally(() => app.quit()); }
 });
 // a downloaded update is installed silently once the browser has closed (one that takes long not while somebody waits for it to open again)
-  // (a link is for a normal window: the one used last)
-  const w = u ? wins.filter(x => !x.private).sort((a, b) => (b.used || 0) - (a.used || 0))[0] : focusedWin();
 app.on('will-quit', () => { try { UPD.install(restarting); } catch (e) {} });
 
 const log = (...a) => console.log('[3zT]', ...a), userDir = name => path.join(app.getPath('userData'), name);
@@ -1940,7 +1951,7 @@ app.whenReady().then(async () => {
   // dark everywhere: sites, error pages, scrollbars, form controls, the PDF viewer, menus
   nativeTheme.themeSource = DARK_PAGES ? 'dark' : 'system';
   Menu.setApplicationMenu(null);
-  perms = new PERM.Permissions({ settings, onChange: pushAll, tabs: allTabs, tabOf: tabOfWc, partOf, partOfSession: partitionOfSession, listens: wc => songRec.has(wc.id), pastes: wc => !!MEDIA.windowOf(wc) });
+  perms = new PERM.Permissions({ settings, onChange: pushAll, tabs: allTabs, tabOf: wc => tabOfWc(wc) || SMALL.tabOf(wc), forward: SMALL.forward, partOf, partOfSession: partitionOfSession, listens: wc => songRec.has(wc.id), pastes: wc => !!MEDIA.windowOf(wc) });
   setupSession(session.defaultSession);
   for (const ipc of [setupIpc, setupPermissionIpc, setupSongIpc, setupPasswordIpc]) ipc();
   const link = WINDOWS.urlFromArgv(process.argv), prepare = () => prepareForWeb().catch(e => logError('start', e));
