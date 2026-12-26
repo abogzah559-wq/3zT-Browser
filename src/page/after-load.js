@@ -4,16 +4,20 @@
      Mozilla's isProbablyReaderable: a few element counts, no copy of the page. The article itself is only taken out
      when you press the button (reader:extract). */
   if (cfg.reader) {
+    let able = null, timer = 0;
     const probe = async () => {
       try {
-        const code = await ipcRenderer.invoke('reader:code', 'probe'); if (!code) return;
-        const m = { exports: {} }; new Function('module', code)(m);
-        const yes = typeof m.exports === 'function' && m.exports(document, { minContentLength: 140, minScore: 20 });
-        ipcRenderer.send('reader:able', !!yes);
+        if (!able) {
+          const code = await ipcRenderer.invoke('reader:code', 'probe'); if (!code) return;
+          const m = { exports: {} }; new Function('module', code)(m); able = m.exports;
+        }
+        ipcRenderer.send('reader:able', able(document, { minContentLength: 140, minScore: 20 }));
       } catch (e) {}
     };
     const later = () => (window.requestIdleCallback ? requestIdleCallback(probe, { timeout: 3000 }) : setTimeout(probe, 800));
     if (document.readyState === 'complete') later(); else window.addEventListener('load', later, { once: true });
+    // a site that goes on to another page of its own inside this one: looked at again once that has had time to come
+    if (window.navigation) navigation.addEventListener('navigatesuccess', () => { clearTimeout(timer); timer = setTimeout(later, 2000); });
     ipcRenderer.on('reader:extract', async (e, nonce) => {
       let out = null;
       try {

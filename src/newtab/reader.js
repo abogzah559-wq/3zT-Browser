@@ -21,7 +21,8 @@ const ANY = ['dir', 'lang'];
 const BLOCKS = new Set(['p', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'figcaption', 'td', 'th', 'dd', 'dt', 'caption', 'summary']);
 
 const webUrl = (u, base) => { try { const x = new URL(u, base); return /^https?:$/.test(x.protocol) ? x.href : ''; } catch (e) { return ''; } };
-const cleanSrcset = (v, base) => String(v || '').split(',').map(c => c.trim()).map(c => { const [u, ...d] = c.split(/\s+/); const w = webUrl(u, base); return w && d.every(x => /^\d+(\.\d+)?[wx]$/.test(x)) ? [w, ...d].join(' ') : ''; }).filter(Boolean).join(', ');
+// (a comma inside an address belongs to it)
+const cleanSrcset = (v, base) => [...v.matchAll(/([^\s,](?:\S*[^\s,])?)(?:\s+([^,]*)|,|$)/g)].map(([, u, d = '']) => { const w = webUrl(u, base); return w && /^(\d+(\.\d+)?[wx]\s*)?$/.test(d) ? w + ' ' + d : ''; }).filter(Boolean).join(', ');
 
 function rebuild(src, out, base) {
   for (const n of src.childNodes) {
@@ -34,8 +35,7 @@ function rebuild(src, out, base) {
     for (const a of [...(ATTRS[tag] || []), ...ANY]) {
       if (!n.hasAttribute(a)) continue;
       let v = n.getAttribute(a);
-      if (a === 'href' || a === 'cite') { v = webUrl(v, base); if (!v) continue; }
-      else if (a === 'src') { v = webUrl(v, base); if (!v) continue; }
+      if (a === 'href' || a === 'cite' || a === 'src') { v = webUrl(v, base); if (!v) continue; }
       else if (a === 'srcset') { v = cleanSrcset(v, base); if (!v) continue; }
       else if (a === 'dir') { if (!/^(rtl|ltr|auto)$/i.test(v)) continue; }
       else if (/^(width|height|colspan|rowspan|start)$/.test(a)) { if (!/^\d{1,5}$/.test(v)) continue; }

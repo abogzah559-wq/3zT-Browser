@@ -80,5 +80,16 @@ const closeAll = async () => { await tb.ev(`ui.send('tab', 'new'), 1`); await sl
   await closeAll();
 }
 
+/* ---------- the reader view ---------- */
+{
+  const button = () => tb.ev(`!document.getElementById('readerBtn').hidden && !!S.reader`);
+  const c = await visit(SITE + 'article'); await poll(button, 15000); await tb.ev(`document.getElementById('readerBtn').click(), 1`);
+  const r = await connect(await b.find('newtab/reader.html', 20)); await poll(() => r.ev(`document.querySelectorAll('#art img').length > 0`), 8000); await sleep(1500);
+  const seen = await r.val(`[...document.querySelectorAll('#art img')].map(i => { i.loading = 'eager'; return i.alt + ' ' + i.srcset.split(/,\\s/).filter(Boolean).length; }).join()`); await sleep(800);
+  ok('the reader view shows every picture of the article, with its sizes', seen === 'commas 2,tight 2,plain 0' && await r.ev(`[...document.querySelectorAll('#art img')].every(i => i.naturalWidth > 0)`), String(seen.evalError || seen)); r.close(); c.close();
+  const s = await visit(SITE + 'spa'); await sleep(4500); const before = await button(); await s.ev('go(), 1', true); const there = await poll(button, 12000); await s.ev('home(), 1', true);
+  ok('its button comes with an article a site opens without loading a page, and goes with it', !before && there && !!await poll(async () => !await button(), 12000), `${before} ${there}`); s.close(); await closeAll();
+}
+
 tb.close(); ok('the browser ends by itself', await b.quit(12000)); srv.close();
 process.exit(report('beside the page'));
