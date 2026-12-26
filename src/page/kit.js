@@ -8,7 +8,7 @@
   'use strict';
   const fts0 = Function.prototype.toString, src = f => { try { return Object.getPrototypeOf(f).toString.call(f); } catch (e) { return 'function () { [native code] }'; } };
   const native = new WeakMap();      // our function -> the source text of the one it replaced
-  const done = new WeakSet(), foreign = new WeakSet();
+  const done = new WeakSet(), foreign = new WeakSet(), Weak = WeakRef, kin = []; let asking = false;   // kin: toString of the frames that have a copy of their own
   const look = (f, name, length, text) => { native.set(f, text); for (const [k, value] of [['name', name], ['length', length]]) try { Object.defineProperty(f, k, { value, configurable: true }); } catch (e) {} return f; };
   const same = (f, orig) => look(f, orig.name, orig.length, src(orig));
   const setFn = (o, k, f) => { const d = o && Object.getOwnPropertyDescriptor(o, k); if (!d || typeof d.value !== 'function') return; try { Object.defineProperty(o, k, { value: same(f(d.value), d.value), configurable: true, writable: true, enumerable: d.enumerable }); } catch (e) {} };
@@ -21,8 +21,11 @@
     if (!realm || done.has(realm)) return;
     done.add(realm);
     try {
-      const fts = realm.toString; if (!/\{\s*\[native code\]\s*\}$/.test(fts0.call(fts))) return;   // (its own copy did it)
-      setFn(realm, 'toString', () => ({ toString() { return native.has(this) ? native.get(this) : fts.call(this); } }).toString);
+      const fts = realm.toString, builtIn = t => /\{\s*\[native code\]\s*\}$/.test(t), own = !builtIn(fts0.call(fts)); if (own) kin.push(new Weak(fts));
+      // (what is ours in one of them is known there only, so it is asked. Two that know each other do not go round in circles)
+      const ask = (f, text) => { if (asking || !kin.length || builtIn(text)) return text; asking = true; try { for (const k of kin) { const g = k.deref(), t = g && g !== fts ? g.call(f) : text; if (t !== text) return t; } } finally { asking = false; } return text; };
+      setFn(realm, 'toString', () => ({ toString() { return native.has(this) ? native.get(this) : ask(this, fts.call(this)); } }).toString);
+      if (own) return;   // (its own copy did the rest)
       for (const part of parts) try { part(w, { look, same, setFn, setGet }); } catch (e) {}
       // frames and windows made by this page get the same
       const NP = w.Node.prototype, EP = w.Element.prototype, DP = w.Document.prototype, frames = DP.querySelectorAll, attr = EP.getAttribute, win = Object.getOwnPropertyDescriptor(w.HTMLIFrameElement.prototype, 'contentWindow').get;

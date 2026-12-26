@@ -118,6 +118,10 @@ const closeAll = async () => { await tb.ev(`ui.send('tab', 'new'), 1`); await sl
     const g = shown.getContext('2d'); g.drawImage(await createImageBitmap(await off.convertToBlob()), 0, 0); o.file = of(g);
     const a = new OfflineAudioContext(1, 5000, 44100), s = a.createOscillator(); s.connect(a.destination); s.start(); const heard = await a.startRendering(), copy = new Float32Array(5000); heard.copyFromChannel(copy, 0); o.sound = copy.every((x, i) => x === heard.getChannelData(0)[i]);
     o.names = [OffscreenCanvas.prototype.convertToBlob, AudioBuffer.prototype.copyFromChannel, OffscreenCanvasRenderingContext2D.prototype.getImageData].every(f => /^function \\w+\\(\\) \\{ \\[native code\\] \\}$/.test(f + '')); return o; })()`);
+  // (looked at from the page, from a frame of its own site, and the other way round; 'text of' what each has instead of its own)
+  const own = await c.ev(`(async () => { const bad = [], T = Function.prototype.toString, add = async (k, v) => { const f = document.createElement('iframe'), there = new Promise(r => { f.onload = r; }); f[k] = v; document.body.append(f); await there; return f.contentWindow; };
+    for (const w of [await add('src', location.pathname), await add('srcdoc', '<p>x'), await add('src', 'about:blank')]) for (const [a, b] of [[w, window], [window, w], [w, w], [window, window]]) for (const f of [b.Node.prototype.appendChild, b.CanvasRenderingContext2D.prototype.getImageData, b.open, b.Document.prototype.write, b.Function.prototype.toString]) if (!/\\{\\s*\\[native code\\]\\s*\\}$/.test(a.Function.prototype.toString.call(f))) bad.push(f.name);
+    const mine = function (a) { return a; }; if (T.call(mine) !== 'function (a) { return a; }') bad.push(T.call(mine)); return bad.join() || 'none'; })()`, true); ok("no frame of the page's own site shows what 3zT changed", own === 'none', own);
   ok('a hidden drawing and a sound are read back a little changed, by every way; one on the page as it is', v.canvas > 0 && v.offscreen > 0 && v.file > 0 && v.onThePage === 0 && v.sound && v.names, JSON.stringify(v)); c.close();
 }
 
@@ -141,5 +145,5 @@ const closeAll = async () => { await tb.ev(`ui.send('tab', 'new'), 1`); await sl
   const p = await visit(SITE + 'player'); await poll(() => p.ev(`document.querySelector('video').currentTime > 0.3`), 10000); await altP(p); const opens = await poll(small, 8000);
   ok('a tab closed while its video goes to the small window: the next video still gets one', !left && !!opens, `${left} ${opens}`); p.close();
 }
-tb.close(); ok('and the browser ends by itself', await b.quit(12000)); srv.close();
+await tb.ev(`ui.send('win', 'close'), 1`).catch(() => {}); tb.close(); ok('and the browser ends by itself, the small window with it', await b.quit(12000));   // (with ×: Windows' taskkill only tells the window on top, and that is the small one) srv.close();
 process.exit(report('beside the page'));
