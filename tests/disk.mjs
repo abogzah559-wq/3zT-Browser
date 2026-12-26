@@ -116,6 +116,10 @@ const before = await tabs();
   }
   ok("3zT's own pages are opened by 3zT alone", !got, got);
   ok('and the page goes on', await p.ev(`document.title`) === 'saved page'); p.close();
+  // (a folder of the person's may have the same names as ours)
+  fs.mkdirSync(path.join(dir, 'newtab')); put('newtab/settings.html', '<!doctype html><title>of the person</title>'); const same = await visit(url('newtab/settings.html'));
+  const got2 = await same.val(`(async () => { try { history.replaceState({}, '', ${JSON.stringify(own)}); } catch (e) {} await new Promise(y => setTimeout(y, 500)); return [location.href === ${JSON.stringify(own)}, window.tzt ? await tzt.settings() : null]; })()`);
+  ok('and only they get its answers', JSON.stringify(got2) === '[false,null]', JSON.stringify(got2).slice(0, 80)); await tb.ev(`ui.send('tab', 'close', S.activeId), 1`); same.close();
   const opens = async () => { const s = await connect(await b.find('settings.html')), r = !!await poll(() => s.ev(`!!document.querySelector('.card') && localStorage.getItem('kept') === '1'`), 8000); s.close(); return r; };
   await b.go('3zt://settings'); ok('by the person they open as before', await opens()); await sleep(1000);
   const n = await visit(url('next.html') + '?4', false); await n.ev('history.back(), 1'); await sleep(1500); n.close(); ok('and a page goes back to them, as anywhere', await tb.ev(`S.tabs.find(t => t.id === S.activeId).url`) === '3zt://settings');
