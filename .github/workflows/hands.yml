@@ -22,6 +22,8 @@ jobs:
           - { id: firsttiles, name: The bookmarks and their icons in the first picture, run: node tests/firsttiles.mjs . }
           - { id: blocking, name: Links and pop-ups, run: node tests/blocking.mjs electron-bin/electron.exe . }
           - { id: controls, name: Pages of the browser, run: node tests/controls.mjs electron-bin/electron.exe . }
+          - { id: disk, name: Pages opened from the disk, run: node tests/disk.mjs electron-bin/electron.exe . }
+          - { id: pages, name: What 3zT does beside a page, run: node tests/pages.mjs electron-bin/electron.exe . }
           - { id: ending, name: Files that cannot be read, Windows shut down, run: node tests/ending.mjs . }
     steps:
       - uses: actions/checkout@v4

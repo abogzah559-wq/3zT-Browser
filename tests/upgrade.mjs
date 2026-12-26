@@ -57,8 +57,8 @@ async function run() {
   const page = 'newtab/newtab.html', newTab = async port => { await ev(port, 'ui/toolbar.html', `ui.send('tab', 'new'), 1`); return poll(() => ev(port, page, `typeof loadTiles === 'function' && document.querySelectorAll('#tiles .tile[href^=http]').length > 5`), 20000, 300); };
   const away = () => ev(9341, page, `(l => { const n = l.slice(0, 2).map(t => norm(t.href)); l.slice(0, 2).forEach(t => t.querySelector('.x').click()); return JSON.stringify([n, S.hidden]); })([...document.querySelectorAll('#tiles .tile[href^=http]')])`).then(r => JSON.parse(r || '[]'));
   const shown = await newTab(9341), [hidden, kept] = shown ? await away() : [];
-  const hides = OLD.localeCompare('0.25.1', 'en', { numeric: true }) < 0; await sleep(1500);
-  const marks = JSON.stringify(json(path.join(PROFILE, 'bookmarks.json')) || ''), struck = (hidden || []).filter(u => !marks.includes(u.replace(/^https?:\/\//, '')));
+  const hides = OLD.localeCompare('0.25.1', 'en', { numeric: true }) < 0, off = () => { const marks = JSON.stringify(json(path.join(PROFILE, 'bookmarks.json')) || hidden); return (hidden || []).filter(u => !marks.includes(u.replace(/^https?:\/\//, ''))); };
+  await sleep(1500); if (!hides) await poll(() => off().length === 2, 10000); const struck = off();
   ok(`${name}: two shortcuts are ${hides ? 'hidden' : 'deleted'}`, !!hidden && hidden.length === 2 && (hides ? JSON.stringify(hidden) === JSON.stringify(kept) && !struck.length : !kept.length && struck.length === 2), JSON.stringify([shown, hidden, kept, struck]));
   await ev(9341, 'ui/toolbar.html', `ui.send('tab', 'close', S.activeId), 1`); await sleep(1000);
   await ev(9341, SITE + '/active', `location.href = '/slow.bin', 1`);   // (a download leaves the page where it is)
