@@ -520,6 +520,19 @@ async function mediaTest() {
       const d = r && r.file ? probe(r.file) : 0;
       ok('fast trim (no re-encoding) of a finished download', d > 7 && d < 12.5, `${d} s (starts at the key frame before 4 s)`);
     } else ok('fast trim (no re-encoding) of a finished download', false, 'no list entry');
+    // the tools themselves on what sites do: two videos in one post, a recording that does not say its length, a connection that is gone for 12 s, a photo
+    { const made = n => path.join(OUT, n), asked = [], open = new Set(); let site, gone = -1; execSync(`"${ff}" -loglevel error -y -i "${vid}" -t 5 -an -c:v libvpx -deadline realtime -live 1 "${made('rec.webm')}"`); execSync(`"${ff}" -loglevel error -y -i "${vid}" -frames:v 1 "${made('photo.jpg')}"`);
+      const film = Buffer.concat([fs.readFileSync(vid), Buffer.alloc(12e6)]), serve = port => new Promise(done => { site = http.createServer((q, r) => { asked.push(q.url);
+        if (q.url === '/two') { r.setHeader('Content-Type', 'text/html'); return r.end('<title>two</title><video src="/clip.mp4"></video><video src="/film.mp4"></video>'); }
+        if (q.url !== '/film.mp4') { const f = q.url === '/clip.mp4' ? vid : made(path.basename(q.url)); return fs.existsSync(f) ? (r.setHeader('Content-Type', f.endsWith('mp4') ? 'video/mp4' : f.endsWith('webm') ? 'video/webm' : 'image/jpeg'), r.end(fs.readFileSync(f))) : (r.writeHead(404), r.end()); }
+        const from = +(/bytes=(\d+)-/.exec(q.headers.range || '') || [])[1] || 0; r.writeHead(q.headers.range ? 206 : 200, { 'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes', 'Content-Length': film.length - from, ...(q.headers.range ? { 'Content-Range': `bytes ${from}-${film.length - 1}/${film.length}` } : {}) });
+        (async () => { for (let i = from; i < film.length && !r.destroyed; i += 65536) { r.write(film.subarray(i, i + 65536)); await sleep(2); if (!gone && i > film.length * 0.8) { gone = i; site.close(); for (const c of open) c.destroy(); setTimeout(() => serve(8794), 12000); return; } } r.end(); })(); });
+        site.on('connection', c => { open.add(c); c.on('close', () => open.delete(c)).on('error', () => {}); }).listen(port, '127.0.0.1', done); });
+      await serve(8794); const at = 'http://127.0.0.1:8794';
+      const two = await job({ url: at + '/two', mode: 'video', q: 'best' }, 120000); ok('a post with two videos: the first is saved, the other is not even fetched', !!two && two.state === 'done' && Math.abs(probe(two.file) - 20) < 1 && !asked.includes('/film.mp4'), JSON.stringify([two && [two.state, two.error, two.name], asked]));
+      const rec = await job({ url: at + '/rec.webm', mode: 'video', q: 'best' }, 120000); ok('a recording that does not say its length is saved', !!rec && rec.state === 'done', JSON.stringify(rec && [rec.state, rec.error, rec.name]));
+      gone = 0; const lost = await job({ url: at + '/film.mp4', mode: 'video', q: 'best' }, 180000); ok('a connection that was gone for 12 s: the download goes on from its place', !!lost && lost.state === 'done' && gone > 0 && fs.statSync(lost.file).size === film.length, JSON.stringify([lost && [lost.state, lost.error], gone]));
+      const pic = await job({ url: at + '/photo.jpg', mode: 'images' }, 60000); ok('the photo tool understands how it is started', !!pic && (pic.state === 'done' || !/argument|usage/i.test(pic.error)), JSON.stringify(pic && [pic.state, pic.error, (pic.items || []).length])); site.close(); for (const c of open) c.destroy(); }
     // the address-bar button on a page with a video
     await go('http://127.0.0.1:8792/watch', true);
     await find(u => u.includes('8792/watch'), 30);
