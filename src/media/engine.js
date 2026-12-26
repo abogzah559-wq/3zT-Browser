@@ -102,6 +102,7 @@ class MediaEngine {
   /* stop everything (browser closing) */
   close() {
     for (const j of this.jobs.values()) if (j.state === 'running') j.state = 'cancelled';   // (or its next way would start)
+    this.asked.clear();
     for (const p of this.procs) this.killTree(p, true);
     this.procs.clear();
     for (const f of [this.tmp, ...this.half]) try { fs.rmSync(f, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 }); } catch (e) {}
@@ -296,6 +297,7 @@ class MediaEngine {
        players don't, so the clip started in the middle with picture and sound out of step. Such a part is encoded
        again from the exact start (the part is short, and the picture keeps its quality: CRF 17). */
     const hidden = job.cut && t.part && !needCut && job.mode === 'video' && m.ok ? await this.hiddenStart(src) : 0;
+    if (job.state !== 'running') return this.left(job);
     if (hidden > 0.3) this.log('part has', hidden.toFixed(2), 's hidden before its start: encoded again');
     if (job.cut && !needCut && t.part) this.log('part ok', m.dur);
     let file = src;
@@ -401,12 +403,12 @@ class MediaEngine {
     for (let again = false; ;) {
       const tool = this.tools.count.ytdlp; let r;
       for (const c of ways(url, cookies)) {
+        if (this.asked.get(key) !== mine) return { error: 'cancelled' };   // (another link meanwhile, or the browser closes)
         r = await this.read({ url, cookies: c, key, way: !!c && ways(url, cookies).length > 1 });
         if (!r.error || r.error === 'cancelled') return r;
         this.log('no details:', r.error.slice(0, 300));
       }
       if (again || !(await this.newer('ytdlp', tool))) return r;
-      if (this.asked.get(key) !== mine) return { error: 'cancelled' };
       again = true;   // once more, with the newer tool
     }
   }
@@ -488,7 +490,7 @@ class MediaEngine {
     pr.on('close', async () => {
       job.proc = null;
       try { fs.rmSync(path.join(job.dir, 'cookies.txt'), { force: true }); } catch (e) {}
-      if (job.state === 'error' || job.state === 'cancelled') return this.changed(job);
+      if (job.state === 'error' || job.state === 'cancelled') return this.left(job);
       try {
         const rest = fs.readdirSync(files).map(f => path.join(files, f)).filter(f => fs.statSync(f).isFile() && !/\.part$/i.test(f));
         rest.sort((a, b) => fs.statSync(a).mtimeMs - fs.statSync(b).mtimeMs).forEach(add);

@@ -13,7 +13,8 @@ import { ok, report } from './lib/report.mjs';
 const { MediaEngine } = createRequire(import.meta.url)('../src/media/engine.js');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), '3zt-tools-')), says = path.join(root, 'says.jsonl'), sleep = ms => new Promise(r => setTimeout(r, ms));
 /* a yt-dlp that writes down how it was called and fails or works as told by the link: need=account (only with it),
-   need=2 (only the second version or a newer one), broken (never), slow, two (a post with two videos).
+   need=2 (only the second version or a newer one), broken (never), slow, long (reading
+   the page takes long), two (a post with two videos).
    What it saves holds the link's file=…, for `shell` */
 const tool = v => `#!${process.execPath}
 const fs = require('fs'), path = require('path'), a = process.argv.slice(2), at = n => a[a.indexOf(n) + 1], url = a.includes('--') ? a.at(-1) : JSON.parse(fs.readFileSync(at('--load-info-json'))).asked;
@@ -23,13 +24,14 @@ const no = t => { console.error('ERROR: [test] ' + t); process.exit(1); };
 if (q.get('need') === 'account' && !cookies) no('Private video. Sign in if you have been granted access');
 if (+q.get('need') > ${v} || q.has('broken') || q.has('only') && !a.includes('-J')) no('Unable to download API page');
 const names = !q.has('two') ? ['clip'] : at('-I') === '1' ? ['first'] : ['first', 'second'];
-if (a.includes('-J')) { const [one, ...more] = names.map(title => ({ title, duration: 5, formats: [{ height: 720, vcodec: 'avc1', acodec: 'mp4a', url: 'https://x/', protocol: 'https' }] })); console.log(JSON.stringify({ ...(q.has('two') ? { _type: 'playlist', title: 'post', entries: [one, ...more] } : one), asked: url })); process.exit(0); }
-setTimeout(() => { for (const n of names) { const f = path.join(at('-P'), n + '.mp4'); fs.writeFileSync(f, 'video ' + (q.get('file') || ${v})); console.log('3ZTF ' + f); } }, q.has('slow') ? 2500 : 0);
+if (a.includes('-J')) { const [one, ...more] = names.map(title => ({ title, duration: 5, formats: [{ height: 720, vcodec: 'avc1', acodec: 'mp4a', url: 'https://x/', protocol: 'https' }] })); setTimeout(() => { console.log(JSON.stringify({ ...(q.has('two') ? { _type: 'playlist', title: 'post', entries: [one, ...more] } : one), asked: url })); process.exit(0); }, q.has('long') ? 3000 : 0); }
+else setTimeout(() => { for (const n of names) { const f = path.join(at('-P'), n + '.mp4'); fs.writeFileSync(f, 'video ' + (q.get('file') || ${v})); console.log('3ZTF ' + f); } }, q.has('slow') ? 2500 : 0);
 `;
 /* an FFmpeg that says of a file what is written in it, and is never done with cutting a "film" */
 const shell = `#!${process.execPath}
 const fs = require('fs'), a = process.argv, about = fs.readFileSync(a.includes('-i') ? a[a.indexOf('-i') + 1] : a.at(-1), 'utf8').split(' ')[1], video = 'Stream #0:0: Video: h264', sound = 'Stream #0:1: Audio: aac';
 if (a.includes('-progress')) fs.writeFileSync(a.at(-1), 'a part');
+if (about === 'late' && !a.includes('-i')) return setTimeout(() => console.log('0.0'), 700);
 if (about === 'stuck' || about === 'film') return setTimeout(() => {}, 9e4);
 if (about !== 'silent') console.error((({ nolength: ['Duration: N/A, start', video, sound], page: ['clip.mp4: Invalid data found when processing input'], nothing: ['Duration: 00:00:00.00, start', video], sound: ['Duration: 00:00:05.00, start', sound] })[about] || ['Duration: 00:00:05.00, start', video, sound]).join('\\n ')); process.exit(1);
 `;
@@ -124,6 +126,14 @@ calls(); m = engine(dir); m.o.outDir = () => path.join(packed, 'yt-dlp', 'films'
   ok('cancelled while it is copied: nothing of it is left there', during === 'clip.mp4.part,film.mp4' && there() === 'film.mp4' && m.get(id).state === 'cancelled', `${during} | ${there()} | ${m.get(id).state}`);
   await m.startVideo({ url: YT, cookies: [] }); m.trimExisting(to, { start: 1, end: 3 }).catch(() => {}); for (let n = 0; n < 200 && there().split(',').length < 3; n++) await sleep(20); const two = there(); m.close(); ok('the browser closes meanwhile, and while a film is cut: the same', two === 'clip.mp4.part,film (clip).mp4,film.mp4' && there() === 'film.mp4', `${two} | ${there()}`);
   [fs.renameSync, fs.promises.copyFile] = real; calls(); }
+/* ---------- stopped at a bad moment ---------- */
+{ m = engine(dir); const starts = async what => { for (let n = 0; n < 300 && ![...m.procs].some(p => p.spawnfile.includes(what)); n++) await sleep(10); }, out = () => (fs.existsSync(m.outDir()) ? fs.readdirSync(m.outDir()).length : 0), had = out();
+  let id = (await m.startVideo({ url: YT + '&file=late', cookies: [], start: 1, end: 4 })).id; await starts('ffprobe'); m.cancel(id); await sleep(1200);
+  ok('cancelled while its first picture is looked at: it is not saved after that', m.get(id).state === 'cancelled' && out() === had, `${m.get(id).state}, ${out() - had} new`);
+  id = (await m.startImages({ url: 'https://www.instagram.com/p/slow/', cookies: account })).id; for (let n = 0; n < 300 && !m.get(id).items.length; n++) await sleep(10); const at = path.dirname(path.dirname(m.get(id).items[0].file)); m.cancel(id); await sleep(400);
+  ok('photos that were cancelled do not stay on the disk', /3zt-media/.test(at) && !fs.existsSync(at), at); calls();
+  m.info({ url: YT + '&long', cookies: account, key: 1 }).catch(() => {}); for (let n = 0; n < 300 && !fs.existsSync(says); n++) await sleep(10); m.close(); await sleep(700); c = how(calls());
+  ok('the browser closes while a link is read: it is not read again, and no cookies are left', c === 'read v6' && !fs.existsSync(m.tmp), `${c} | ${fs.existsSync(m.tmp) ? fs.readdirSync(m.tmp, { recursive: true }) : ''}`); fs.rmSync(m.tmp, { recursive: true, force: true }); }
 /* ---------- what came is looked at ---------- */
 m = engine(dir); const kept = async (file, o) => { const j = await get(m, `${YT}&file=${file}`, o); return j.state === 'done' && fs.existsSync(j.file) ? 'kept' : j.error; };
 ok('a video that does not say how long it is is kept', await kept('nolength') === 'kept'); ok('so is one FFmpeg says nothing about: the download is trusted then', await kept('silent') === 'kept');
