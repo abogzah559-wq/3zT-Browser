@@ -184,13 +184,11 @@ function orderTabs() {
   }
   sizeTabs();
 }
-/* too many for every title: the first tabs give theirs up, as few as leaves room for the rest. Looked for by halves,
-   because each look lays the whole bar out again */
+/* the tabs of a row are all equally wide, with their title or without: when there is no room for one, they all give theirs
+   up. (Asked once: each answer lays the whole bar out again) */
 function sizeTabs() {
-  const tabs = [...list.querySelectorAll('.tab:not(.pin)')], n = tabs.length;
-  list.querySelectorAll('.tab.pin').forEach(el => el.classList.add('narrow'));
-  const room = k => { tabs.forEach((el, i) => el.classList.toggle('narrow', i < k)); return k === n || tabs[k].offsetWidth >= 74; };
-  if (!room(0)) { let lo = 1, hi = n; while (lo < hi) { const k = (lo + hi) >> 1; if (room(k)) hi = k; else lo = k + 1; } room(lo); }
+  const tabs = [...list.querySelectorAll('.tab:not(.pin)')], tight = tabs.length > 0 && tabs[0].offsetWidth < 74;
+  for (const el of list.querySelectorAll('.tab')) el.classList.toggle('narrow', tight || el.classList.contains('pin'));
   if (!away) showOn();
 }
 let away = false;   // somebody turned the wheel to look at other tabs: the row stays there, until another tab is the one you are on

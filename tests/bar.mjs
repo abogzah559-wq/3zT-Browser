@@ -110,6 +110,21 @@ const value = () => bar.ev(`$('addr').value`), inAddr = () => bar.ev(`document.a
   await turn(one); await bar.ev(`openFind(), 1`); await sleep(500); const c = await page('/seven77'); await c.ev(`history.pushState(0, '', '/seven77#2'), 1`); await sleep(500); const same = await finding(); await b.go('https://one.test/more', false); await poll(async () => /more/.test(await S('url')), 9000, 50); await sleep(400);
   ok('  and when another page comes, not when the same one goes on', same && !(await finding()), `${same}, ${await finding()}`); c.close(); await bar.ev('closeFind(), 1');
 }
+/* ---------- many tabs: their titles go when there is no room, as one after the other would show, and the bar is laid out once for it ---------- */
+{
+  const r = JSON.parse(await bar.ev(`(() => {
+    const real = S.tabs, wide = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth'), out = []; let looks = 0;
+    Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { ...wide, get() { looks++; return wide.get.call(this); } });
+    for (const [n, pins] of [[3, 0], [4, 1], [5, 0], [6, 0], [7, 2], [8, 0], [9, 3], [10, 0], [12, 0], [40, 2], [41, 2], [40, 2], [9, 0], [8, 0], [7, 0], [6, 0], [5, 0], [2, 2], [1, 0]]) {
+      S.tabs = Array.from({ length: n }, (_, i) => ({ id: -1 - i, title: 'a title of some length', url: 'http://one.test/' + i, pinned: i < pins })); looks = 0; orderTabs(); const need = looks;
+      const els = [...list.querySelectorAll('.tab:not(.pin)')], shape = () => els.map(e => +e.classList.contains('narrow')).join(''), got = shape(); let k = 0;
+      for (; k < els.length; k++) { els.forEach((e, i) => e.classList.toggle('narrow', i < k)); if (wide.get.call(els[k]) >= 74) break; } els.forEach((e, i) => e.classList.toggle('narrow', i < k));
+      out.push({ n, k, of: els.length, same: got === shape() && [...list.querySelectorAll('.tab.pin')].every(e => e.classList.contains('narrow')), need });
+    }
+    Object.defineProperty(HTMLElement.prototype, 'offsetWidth', wide); S.tabs = real; orderTabs(); return JSON.stringify(out); })()`));
+  ok('many tabs: their titles go when there is no room for them, and come back', r.every(x => x.same) && r.some(x => x.k === 0) && r.some(x => x.k && x.k === x.of), r.map(x => `${x.n}:${x.k}${x.same ? '' : '!'}`).join(' '));
+  ok('  and the bar is laid out once for it', r.every(x => x.need <= 1), r.map(x => x.need).join());
+}
 /* ---------- names, pictures and offers ---------- */
 {
   const names = await bar.ev(`['findPrev', 'findNext', 'findClose'].filter(i => !$(i).title).join()`); ok('the buttons of the search have names', names === '', 'without: ' + names);
