@@ -1,16 +1,14 @@
 /* ================= page translation in place (3zT's translate button) ================= */
 (function ({ ipcRenderer }, cfg, language) {
   let on = false, tl = 'ar', obs = null, timer = null;
-  const orig = new Map();      // text node -> its original text
-  const shown = new Map();     // text node -> the translation we put there
+  const done = new WeakMap();   // text node -> [its own text, the translation we put there]
   const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'CODE', 'PRE', 'TEXTAREA', 'KBD', 'SAMP', 'VAR', 'SVG', 'MATH', 'TEMPLATE']);
-  const skipEl = el => { for (let p = el; p; p = p.parentElement) { if (SKIP.has(p.tagName) || p.isContentEditable || p.getAttribute('translate') === 'no' || p.classList.contains('notranslate')) return true; } return false; };
-  const wanted = n => { const v = n.nodeValue; return v && /\p{L}/u.test(v) && v.trim().length > 0 && !(shown.get(n) === v) && n.parentElement && !skipEl(n.parentElement); };
-  const collect = root => {
-    const out = []; if (!root) return out;
-    if (root.nodeType === 3) { if (wanted(root)) out.push(root); return out; }
-    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); let n;
-    while ((n = w.nextNode())) if (wanted(n)) out.push(n);
+  const skipEl = el => { for (let p = el; p; p = p.parentElement) { if (SKIP.has(p.tagName.toUpperCase()) || p.isContentEditable || p.getAttribute('translate') === 'no' || p.classList.contains('notranslate')) return true; } return false; };
+  const ours = n => { const d = done.get(n); return !!d && d[1] === n.nodeValue; };
+  const wanted = n => /\p{L}/u.test(n.nodeValue) && !ours(n) && n.parentElement && !skipEl(n.parentElement);
+  const collect = (root, which = wanted) => {
+    const out = [], w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n = root.nodeType === 3 ? root : w.nextNode(); n; n = w.nextNode()) if (which(n)) out.push(n);
     return out;
   };
   const inView = n => { try { const r = n.parentElement.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight * 1.5 && r.width > 0; } catch (e) { return false; } };
@@ -25,10 +23,9 @@
         let res = []; try { res = await ipcRenderer.invoke('tr:batch', part.map(n => n.nodeValue.trim()), tl); } catch (e) {}
         if (!on) return;
         part.forEach((n, j) => {
-          const r = res[j]; if (!r || !n.isConnected) return;
+          const r = res[j]; if (!r || !n.isConnected || ours(n)) return;
           const v = n.nodeValue, lead = v.match(/^\s*/)[0], trail = v.match(/\s*$/)[0], t = lead + r + trail;
-          if (!orig.has(n) || shown.get(n) !== v) orig.set(n, v);
-          shown.set(n, t); n.nodeValue = t;
+          done.set(n, [v, t]); n.nodeValue = t;
         });
       }
     };
@@ -43,7 +40,7 @@
       run(collect(document.body));
       obs = new MutationObserver(ms => {
         for (const m of ms) {
-          if (m.type === 'characterData') { if (shown.get(m.target) !== m.target.nodeValue) pending.add(m.target); }
+          if (m.type === 'characterData') { if (!ours(m.target)) pending.add(m.target); }
           else for (const a of m.addedNodes) pending.add(a);
         }
         if (pending.size && !timer) timer = setTimeout(flush, 300);
@@ -54,8 +51,7 @@
   }
   function stop() {
     on = false; if (obs) { obs.disconnect(); obs = null; } clearTimeout(timer); timer = null; pending.clear();
-    for (const [n, v] of orig) if (n.isConnected && shown.get(n) === n.nodeValue) n.nodeValue = v;
-    orig.clear(); shown.clear();
+    if (document.body) for (const n of collect(document.body, ours)) n.nodeValue = done.get(n)[0];
   }
   const go = lang => { tl = lang === 'en' ? 'en' : 'ar'; start(); };
   ipcRenderer.on('tr:start', (e, lang) => go(lang));

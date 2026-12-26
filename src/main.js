@@ -1466,8 +1466,14 @@ function setupPasswordIpc() {
     try { await shell.trashItem(file); return true; } catch (err) { return false; }
   });
   ipcMain.handle('tr:batch', async (e, texts, tl) => {
-    if (!tabOfWc(e.sender) || !Array.isArray(texts)) return [];
-    return trBatch(texts.slice(0, 400).map(x => String(x).slice(0, 5000)), tl === 'en' ? 'en' : 'ar');
+    const t = tabOfWc(e.sender); if (!t || !Array.isArray(texts)) return [];
+    const out = await trBatch(texts.slice(0, 400).map(x => String(x).slice(0, 5000)), tl === 'en' ? 'en' : 'ar');
+    if (out.some(Boolean)) t.trDone = t.navSeq;
+    else if (t.trDone !== t.navSeq && t.translateSite && tabOfWc(e.sender) === t) {   // nothing came for this page: it is not translated
+      t.translateSite = null; e.sender.send('tr:stop'); t.win.pushState();
+      t.win.note.say(T('ما قدرت أترجم الصفحة. تأكد من الإنترنت.', 'Could not translate the page. Check your internet.'));
+    }
+    return out;
   });
   ipcMain.on('yt:restricted', (e, url) => { const t = tabOfWc(e.sender); if (t && SITES.isYTAny(SITES.senderHost(e))) ytRestricted(t, String(url || '')); });
 }

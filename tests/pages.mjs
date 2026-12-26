@@ -91,5 +91,23 @@ const closeAll = async () => { await tb.ev(`ui.send('tab', 'new'), 1`); await sl
   ok('its button comes with an article a site opens without loading a page, and goes with it', !before && there && !!await poll(async () => !await button(), 12000), `${before} ${there}`); s.close(); await closeAll();
 }
 
+/* ---------- translation ---------- */
+{
+  const c = await visit(SITE + 'words'); await tb.ev(`ui.send('tab', 'translate'), 1`);
+  const said = await poll(async () => { for (const t of (await b.targets()).filter(t => /ui\/note\.html|^about:blank/.test(t.url))) { const n = await connect(t), v = await n.ev('document.body && document.body.innerText'); n.close(); if (/translate/i.test(v || '')) return v; } return ''; }, 15000);
+  ok('no connection: a note says so, and the button does not say that the page is translated', !!said && await tb.ev('!S.translated'), String(said).trim());
+  // the translator itself, with a made-up answer
+  const code = fs.readFileSync(path.join(SRC, 'page', 'translate.js'), 'utf8');
+  const r = await c.val(`(async () => { const wait = ms => new Promise(y => setTimeout(y, ms)), on = {}, asked = []; document.body.innerHTML = '<p id=p>hello</p><svg width="50" height="50" xmlns="http://www.w3.org/2000/svg"><style>.cls-1{fill:rgb(255,0,0)}</style><rect class="cls-1" width="50" height="50"/></svg><div id=feed></div>';
+    (${code.trim()})({ ipcRenderer: { on: (n, f) => { on[n] = f; }, invoke: async (ch, texts) => { asked.push(...texts); return texts.map(t => 'x' + t + 'x'); } } }, {}, () => 'ar'); await wait(400);
+    const o = { text: p.textContent, fill: getComputedStyle(document.querySelector('rect')).fill, style: asked.some(t => /fill/.test(t)) };
+    window.refs = []; for (let i = 0; i < 20; i++) { const post = document.createElement('div'); post.innerHTML = '<p>post number ' + i + '</p>'; feed.replaceChildren(post); refs.push(new WeakRef(post)); await wait(330); }
+    o.added = feed.textContent; p.firstChild.nodeValue = 'changed'; await wait(500); o.changed = p.textContent; window.off = on['tr:stop']; return o; })()`, 60000);
+  ok('translation: the text of the page, also what comes later, and not the style of a drawing', r.text === 'xhellox' && r.added === 'xpost number 19x' && r.changed === 'xchangedx' && r.fill === 'rgb(255, 0, 0)' && !r.style, JSON.stringify(r));
+  await c.send('HeapProfiler.enable'); for (let i = 0; i < 3; i++) { await c.send('HeapProfiler.collectGarbage'); await sleep(200); }
+  const kept = await c.ev('refs.filter(r => r.deref()).length'); ok('what the page took out again is let go', kept <= 2, `${kept} of 20 still in memory`);
+  ok('switched off, the page has its own words again', await c.ev(`off(), p.textContent + feed.textContent`) === 'changedpost number 19'); c.close(); await closeAll();
+}
+
 tb.close(); ok('the browser ends by itself', await b.quit(12000)); srv.close();
 process.exit(report('beside the page'));
