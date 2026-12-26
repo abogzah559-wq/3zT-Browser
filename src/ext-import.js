@@ -81,7 +81,7 @@ function unpatch(dir, m) {
   return [bg, LEGACY.EXT_SHIM, LEGACY.EXT_STORE].filter(f => fs.existsSync(path.join(dir, f)));
 }
 
-const STORE = 'https://chromewebstore.google.com';
+const STORE = 'https://chromewebstore.google.com', RULES = '.tzt.json', ownRules = p => (String(p).endsWith(RULES) ? p.slice(0, -RULES.length) : p);
 /* make a copied extension run in Electron. store: 3zT keeps it up to date (it came from the Chrome Web Store); key: its maker's */
 function patch(dir, shimSource, { store, key } = {}) {
   const put = (name, text) => fs.writeFileSync(path.join(dir, name), text), m = readManifest(dir), old = unpatch(dir, m);
@@ -92,6 +92,10 @@ function patch(dir, shimSource, { store, key } = {}) {
     shimSource += '\n' + fs.readFileSync(path.join(__dirname, 'ext-nav.js'), 'utf8'); if (!m.permissions.includes('scripting')) m.permissions.push('scripting');
     m.content_scripts = [{ matches: ['<all_urls>'], js: ['tzt_shim.js'], run_at: 'document_start', all_frames: true, match_about_blank: true }, ...m.content_scripts || []];
   }
+  // its lists of rules for requests: Electron asks no extension's rules while a program looks at requests itself, as 3zT's
+  // blocker always does. Chromium read them all the same, and kept them (24 MB for the lists of uBlock Origin Lite). It gets
+  // an empty one for each: the extension can still turn them on and off, and finds its own where they were (ext-shim.js)
+  for (const r of m.declarative_net_request?.rule_resources || []) { r.path = within(ownRules(r.path)) + RULES; put(r.path, '[]'); }
   put('tzt_shim.js', shimSource);
   // background: load the shim first. In the folder of the extension's own worker, which looks for its other files beside itself
   if (m.background && m.background.service_worker) {

@@ -28,6 +28,7 @@ jobs:
           - { id: windows, name: Windows and what comes back, run: node tests/windows.mjs . }
           - { id: tabs, name: What a tab goes through, run: node tests/tabs.mjs . }
           - { id: webstore, name: The Chrome Web Store, run: git fetch -q --depth=1 origin tag v0.25.1; git worktree add -q last v0.25.1; node tests/webstore.mjs electron-bin/electron.exe . last }
+          - { id: extrules, name: Rules of extensions, run: git fetch -q --depth=1 origin tag v0.25.1; git worktree add -q last v0.25.1; node tests/extrules.mjs electron-bin/electron.exe . last }
           - { id: disk, name: Pages opened from the disk, run: node tests/disk.mjs electron-bin/electron.exe . }
           - { id: pages, name: What 3zT does beside a page, run: node tests/pages.mjs electron-bin/electron.exe . }
           - { id: ending, name: 'Files that cannot be read, Windows shut down', run: node tests/ending.mjs . }

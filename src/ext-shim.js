@@ -21,6 +21,31 @@
     var def = function (obj, key, val) { try { Object.defineProperty(obj, key, { value: val, configurable: true, writable: true }); } catch (e) {} };
 
     names.forEach(function (c) {
+    // its lists of rules for requests: Chromium got empty ones (ext-import.js), the extension's own are where they were
+    var man = c.runtime && c.runtime.getManifest;
+    if (man) def(c.runtime, 'getManifest', function () {
+      var m = man.call(c.runtime), l = m && m.declarative_net_request && m.declarative_net_request.rule_resources;
+      (l || []).forEach(function (r) { r.path = r.path.replace(/\.tzt\.json$/, ''); }); return m;
+    });
+    // and the rules it makes itself: Chromium gets each as one that never matches, with what it said written in it (1,000 with
+    // a regular expression took 12 MB)
+    var d = c.declarativeNetRequest; if (d && d.updateDynamicRules && done.indexOf(d) < 0) { done.push(d); ['Dynamic', 'Session'].forEach(function (k) {
+      var get = d['get' + k + 'Rules'].bind(d), set = d['update' + k + 'Rules'].bind(d), MARK = '3zt-rule:';
+      var sorted = function (v) { if (!v || typeof v !== 'object' || Array.isArray(v)) return v; var o = {}; Object.keys(v).sort().forEach(function (n) { o[n] = sorted(v[n]); }); return o; };   // (as Chromium gives them back)
+      var pack = function (r) {
+        if (!r || !r.action || !r.condition) return r;   // (not a rule: it says so)
+        var s = JSON.stringify(sorted(r)).replace(/[^ -~]/g, function (x) { return '\\u' + ('000' + x.charCodeAt(0).toString(16)).slice(-4); });
+        return { id: r.id, priority: r.priority, action: { type: 'block' }, condition: { urlFilter: MARK + s, isUrlFilterCaseSensitive: true, resourceTypes: ['other'] } };
+      };
+      var open = function (l) { return l && l.map(function (r) { var f = r.condition.urlFilter; return f && f.indexOf(MARK) === 0 ? JSON.parse(f.slice(MARK.length)) : r; }); };
+      def(d, 'get' + k + 'Rules', function () {
+        var a = [].slice.call(arguments), cb = typeof a[a.length - 1] === 'function' ? a.pop() : null;
+        return cb ? get.apply(null, a.concat(function (l) { cb(open(l)); })) : get.apply(null, a).then(open);
+      });
+      def(d, 'update' + k + 'Rules', function (o) { var a = [].slice.call(arguments); if (o && o.addRules) a[0] = Object.assign({}, o, { addRules: o.addRules.map(pack) }); return set.apply(null, a); });
+      // (made before 3zT 0.25.2)
+      if (k === 'Dynamic' && typeof ServiceWorkerGlobalScope !== 'undefined') get().then(function (l) { l = l.filter(function (r) { return r.condition.regexFilter; }); return l.length && set({ removeRuleIds: l.map(function (r) { return r.id; }), addRules: l.map(pack) }); }).catch(function () {});
+    }); }
     // `sync` was `local` under another name up to 0.25.1. It stays that where more was saved than `sync` can hold (extensions.js)
     if (c.storage && c.storage.local && c.runtime && stay.indexOf(c.runtime.id) >= 0) def(c.storage, 'sync', c.storage.local);
     // keyboard shortcuts list
