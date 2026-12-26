@@ -38,6 +38,7 @@ async function sbSegments(id, cats) {
     // privacy: only the first 4 characters of the video's hash leave the computer
     const pre = crypto.createHash('sha256').update(id).digest('hex').slice(0, 4);
     const r = await net.fetch(`https://sponsor.ajay.app/api/skipSegments/${pre}?categories=${encodeURIComponent(JSON.stringify(cats))}&actionTypes=${encodeURIComponent('["skip","mute"]')}`);
+    if (!r.ok && r.status !== 404) return [];   // (the server's trouble says nothing about the video)
     if (r.ok) {
       const all = await r.json();
       const mine = Array.isArray(all) ? all.find(x => x.videoID === id) : null;
@@ -57,6 +58,7 @@ async function rydVotes(id) {
   let v = null;
   try {
     const r = await net.fetch(`https://returnyoutubedislikeapi.com/votes?videoId=${id}`, { headers: { accept: 'application/json' } });
+    if (!r.ok && r.status !== 404) return null;
     if (r.ok) { const j = await r.json(); if (j && Number.isFinite(+j.dislikes)) v = { dislikes: +j.dislikes, likes: +j.likes || 0 }; }
   } catch (e) { return null; }
   rydCache.set(id, { t: Date.now(), v });
