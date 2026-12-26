@@ -131,10 +131,11 @@ const sessionStore = makeStore('session.json', { windows: [] });
 const bookmarks = makeStore('bookmarks.json', { children: [] }, { later: true });
 // the stars of all windows, and the shortcuts of the new tab pages that are open
 const newtabs = () => allTabs().filter(t => t.view && isNewtab(t.url) && !t.view.webContents.isDestroyed()).map(t => t.view.webContents);
-const BM = new Bookmarks(bookmarks, () => { pushAll(); for (const wc of newtabs()) wc.send('bookmarks'); });
+const tellNewtabs = () => { for (const wc of newtabs()) wc.send('bookmarks'); };
+const BM = new Bookmarks(bookmarks, () => { ICONS.soon(); pushAll(); tellNewtabs(); });
+const ICONS = require('./icons')(BM, tellNewtabs), cachedFavicon = ICONS.of;
 const history = new (require('./history').History)();
-const favStore = makeStore('favicons.json', {}, { later: true, wait: 15000 });
-const stores = () => [settings, bookmarks, history, sessionStore, favStore, DARK.store, ...(dl ? [dl.store] : []), ...(passwordStore ? [passwordStore.disk] : [])];
+const stores = () => [settings, bookmarks, history, sessionStore, ...ICONS.stores, DARK.store, ...(dl ? [dl.store] : []), ...(passwordStore ? [passwordStore.disk] : [])];
 const adblock = new AdBlocker(path.join(app.getPath('userData'), 'adblock'));
 let dl = null;             // downloads (src/downloads.js)
 let socialLayout = null;   // where TikTok's parts are (src/sociallayout.js)
@@ -305,7 +306,7 @@ class Win {
   uiPage() {
     const t = this.active(), wc = t && t.view ? t.view.webContents : null, url = t ? t.url : '';
     return {
-      winId: this.id, winCount: wins.filter(x => !x.win.isDestroyed() && x.private === this.private).length,
+      winId: this.id, winCount: likes(this),
       private: this.private,
       activeId: this.activeId,
       pipHere: !!(t && t.pip),
@@ -533,7 +534,7 @@ function makeView(tab, fromOpener) {
     const u = favs && favs[0]; if (!u) return;
     if (!tab.favicon) tab.favicon = u;
     upd();
-    storeFavicon(tab, u);
+    const at = tab.url; if (!tab.win.private) ICONS.visited(at, u, x => wc.session.fetch(x, { headers: REQ.hintsFor(x) })).then(i => { if (i && hostOf(tab.url) === hostOf(at)) { tab.favicon = i; if (tab.win) tab.win.pushState(); } }, () => {});
   });
   const nav = (e, url, inPage) => {
     if (url && url !== 'about:blank') tab.committed = true;
@@ -561,7 +562,7 @@ function makeView(tab, fromOpener) {
     popHop(d);
     if (d.isMainFrame && !d.isSameDocument) { tab.blocked = 0; tab.permDenied = null; tab.typed = false; tab.capture = false; cancelPermissionsOf(tab); tab.win.pushState(); }
   });
-  wc.on('dom-ready', () => { if (isNewtab(tab.url)) wc.send('strip', tab.win.stripH); tab.siteFontKey = null; applySiteFont(tab); translateOnLoad(tab); });
+  wc.on('dom-ready', () => { if (isNewtab(tab.url)) wc.send('strip', overNewtab(tab.win)); tab.siteFontKey = null; applySiteFont(tab); translateOnLoad(tab); });
   wc.on('did-navigate-in-page', (e, url, isMain) => { if (isMain) nav(e, url, true); });
   wc.on('audio-state-changed', upd);
   wc.on('context-menu', (e, p) => MENUS.page(tab, p));
@@ -583,6 +584,8 @@ function makeView(tab, fromOpener) {
 }
 
 const PAGES = [[isNewtab, NEWTAB_FILE], [isHistory, HISTORY_FILE], [isTasks, TASKS_FILE], [isPasswords, PASSWORDS_FILE], [isSettings, SETTINGS_FILE], [isDownloads, DOWNLOADS_FILE]];
+/* the height of the bar over a new tab page (updateFull in ui/toolbar.js), known here before the bar has it: the shortcuts do not move afterwards */
+const likes = w => wins.filter(x => !x.win.isDestroyed() && x.private === w.private).length, overNewtab = w => (w.tabs.length > 1 || likes(w) > 1 ? 96 : 56);
 function loadInto(tab, url) {
   const view = tab.view, wc = view.webContents, own = PAGES.find(([is]) => is(url));
   view.setBackgroundColor(isNewtab(url) ? '#000000' : PAGE_BG);
@@ -595,7 +598,7 @@ function loadInto(tab, url) {
 }
 
 const SLEEP = require('./tabsleep')({ tabs: allTabs, destroy: destroyView, fast: FAST, isNewtab, newtab: NEWTAB_URL });
-const clearHistory = async () => { DARK.forget(); SLEEP.forget(); closedStack.length = 0; saveSessionSoon(); await history.clear(); };
+const clearHistory = async () => { DARK.forget(); SLEEP.forget(); closedStack.length = 0; saveSessionSoon(); await history.clear(); await ICONS.forget([]); };
 
 /* ---------- session restore (all normal windows) ---------- */
 let sessTimer = null;
@@ -617,73 +620,8 @@ function saveSession() {
 }
 
 
-/* ---------- favicons: Chrome's own icons + icons of pages you visit ---------- */
-function cachedFavicon(url) {
-  if (!favStore.loaded || !/^https?:/i.test(url || '')) return '';
-  return favStore.data['u:' + normUrl(url)] || favStore.data['h:' + hostOf(url)] || '';
-}
-async function storeFavicon(tab, iconUrl) {
-  if (tab.win.private || !/^https?:|^data:/i.test(iconUrl) || !/^https?:/i.test(tab.url)) return;
-  try {
-    let data = iconUrl;
-    if (!/^data:/i.test(iconUrl)) {
-      const r = await tab.view.webContents.session.fetch(iconUrl, { headers: REQ.hintsFor(iconUrl) });
-      if (!r.ok) return;
-      const type = (r.headers.get('content-type') || '').split(';')[0].trim() || 'image/x-icon';
-      if (!/^image\//i.test(type)) return;
-      const buf = Buffer.from(await r.arrayBuffer());
-      if (!buf.length || buf.length > 150000) return;
-      data = `data:${type};base64,${buf.toString('base64')}`;
-    }
-    data = smallIcon(data);
-    if (!data) return;
-    favStore.data['u:' + normUrl(tab.url)] = data;
-    favStore.data['h:' + hostOf(tab.url)] = data;
-    const keys = Object.keys(favStore.data);
-    if (keys.length > 1500) for (const k of keys.slice(0, keys.length - 1500)) delete favStore.data[k];
-    favStore.save();
-    tab.favicon = data; tab.win && tab.win.pushState();
-  } catch (e) {}
-}
-/* icons are shown at 16 px (32 on a high-DPI screen): kept at 32 px, so the icon file stays small. Sites hand out
-   icons of up to 150 KB (512 px app icons); kept as they were, a few hundred of them made favicons.json about 10 MB,
-   read whole when the browser starts and written whole after every new icon. An icon the image decoder can't read
-   (SVG) is kept as it is up to 24 KB, and dropped above that (the tab shows the default icon). */
-const ICON_KEEP = 6000;   // characters: an icon this small is kept as it is
-function smallIcon(data) {
-  if (typeof data !== 'string' || !data.startsWith('data:')) return '';
-  if (data.length <= ICON_KEEP) return data;
-  try {
-    const img = nativeImage.createFromDataURL(data);
-    if (img.isEmpty()) return data.length <= 4 * ICON_KEEP ? data : '';   // (SVG: not decoded here)
-    const { width, height } = img.getSize();
-    const out = (Math.max(width, height) > 32 ? img.resize(width >= height ? { width: 32, quality: 'best' } : { height: 32, quality: 'best' }) : img).toDataURL();
-    return out.length < data.length ? out : (data.length <= 4 * ICON_KEEP ? data : '');
-  } catch (e) { return ''; }
-}
-// the icons saved before this: made small once, a little at a time, after the browser has started
-function shrinkStoredIcons() {
-  if (settings.data.iconsSmall) return;
-  const keys = Object.keys(favStore.data).filter(k => typeof favStore.data[k] === 'string' && favStore.data[k].length > ICON_KEEP);
-  let i = 0;
-  const step = () => {
-    for (const end = Math.min(i + 40, keys.length); i < end; i++) {
-      const k = keys[i], v = smallIcon(favStore.data[k]);
-      if (v) favStore.data[k] = v; else delete favStore.data[k];
-    }
-    if (i < keys.length) return void setTimeout(step, 50);
-    if (keys.length) favStore.save();
-    settings.data.iconsSmall = true; settings.save();
-  };
-  step();
-}
 const chromeImport = () => require('./chrome-import');   // (rarely needed)
-function importChromeFavicons() {
-  const got = chromeImport().readFavicons(app, BM.urls());
-  for (const k of Object.keys(got)) { const v = smallIcon(got[k]); if (v) got[k] = v; else delete got[k]; }
-  Object.assign(favStore.data, got); favStore.save();
-  return Object.keys(got).length;
-}
+const importChromeFavicons = () => ICONS.take(chromeImport().readFavicons(app, BM.urls()));
 
 function importChromeBookmarks() {
   const added = BM.add(chromeImport().readBookmarksBar(app));
@@ -1847,9 +1785,10 @@ function setupIpc() {
   ipcMain.handle('bm:import', e => (uiWin(e) ? importChromeBookmarks() : 0));
   ipcMain.handle('bm:remove', async (e, urls) => { if (!newtabPage(e) || !Array.isArray(urls)) return 0; await bookmarks.ready; return BM.remove(urls.map(String)); });
   ipcMain.handle('bm:get', async e => { await bookmarks.ready; return internalPage(e) || uiWin(e) ? bookmarks.data : { children: [] }; });
+  ipcMain.on('ntp:first', (e, urls) => { const t = newtabPage(e) && tabOfWc(e.sender); e.returnValue = t && Array.isArray(urls) ? [ICONS.first(urls.map(String)), overNewtab(t.win)] : null; });
   ipcMain.handle('fav:get', async (e, urls) => {
     if (!internalPage(e) || !Array.isArray(urls)) return {};
-    await favStore.ready;
+    await ICONS.ready;
     const out = {}; for (const u of urls.slice(0, 500)) { const f = cachedFavicon(u); if (f) out[u] = f; }
     return out;
   });
@@ -1875,7 +1814,7 @@ function setupIpc() {
     await history.ready;
     const words = what && typeof what === 'object' ? String(what.search).toLowerCase() : null;
     const urls = words === null ? [String(what)] : history.list.map(x => x.url).filter(u => { const s = searchIn(u); return s && s.words.toLowerCase() === words; });
-    await history.remove(urls); for (const u of urls) SLEEP.forget(u); saveSessionSoon();
+    await history.remove(urls); ICONS.forget(history.list.map(x => x.url)); for (const u of urls) SLEEP.forget(u); saveSessionSoon();
     if (words === null && URL.canParse(what)) DARK.forget(new URL(what).hostname);
     return true;
   });
@@ -2155,7 +2094,7 @@ app.whenReady().then(async () => {
   clearTimeout(timer);
   START.mark('data'); openWeb();
 
-  await Promise.all([bookmarks.ready, history.ready, favStore.ready]);
+  await Promise.all([bookmarks.ready, history.ready, ICONS.ready]);
   for (const t of allTabs()) if (!t.favicon && !isInternal(t.url)) t.favicon = cachedFavicon(t.url);
   pushAll();
 
@@ -2169,7 +2108,7 @@ app.whenReady().then(async () => {
   WINDOWS.watch(pushAll);
   keepRulesFresh();
   forgetAmbient();
-  setTimeout(shrinkStoredIcons, 20000);
+  if (!settings.data.iconsSmall) setTimeout(() => ICONS.shrink(() => { settings.data.iconsSmall = true; settings.save(); }), 20000);
   if (settings.data.hideRules) { delete settings.data.hideRules; settings.save(); }   // obsolete setting (per-site hide rules)
   setTimeout(() => START.save({ link: !!link, tabs: allTabs().length }), 3000);
 });

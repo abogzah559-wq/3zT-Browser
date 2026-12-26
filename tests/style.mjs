@@ -43,8 +43,10 @@ for (const f of files) {
 const bad = []; for (const [f, s] of css) bad.push(...await lint(s, f));
 ok('every style takes its colours, corners, shadows, sizes and times from there', css.length >= 10 && !bad.length, `${css.length} styles, ${bad.length} faults ${bad.slice(0, 12).join(' | ')}`);
 ok('no colour is hidden in a script or in a page', !js.length, js.slice(0, 12).join(' | '));
-// no menu or question of Windows: they are ours (src/menus.js, src/ui/ask.js); choosing a file or a folder stays with Windows
-const theirs = fs.readdirSync('src', { recursive: true }).map(f => String(f).replaceAll('\\', '/')).filter(f => f.endsWith('.js') && !f.startsWith('vendor/')).filter(f => /buildFromTemplate|showMessageBox|showErrorBox|(?<![.\w])(confirm|alert|prompt)\(/.test(fs.readFileSync('src/' + f, 'utf8')));
+// no menu or question of Windows: they are ours (src/menus.js, src/ui/ask.js); choosing a file or a folder stays with Windows.
+// The one menu there is, in commands.js, is where Windows looks the shortcuts up; it is never drawn (tests/shortcuts.mjs: "Alt")
+const drawn = /buildFromTemplate|showMessageBox|showErrorBox|(?<![.\w])(confirm|alert|prompt)\(/, looked = /(?<!host\.menus)\.popup\(|setApplicationMenu\((?!null)|setMenuBarVisibility\((?!false)|autoHideMenuBar = true|showMessageBox|showErrorBox|(?<![.\w])(confirm|alert|prompt)\(/;
+const theirs = fs.readdirSync('src', { recursive: true }).map(f => String(f).replaceAll('\\', '/')).filter(f => f.endsWith('.js') && !f.startsWith('vendor/')).filter(f => (f === 'commands.js' ? looked : drawn).test(fs.readFileSync('src/' + f, 'utf8')));
 ok('no menu and no question of Windows is left', !theirs.length, theirs.join());
 // the words: one spelling and one name for one thing, "…" and not three dots, no Arabic in the English text
 const said = fs.readdirSync('src', { recursive: true }).map(f => 'src/' + String(f).replaceAll('\\', '/')).filter(f => /\.(js|html)$/.test(f) && !f.includes('/vendor/') && !f.endsWith('trword.js')), word = [];

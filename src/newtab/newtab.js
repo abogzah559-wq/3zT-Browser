@@ -39,7 +39,7 @@ const en = () => S.lang==='en';
 
 const cv = $('c'), ctx = cv.getContext('2d');
 let W, H, raf, items = [], shooters = [], away = false;   // away: nobody is at the computer (the end of this file)
-function resize(){ W = cv.width = innerWidth; H = cv.height = innerHeight; init(); }
+function resize(){ if (!CANVAS.includes(S.theme)) return; W = cv.width = innerWidth; H = cv.height = innerHeight; init(); }   // (asking for the size lays the whole page out)
 addEventListener('resize', resize);
 
 function init(){
@@ -115,7 +115,7 @@ function show(){
   $('search').style.display = S.searchOn ? '' : 'none';
   const shown = ['clock','date','search'].filter(id => $(id).style.display!=='none'); for (const id of shown) $(id).classList.toggle('last', id===shown.at(-1));
   extraApply();   // (it measures what is shown)
-  if (CANVAS.includes(S.theme)){ init(); frame(); if (away || document.hidden) cancelAnimationFrame(raf); }
+  if (CANVAS.includes(S.theme)){ resize(); frame(); if (away || document.hidden) cancelAnimationFrame(raf); }
   fillPanel();
 }
 
@@ -273,9 +273,9 @@ $('q').addEventListener('keydown',e=>{
   } else if(e.key==='Enter'&&!e.ctrlKey&&!e.metaKey&&sugSel>=0){ e.preventDefault(); go(sugItems[sugSel].t); }
 });
 
-function tick(){const d=new Date(),p=n=>String(n).padStart(2,'0');let h=d.getHours();if(!S.h24)h=h%12||12;
+function tick(later){const d=new Date(),p=n=>String(n).padStart(2,'0');let h=d.getHours();if(!S.h24)h=h%12||12;
   const text=[(S.h24?p(h):h)+':'+p(d.getMinutes()),d.toLocaleDateString(en()?'en-GB':'ar-SA-u-ca-gregory-nu-latn',{weekday:'long',day:'numeric',month:'long'})];
-  if(text[0]!==$('clock').textContent||text[1]!==$('date').textContent){ $('clock').textContent=text[0]; $('date').textContent=text[1]; place(); }}
+  if(text[0]!==$('clock').textContent||text[1]!==$('date').textContent){ $('clock').textContent=text[0]; $('date').textContent=text[1]; if(!later) place(); }}
 /* Where the ink of the clock and the date really is, for newtab.css: a font says how tall its capitals are, but not how far
    the digits and the Arabic letters of today's text go around them, nor how much air is beside the first and the last one.
    Every system rounds letters its own way, so the text is drawn once, unseen, and its edges are looked for. Asked again only
@@ -366,12 +366,13 @@ function applyFonts(){
 const norm=u=>{ try{ const x=new URL(u); return x.origin+x.pathname.replace(/\/$/,'')+x.search; }catch(e){ return u; } };
 const bare=u=>String(u).replace(/^([^?#]*?)\/(#|$)/,'$1$2');   // (whole; a.b/ is a.b)
 const isHidden=u=>S.hidden.includes(norm(u));
-/* icons: the browser gives us Chrome's own icons (and icons of sites you visited); otherwise ask Google's icon service */
+/* icons: the browser gives us Chrome's own icons (and icons of sites you visited); otherwise ask Google's icon service
+   (for this once: the browser keeps what it says, src/icons.js) */
 let favMap={};
 const fav=u=>favMap[u]||'https://www.google.com/s2/favicons?sz=64&domain_url='+encodeURIComponent(u);
 async function loadFavs(node){ const urls=[]; (function walk(n){ for(const c of (n&&n.children)||[]){ if(c.url) urls.push(c.url); if(c.children) walk(c); } })(node);
   for(const m of S.mine) urls.push(m.url);
-  try{ favMap=(await tzt.favicons(urls))||{}; }catch(e){ favMap={}; } }
+  return (await tzt.favicons(urls).catch(()=>0))||{}; }
 /* ✕: the shortcut is gone for good, and its bookmark with it, wherever it is in the folders (the star goes out).
    The note offers it back: the browser puts the bookmarks in their place, and this page what it keeps itself */
 async function gone(urls,change,text){
@@ -381,9 +382,9 @@ async function gone(urls,change,text){
 const back=was=>{ Object.assign(S,was); save(); loadTiles(true); };
 const removeUrl=u=>gone([u],()=>{ S.mine=S.mine.filter(m=>bare(m.url)!==bare(u)); });
 function tile(title,url,fn,glyph,removable){
-  const a=document.createElement('a'); a.className='tile'; a.href=url||'#';
+  const a=document.createElement('a'); a.className='tile'; a.href=url||'#'; a.url=url;
   const i=document.createElement('i');
-  if(url){const im=document.createElement('img');im.src=fav(url);im.alt='';im.draggable=false;
+  if(url){const im=document.createElement('img');im.decoding='sync'; if(box.childElementCount*(S.tileSize+2)<screen.width) im.src=fav(url); else painted.then(()=>{ im.src=fav(url); });im.alt='';im.draggable=false;
     /* icon could not load (offline, blocked): show the site's first letter instead */
     im.onerror=()=>{ let h=''; try{ h=new URL(url).hostname.replace(/^www\./,''); }catch(e){} i.textContent=(title||h||'?').trim().charAt(0).toUpperCase(); i.classList.add('letter'); };
     i.appendChild(im);} else i.textContent=glyph;
@@ -435,35 +436,31 @@ function showBM(node,stack){
     else { box.append(tile(c.title,null,()=>showBM(c,[...stack,node]),'📁')); n++; } }
   orderTiles();
 }
-async function sourceList(){
-  try{
-    if(S.src==='bm'){ const bar=await tzt.getBookmarks(); await loadFavs(bar);
-      return {node:bar,list:(bar.children||[]).filter(c=>c.url).map(c=>({title:c.title,url:c.url}))}; }
-  }catch(e){}
-  return [];
-}
 /* renderTiles = cheap (no browser calls, no panel list): used while dragging the count slider */
-let srcCache=null, tseq=0;
-function syncCount(r){ const el=$('maxTiles'); const total=r&&r.node?(r.node.children||[]).length:(Array.isArray(r)?r.length:0);
-  el.max=Math.max(1,total); el.value=Math.min(S.maxTiles,+el.max); }
-function renderTiles(r){
-  box.innerHTML='';
-  if(S.src==='bm'&&r.node){ showBM(r.node,[]); return; }
-  const list=Array.isArray(r)?r:[];
-  S.mine.forEach(m=>box.append(tile(m.title,m.url)));
-  list.filter(x=>!isHidden(x.url)).slice(0,S.maxTiles).forEach(x=>box.append(tile(x.title,x.url)));
-  orderTiles();
-}
-/* stay: in the folder that is open */
-async function loadTiles(stay){
-  const my=++tseq; buildList();
-  if(S.src==='off'){ box.innerHTML=''; srcCache=null; return; }
-  const r=await sourceList(); if(my!==tseq) return;
+let srcCache=null, tseq=0, drawn='';
+const renderTiles=bar=>showBM(bar,[]);
+/* the row, from the bookmarks and the icons there are. stay: in the folder that is open. Nothing is touched when nothing changed */
+function draw(bar,icons,stay){
+  const was=favMap, key=JSON.stringify([bar,S.mine,S.hidden,S.order,S.maxTiles,S.lang]); favMap=icons; srcCache=bar;
+  if(key===drawn&&(stay||!bmStack.length)&&!box.querySelector('.letter')&&[...box.children].every(t=>was[t.url]===icons[t.url])) return;
   // (two folders may have one name: the first or the second of them)
   const named=(n,t)=>(n.children||[]).filter(c=>c.children&&c.title===t), way=[...bmStack,bmNode];
   const open=stay&&bmStack.length?way.slice(1).map((n,i)=>[n.title,named(way[i],n.title).indexOf(n)]):[];
-  srcCache=r; syncCount(r); renderTiles(r);
+  drawn=key; $('maxTiles').max=Math.max(1,(bar.children||[]).length); $('maxTiles').value=S.maxTiles; renderTiles(bar);
   for(const [name,i] of open){ const c=named(bmNode,name)[i]; if(!c) break; showBM(c,[...bmStack,bmNode]); }
+}
+async function loadTiles(stay){
+  const my=++tseq; buildList();
+  if(S.src==='off'){ box.innerHTML=''; srcCache=null; drawn=''; return; }
+  const bar=(await tzt.getBookmarks().catch(()=>0))||{children:[]}, icons=await loadFavs(bar); if(my===tseq) draw(bar,icons,stay);
+}
+/* the first picture has the shortcuts in it, with their icons and in their place: these are here already, the rest (the icons
+   inside the folders) comes after it. An icon that is still being loaded is waited for, a moment at most */
+function firstTiles(){
+  const f=S.src!=='off'&&tzt.first; if(!f) return loadTiles();
+  R.setProperty('--strip',f[1]+'px'); buildList(); draw(...JSON.parse(f[0])); painted.then(()=>loadTiles(true));
+  const late=[...box.querySelectorAll('img[src^=data]')].filter(i=>!i.complete), b=document.body.style; if(!late.length) return;
+  b.visibility='hidden'; Promise.race([Promise.all(late.map(i=>i.decode().catch(()=>{}))),new Promise(r=>setTimeout(r,150))]).then(()=>{ b.visibility=''; });
 }
 /* what ✕ had only hidden, before it deleted: it stays hidden until one of these two is pressed */
 function buildList(){
@@ -486,12 +483,12 @@ function extraApply(){
   $('h24').checked=S.h24; $('dimR').value=S.dim; $('src').value=S.src;
   $('maxTiles').value=S.maxTiles; $('tileSize').value=S.tileSize; $('names').checked=S.names; $('fontName').value=S.fontName;
   box.classList.toggle('names',S.names);
-  setLang(); applyFonts(); cssVars();
+  applyFonts(); setLang(true); cssVars();   // (the clock and the date are measured once, at the end)
   const kind=S.theme==='media'?'media':S.theme==='anime'?'anime':null;
   $('bgm').style.display=kind?'block':'none';
   if(kind&&shownMedia!==kind){ shownMedia=kind; showMedia(kind); }
   if(!kind&&shownMedia){ shownMedia=null; film=''; still(); bgv.removeAttribute('src'); bgv.load(); }
-  if(S.src!==lastSrc){ lastSrc=S.src; loadTiles(); }
+  if(S.src!==lastSrc){ const was=lastSrc; lastSrc=S.src; if(was) loadTiles(); else firstTiles(); }
 }
 /* sliders: only touch what changed (one update per frame, save a moment later) instead of rebuilding the whole page */
 let _saveT=0; const saveSoon=()=>{ clearTimeout(_saveT); _saveT=setTimeout(save,250); };
@@ -534,13 +531,13 @@ function fillPanel(){
   const w=document.createTreeWalker($('panel'),NodeFilter.SHOW_TEXT);
   for(let n;n=w.nextNode();){ if(n.parentNode.closest('#themes,.fontSel,#scOld'))continue; if(!n.nodeValue.trim())continue; if(n._ar===undefined)n._ar=n.nodeValue; const a=n._ar.trim(); n.nodeValue=en()?n._ar.replace(a,EN[a]||a):n._ar; }
 }
-function setLang(){
+function setLang(later){
   $('panel').dir=en()?'ltr':'rtl'; updPh();
   const to=AI[S.aiDest].name; $('ai').textContent='✦ '+to; $('ai').title=en()?`Ask ${to} (Ctrl+Enter)`:`اسأل ${to} (Ctrl+Enter)`;
   $('aiMore').title=en()?'Where the AI button goes':'وجهة زر الـ AI'; $('aiMore').setAttribute('aria-label',$('aiMore').title); showAiMenu(false);
   $('fontName').placeholder='Segoe UI';
   document.title=en()?'New tab':'تبويب جديد';
-  document.documentElement.lang=S.lang; document.documentElement.dir=en()?'ltr':'rtl'; tick();
+  document.documentElement.lang=S.lang; document.documentElement.dir=en()?'ltr':'rtl'; tick(later);
 }
 $('lang').onchange=e=>{S.lang=e.target.value;try{tzt.setLang(S.lang);}catch(err){}apply();if(S.src!=='off')loadTiles();};
 /* the new tab pages share their settings: what another one has written is taken over
@@ -553,7 +550,7 @@ addEventListener('storage',e=>{ if(e.key!=='ntp'||!e.newValue) return; S=JSON.pa
 try{ tzt.onLang(l=>{ if(l!==S.lang){ S.lang=l; apply(); } }); }catch(e){}
 $('dateOn').onchange=e=>{S.dateOn=e.target.checked;apply();};
 
-resize(); apply();
+apply();
 /* ---- one-time import of the Black Chrome look from Chrome ---- */
 function forgetFont(){ userFontLoaded=false; try{ document.fonts.forEach(ff=>{ if(ff.family==='TztUserFont') document.fonts.delete(ff); }); }catch(err){} }
 function syncPanel(){
@@ -570,7 +567,7 @@ async function takeImport(){
   const lang=S.lang;
   S=Object.assign({},DEF,imp.settings,{shiftX:0,shiftY:0,lang});
   for(const k in DEF) if(S[k]===undefined) S[k]=Array.isArray(DEF[k])?[]:DEF[k];
-  shownMedia=null; lastSrc=null; save(); syncPanel(); resize(); apply(); tick();
+  shownMedia=null; lastSrc=null; save(); syncPanel(); apply();
 }
 takeImport();
 /* a new tab nobody looks at stops its video and its moving background: it is hidden, or for a minute nobody has touched
@@ -586,13 +583,14 @@ function rest(){
    that is scaled again looks different from the video.) */
 async function putAway(){
   if(!film||!bgv.getAttribute('src')||bgv.readyState<2) return;
-  const src=film, W=bgv.videoWidth, H=bgv.videoHeight, by=Math.min(1,Math.max(innerWidth/W,innerHeight/H)*devicePixelRatio); let from=bgv, f;
+  const src=film, W=bgv.videoWidth, H=bgv.videoHeight, by=Math.min(1,Math.max(innerWidth/W,innerHeight/H)*devicePixelRatio); let from=bgv, f, bytes;
   try{
     f=new VideoFrame(bgv); const v=f.visibleRect;
-    if(v.width===W&&v.height===H&&!f.rotation&&!f.flip){ const bytes=new Uint8ClampedArray(W*H*4); await f.copyTo(bytes,{format:'RGBA'}); from=new ImageData(bytes,W,H); }
+    if(v.width===W&&v.height===H&&!f.rotation&&!f.flip){ bytes=new Uint8ClampedArray(W*H*4); await f.copyTo(bytes,{format:'RGBA'}); from=new ImageData(bytes,W,H); }
   }catch(e){} finally{ if(f) f.close(); }
   if(!bgv.getAttribute('src')) return;
   const b=await createImageBitmap(from,{resizeWidth:Math.round(W*by),resizeHeight:Math.round(H*by),resizeQuality:'low'});
+  if(bytes) bytes.buffer.transfer(0);   // (12 MB, given back now: a page that rests does not tidy up by itself for long)
   if(film===src&&bgv.paused&&(away||document.hidden)){
     shot.width=b.width; shot.height=b.height; shot.getContext('2d',{alpha:false}).drawImage(b,0,0);
     shot.style.display='block'; stood=bgv.currentTime; bgv.removeAttribute('src'); bgv.load();

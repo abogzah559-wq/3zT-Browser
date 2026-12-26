@@ -171,7 +171,14 @@ if (WEB && !(SUB && CAPTCHA_FRAME)) {
 } else if (readerPage) {
   contextBridge.exposeInMainWorld('tzt', { readerGet: k => ipcRenderer.invoke('reader:get', String(k || '').slice(0, 64)) });
 } else if (internal) {
+  // what the new tab page shows in its first picture, asked for before the page is read: a picture is loaded beside the page, so those of the shortcuts start here
+  let first = null;
+  if (/\/newtab\.html$/.test(location.pathname)) try {
+    first = ipcRenderer.sendSync('ntp:first', (JSON.parse(localStorage.getItem('ntp') || '{}').mine || []).map(m => m.url));
+    const pics = Object.values(JSON.parse(first[0])[1]).slice(0, innerWidth / 30).map(d => Object.assign(new Image(), { src: d })); setTimeout(() => { pics.length = 0; }, 3000);
+  } catch (e) {}
   contextBridge.exposeInMainWorld('tzt', {
+    first,
     getBookmarks: () => ipcRenderer.invoke('bm:get'),
     removeBookmarks: urls => ipcRenderer.invoke('bm:remove', urls),   // the new tab page alone; a number, for the note
     onBookmarks: fn => ipcRenderer.on('bookmarks', () => fn()),

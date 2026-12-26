@@ -14,11 +14,11 @@ import { freshProfile } from './browser.mjs';
 const EXTENSIONS = ['eimadpbcbfnmbkopoojfekhnkhdbieeh', 'ddkjiahejlhfcafbddmgiahcphecmpfh'];
 const DAY = 86400000, NOW = Date.UTC(2026, 0, 1);   // (a fixed date, so the files are the same every time)
 
-function random(seed) { return () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+export function random(seed) { return () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 const WORDS = 'news video sport market travel recipe music weather الأخبار مباراة وصفة سفر سوق طقس كتاب صور laptop review guide forum release notes'.split(' ');
 
 /* a 32x32 PNG of coloured noise (about 3 KB, like a detailed site icon) */
-function icon(rnd) {
+export function icon(rnd) {
   const raw = Buffer.alloc(32 * (1 + 32 * 3)); for (let i = 0; i < raw.length; i++) raw[i] = i % 97 ? rnd() * 256 : 0;
   const chunk = (type, data) => { const b = Buffer.concat([Buffer.from(type), data]), len = Buffer.alloc(4), crc = Buffer.alloc(4); len.writeUInt32BE(data.length); crc.writeUInt32BE(zlib.crc32(b)); return Buffer.concat([len, b, crc]); };
   const head = Buffer.from([0, 0, 0, 32, 0, 0, 0, 32, 8, 2, 0, 0, 0]);

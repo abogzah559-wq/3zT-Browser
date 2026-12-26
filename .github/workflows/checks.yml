@@ -44,6 +44,7 @@ jobs:
       - run: node tests/adblock.mjs
       - run: node tests/crx.mjs
       - run: node tests/history.mjs
+      - run: node tests/icons.mjs
       - run: node tests/media-tools.mjs
       - name: One look for every interface (colours, corners, times and sizes of text from tokens.css alone)
         run: |
@@ -196,6 +197,22 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: shortcuts, path: tests/out/ }
+
+  firsttiles:
+    name: The bookmarks and their icons in the first picture
+    needs: static
+    if: needs.static.outputs.groups != '[]'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/electron
+      - env:
+          TZT_PROFILE: ${{ runner.temp }}\profile
+        run: node tests/firsttiles.mjs .
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: firsttiles, path: tests/out/ }
 
   layout:
     name: The TikTok layout while the window changes size

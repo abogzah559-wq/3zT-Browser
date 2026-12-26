@@ -87,7 +87,7 @@ if (process.env.TZT_PROBE_PAGES) {
       const copy = path.join(process.env.TZT_PROFILE, 'probe-preload.js');
       fs.mkdirSync(path.dirname(copy), { recursive: true });
       preloadBytes = fs.statSync(p).size;
-      fs.writeFileSync(copy, PRELOAD.replace(/\n/g, ' ') + fs.readFileSync(p, 'utf8') + '\n;__probe.endMs = performance.now() - __probe.t0;');
+      fs.writeFileSync(copy, PRELOAD.replace(/\n/g, ' ') + (process.env.TZT_PROBE_FIRST || '') + fs.readFileSync(p, 'utf8') + '\n;__probe.endMs = performance.now() - __probe.t0;');
       o = { ...o, webPreferences: { ...o.webPreferences, preload: copy } };
     }
     return new electron.WebContentsView(o);
@@ -146,7 +146,7 @@ const DO = {
   windows: () => ({ windows: BaseWindow.getAllWindows().map(w => ({ visible: w.isVisible(), bounds: w.getBounds(), title: w.getTitle() })), contents: webContents.getAllWebContents().map(w => ({ type: w.getType(), pid: w.getOSProcessId(), url: w.getURL().slice(0, 160) })) }),
   choose: q => { choose.open = q.get('open') || ''; choose.save = q.get('save') || ''; return {}; },
   // every window and page as it is now, and what the system was asked for
-  state: () => ({ asked, windows: BaseWindow.getAllWindows().filter(w => w.isVisible() || w.isMinimized()).map(w => ({ id: w.id, bounds: w.getBounds(), full: w.isFullScreen(), max: w.isMaximized(), min: w.isMinimized(), focused: w.isFocused() })),
+  state: () => ({ asked, windows: BaseWindow.getAllWindows().filter(w => w.isVisible() || w.isMinimized()).map(w => ({ id: w.id, bounds: w.getBounds(), full: w.isFullScreen(), max: w.isMaximized(), min: w.isMinimized(), focused: w.isFocused(), top: w.getContentBounds().y - w.getBounds().y, menu: w.isMenuBarVisible() })),
     pages: webContents.getAllWebContents().map(w => ({ id: w.id, url: w.getURL(), zoom: Math.round(100 * w.getZoomFactor()), tools: w.isDevToolsOpened(), focused: w.isFocused(), loading: w.isLoading() })) }),
   // the browser's window put away, or another one over all of it (on=0: gone again)
   minimise: q => { const w = BaseWindow.getAllWindows().find(x => x.isVisible() || x.isMinimized()); if (q.get('on') === '0') { w.restore(); w.focus(); } else w.minimize(); return {}; },
