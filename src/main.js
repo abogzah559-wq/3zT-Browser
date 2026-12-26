@@ -233,7 +233,7 @@ class Win {
       this.releaseTab(t); target.adoptTab(t, index); this.win.close(); target.win.focus(); saveSessionSoon();
     });
     for (const ev of ['maximize', 'unmaximize', 'enter-full-screen']) w.on(ev, () => { if (ev !== 'enter-full-screen') this.max = ev === 'maximize'; this.layout(); this.pushState(); });
-    w.on('leave-full-screen', () => { this.htmlFs = false; this.layout(); this.pushState(); });
+    w.on('leave-full-screen', () => { const t = this.tab(this.htmlFs); this.htmlFs = this.f11 = false; if (t) leaveWhole(t); this.layout(); this.pushState(); });
     w.on('close', e => {
       if (quitting) return;
       const go = this.sure ? [] : [...this.tabs, ...SMALL.going(this)];
@@ -317,7 +317,7 @@ class Win {
       private: this.private,
       activeId: this.activeId,
       pipHere: !!(t && t.pip),
-      url: shownUrl(url),
+      url: shownUrl(t && t.want || url),   // (what is on its way)
       isNewtab: isNewtab(url),
       isWeb: /^https?:/i.test(url),
       translated: /\.translate\.goog$/i.test(hostOf(url)) || !!(t && t.translateSite && t.translateSite === siteOfUrl(url)),
@@ -326,7 +326,7 @@ class Win {
       canGoForward: !!(wc && wc.navigationHistory.canGoForward()),
       bookmarked: !!(url && /^https?:/i.test(url) && BM.has(url)),
       buttons: winLook(this.win),
-      fullscreen: this.win.isFullScreen(), alone: this.htmlFs,
+      fullscreen: this.win.isFullScreen(), alone: !!this.htmlFs,
       lang: settings.data.lang,
       memorySaverMin: settings.data.memorySaverMin,
       restoreTabs: settings.data.restoreTabs,
@@ -364,7 +364,7 @@ class Win {
     else if (opts.fromOpener) { tab.openedByPage = true; makeView(tab, opts.fromOpener); }   // Chromium loads it itself (POST, Referer, opener)
     else { makeView(tab); loadInto(tab, tab.url); }
     this.insertTab(tab, opts);
-    if (opts.activate !== false) this.activate(tab.id); else this.pushState();
+    if (opts.activate !== false) { if (opts.after && opts.after === this.activeId) tab.parent = opts.after; this.activate(tab.id); } else this.pushState();
     saveSessionSoon();
     return tab;
   }
@@ -382,6 +382,7 @@ class Win {
   activate(id) {
     const t = this.tab(id); if (!t) return;
     const prev = this.active();
+    if (prev && prev !== t) { this.endWhole(prev); if (t.parent !== prev.id) for (const x of this.tabs) x.parent = 0; }
     if (prev && prev.view && prev !== t) { try { this.win.contentView.removeChildView(prev.view); } catch (e) {} prev.lastActive = Date.now(); }
     this.activeId = id;
     closeExtPopup();
@@ -393,6 +394,12 @@ class Win {
     this.pushState(); saveSessionSoon(); perms.show(this);   // (its page may have a question that waits)
   }
 
+  /* its page had the whole screen: not any more, and the window is as it was before (F11) */
+  endWhole(tab) {
+    if (this.htmlFs !== tab.id) return;
+    this.htmlFs = false; leaveWhole(tab); this.win.setFullScreen(!!this.f11); this.layout(); this.pushState();
+  }
+
   /* take a tab out of this window without destroying it (it is moving to another window) */
   releaseTab(tab) {
     const i = this.tabs.indexOf(tab); if (i < 0) return;
@@ -400,9 +407,9 @@ class Win {
     this.tabs.splice(i, 1);
     if (tab.view) { try { this.win.contentView.removeChildView(tab.view); } catch (e) {} }
     if (this.activeId === tab.id) {
-      if (this.htmlFs) { this.htmlFs = false; this.win.setFullScreen(false); }   // (it had the whole screen)
+      this.endWhole(tab);
       this.activeId = null;
-      const next = this.tabs[i] || this.tabs[i - 1];
+      const next = this.tab(tab.parent) || this.tabs[i] || this.tabs[i - 1];   // (a link's tab, closed right away: back to the page with the link)
       if (next) this.activate(next.id);
     }
     this.pushState();
@@ -474,6 +481,7 @@ async function openExternalAsk(tab, url) {
 }
 
 /* ---------- tab views ---------- */
+const leaveWhole = t => { if (t.view && !t.view.webContents.isDestroyed()) t.view.webContents.executeJavaScript('document.fullscreenElement && document.exitFullscreen()').catch(() => {}); };
 function destroyView(view) { view.ended = true; try { if (!view.webContents.isDestroyed()) view.webContents.close(); } catch (e) {} }
 
 /* fromOpener: the options Chromium hands over for a window.open / target=_blank page (keeps its opener and request) */
@@ -541,10 +549,13 @@ function makeView(tab, fromOpener) {
   doors(tab, wc); ASKS.watch(wc);
   const upd = () => tab.win.pushState();
   wc.on('did-start-loading', () => { tab.loading = true; upd(); });
-  wc.on('did-stop-loading', () => { tab.loading = false; upd(); });
+  wc.on('did-stop-loading', () => {
+    tab.loading = !!tab.waiting; if (!tab.waiting && !wc.isLoading()) { tab.want = ''; tab.empty = !tab.committed && !tab.failed; }   // (what did not come, a file or an empty answer, is not where the tab is)
+    upd();
+  });
   wc.on('page-title-updated', (e, title) => {
     if (tab.failed) return;   // (that of the page that says so: the tab has its name, and in the history the page keeps its own)
-    tab.title = title; upd();
+    tab.title = title; tab.titled = true; upd();
     if (tab.win.private) return;
     history.retitle(tab.url, title);
   });
@@ -554,18 +565,24 @@ function makeView(tab, fromOpener) {
     upd();
     const at = tab.url; if (!tab.win.private) ICONS.visited(at, u, x => wc.session.fetch(x, { headers: REQ.hintsFor(x) })).then(i => { if (i && hostOf(tab.url) === hostOf(at)) { tab.favicon = i; if (tab.win) tab.win.pushState(); } }, () => {});
   });
+  const at = url => {
+    const was = isNewtab(tab.url); tab.url = url; tab.trail = undefined;
+    view.setBackgroundColor(isNewtab(url) ? '#000000' : PAGE_BG);
+    if (was !== isNewtab(url) && tab.id === tab.win.activeId) tab.win.layout();
+  };
+  // a new document: it reports its own videos / article and title again
+  const fresh = failed => { tab.want = ''; tab.failed = failed; tab.mediaSeen = false; tab.readerable = false; tab.capture = false; tab.titled = false; tab.navSeq = (tab.navSeq || 0) + 1; };
+  /* the title Chromium has for it, or none when that is only its address (last: it has been read, and named none) */
+  const entitle = last => { const s = wc.getTitle(), is = !!s && !isInternal(tab.url) && ![s, 'http://' + s].some(x => URL.canParse(x) && new URL(x).href === tab.url); if (is || last) tab.title = is ? s : ''; };
   const nav = (e, url, inPage) => {
     if (url && url !== 'about:blank') tab.committed = true;
     if (wc.getURL() === 'view-source:' + url) url = wc.getURL();   // (the event leaves that out)
-    if (!inPage) { tab.failed = false; tab.mediaSeen = false; tab.readerable = false; tab.capture = false; tab.navSeq = (tab.navSeq || 0) + 1; }   // a new document: it reports its own videos / article again
+    if (!inPage) fresh(false);
     tab.media = knownMediaPage(url);
-    const wasFlush = isNewtab(tab.url);
-    tab.url = url; tab.trail = undefined;
-    view.setBackgroundColor(isNewtab(url) ? '#000000' : PAGE_BG);
+    at(url); if (!inPage) entitle(false);
     if (isInternal(url)) { tab.favicon = ''; tab.title = ''; }
     else tab.favicon = cachedFavicon(isReader(url) ? readerSrc(url) : url) || '';
     if (!tab.win.private) history.add(url, wc.getTitle());
-    if (wasFlush !== isNewtab(url) && tab.id === tab.win.activeId) tab.win.layout();
     upd(); saveSessionSoon();
   };
   wc.on('did-navigate', (e, url) => nav(e, url, false));   // (its third argument is the HTTP status, not "same page")
@@ -580,7 +597,10 @@ function makeView(tab, fromOpener) {
     popHop(d);
     if (d.isMainFrame && !d.isSameDocument) { tab.blocked = 0; tab.permDenied = null; cancelPermissionsOf(tab); tab.win.pushState(); }
   });
-  wc.on('dom-ready', () => { if (isNewtab(tab.url)) wc.send('strip', overNewtab(tab.win)); tab.siteFontKey = null; applySiteFont(tab); translateOnLoad(tab); });
+  wc.on('dom-ready', () => {
+    if (!tab.titled && !tab.failed) { entitle(true); upd(); }   // (Chromium says nothing of a title that stayed the same, or of a page without one)
+    if (isNewtab(tab.url)) wc.send('strip', overNewtab(tab.win)); tab.siteFontKey = null; applySiteFont(tab); translateOnLoad(tab);
+  });
   wc.on('did-navigate-in-page', (e, url, isMain) => { if (isMain) nav(e, url, true); });
   wc.on('audio-state-changed', upd);
   wc.on('context-menu', (e, p) => { for (const k of ['linkURL', 'srcURL']) p[k] = DISK.open(p[k], wc.getURL()); MENUS.page(tab, p); });
@@ -589,12 +609,12 @@ function makeView(tab, fromOpener) {
   COMMANDS.wheel(wc, () => tab.win);
   wc.on('did-create-window', win => SMALL.add(win, tab));
   wc.on('found-in-page', (e, r) => { const w = tab.win; if (w.ui && !w.ui.webContents.isDestroyed()) w.ui.webContents.send('found', { active: r.activeMatchOrdinal, matches: r.matches }); });
-  wc.on('enter-html-full-screen', () => { if (tab.pip) return; const w = tab.win; w.htmlFs = true; w.win.setFullScreen(true); w.layout(); w.pushState(); });
-  wc.on('leave-html-full-screen', () => { const w = tab.win; w.htmlFs = false; w.win.setFullScreen(false); w.layout(); w.pushState(); });
+  wc.on('enter-html-full-screen', () => { if (tab.pip) return; const w = tab.win; if (tab.id !== w.activeId) return leaveWhole(tab); w.htmlFs = tab.id; w.win.setFullScreen(true); w.layout(); w.pushState(); });
+  wc.on('leave-html-full-screen', () => tab.win.endWhole(tab));
   wc.on('render-process-gone', (e, d) => { if (d.reason !== 'clean-exit') { tab.title = T('تعطلت الصفحة، حدّثها', 'Page crashed, reload it'); upd(); } });
   wc.on('did-fail-load', (e, code, desc, url, isMain) => {
     if (!isMain || code === -3 || !desc) return;   // (without a description: the page is there, only the rest of it did not come)
-    tab.failed = true; tab.title = T('تعذّر فتح الصفحة', 'Could not open page'); upd(); require('./failed')(wc, code, desc, url);
+    fresh(true); tab.media = false; at(url); tab.favicon = cachedFavicon(url) || ''; tab.title = T('تعذّر فتح الصفحة', 'Could not open page'); upd(); saveSessionSoon(); require('./failed')(wc, code, desc, url);
   });
   tab.view = view;
   tab.discarded = false;
@@ -606,8 +626,7 @@ const PAGES = [[isNewtab, NEWTAB_FILE], [isHistory, HISTORY_FILE], [isTasks, TAS
 const likes = w => wins.filter(x => !x.win.isDestroyed() && x.private === w.private).length, overNewtab = w => (w.tabs.length > 1 || likes(w) > 1 ? 96 : 56);
 function loadInto(tab, url) {
   const view = tab.view, wc = view.webContents, own = PAGES.find(([is]) => is(url));
-  view.setBackgroundColor(isNewtab(url) ? '#000000' : PAGE_BG);
-  tab.waiting = '';
+  tab.want = url; tab.waiting = '';
   if (own || webOpen || isReader(url)) SLEEP.wake(tab, wc, () => (own ? wc.loadFile(own[1]) : wc.loadURL(url)).catch(() => {}));
   else {
     tab.waiting = url; tab.loading = true; askWeb();
@@ -1635,7 +1654,7 @@ function setupIpc() {
     w.findText = a.text;   // F3 / Ctrl+G find the next one
     wc.findInPage(a.text, { forward: a.forward !== false, findNext: !a.next });   // (Electron's findNext: a new search)
   });
-  ipcMain.on('find:stop', e => { const w = uiWin(e); if (w) w.findText = ''; const t = w && w.active(); if (t && t.view) t.view.webContents.stopFindInPage('clearSelection'); });
+  ipcMain.on('find:stop', (e, id) => { const w = uiWin(e); if (w) w.findText = ''; const t = w && (id ? w.tab(+id) : w.active()); if (t && t.view) t.view.webContents.stopFindInPage('clearSelection'); });
 
   const SWITCHES = new Set(['sponsorBlock', 'ytMaxQuality', 'ytDislikes', 'cookiePopups', 'hqVideo', 'socialView', 'twitchAds', 'restoreTabs', 'hwAccel', 'darkPages', 'adblock', 'ytAds', 'dlAsk', 'passkeys', 'cleanLinks', 'fpProtect', 'reader']);
   ipcMain.on('set', (e, key, val) => {
@@ -1683,7 +1702,6 @@ function setupIpc() {
   ipcMain.on('ext:options', (e, url) => { const w = uiWin(e); if (w && /^chrome-extension:\/\//.test(url)) w.createTab(url); });
 
   NOTES.setup({ windowOf: e => uiWin(e), tabOf: e => (internalPage(e) ? tabOfWc(e.sender) : null), restore: id => BM.restore(id), newtabs });
-  ipcMain.handle('bm:import', e => (uiWin(e) ? importChromeBookmarks() : 0));
   ipcMain.handle('bm:remove', async (e, urls) => { if (!newtabPage(e) || !Array.isArray(urls)) return 0; await bookmarks.ready; return BM.remove(urls.map(String)); });
   ipcMain.handle('bm:get', async e => { await bookmarks.ready; return internalPage(e) || uiWin(e) ? bookmarks.data : { children: [] }; });
   ipcMain.on('ntp:first', (e, urls) => { const t = newtabPage(e) && tabOfWc(e.sender); e.returnValue = t && Array.isArray(urls) ? [ICONS.first(urls.map(String)), overNewtab(t.win)] : null; });
