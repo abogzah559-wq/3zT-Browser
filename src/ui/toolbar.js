@@ -47,7 +47,7 @@ try { placeButtons(JSON.parse(new URLSearchParams(location.search).get('look')))
 
 /* ---------- what the main process says, as it changes (uistate.js); S has all of it ---------- */
 const tabOf = new Map();   // id -> what is known of a tab
-ui.on('tabs:patch', p => { const t = tabOf.get(p.id); if (!t) tabOf.set(p.id, p); else { Object.assign(t, p); drawTab(t); if ('pinned' in p) sizeTabs(); } });
+ui.on('tabs:patch', p => { const t = tabOf.get(p.id); if (!t) tabOf.set(p.id, p); else { Object.assign(t, p); drawTab(t); if ('pinned' in p) sizeTabs(); if ('url' in p) t.typed = ''; } });   // (typed: in the address, before you left it)
 ui.on('tabs:order', ids => {
   S.tabs = ids.map(id => tabOf.get(id));
   for (const id of tabOf.keys()) if (!ids.includes(id)) tabOf.delete(id);
@@ -55,10 +55,14 @@ ui.on('tabs:order', ids => {
   updateFull();
 });
 ui.on('counters', c => { Object.assign(S, c); if (openKind === 'shield') renderMenu('shield'); });
-let addrTab = null, addrDirty = false;   // the tab the address bar text belongs to; dirty = you typed in it
+let addrTab = null, addrDirty = false, seen = '', going = false;   // the tab the address bar text belongs to; dirty = you typed in it; seen: its address as it is shown; going: a page is on its way to where something is looked for
+/* an address for the eye: letters and digits of every language as they are. Everything else stays in its %.. form, and so does the host */
+const eye = url => { const path = url.search(/[^:/?#][/?#]/) + 1; return !path ? url : url.slice(0, path) + url.slice(path).replace(/(%[89a-f][\da-f])+/gi, s => { try { return decodeURIComponent(s).replace(/[^\p{L}\p{M}\p{N}]|\p{DI}/gu, encodeURIComponent); } catch (e) { return s; } }); };
+// (with the keyboard in it: the address itself, to be changed or copied)
+const address = () => { const a = $('addr'), to = document.activeElement === a && document.hasFocus() ? S.url : seen; addrDirty = false; if (a.value !== to) a.value = to; };
 ui.on('page:state', p => {
   const langChanged = 'lang' in p && p.lang !== S.lang, tabChanged = 'activeId' in p, was = S.activeId;
-  Object.assign(S, p);
+  Object.assign(S, p); if ('url' in p) seen = eye(S.url);
   const d = document.documentElement;
   if (d.lang !== S.lang) { d.lang = S.lang; d.dir = en() ? 'ltr' : 'rtl'; }   // (written again, it makes the page work out the look of everything in it)
   const b = document.body.classList;
@@ -82,11 +86,12 @@ ui.on('page:state', p => {
   // the same tab: what you are typing is kept, otherwise it follows the page
   const focused = document.activeElement === $('addr') && document.hasFocus();
   if (S.activeId !== addrTab) {
-    addrTab = S.activeId; addrDirty = false;
-    if (openKind === 'sug') closeDrop();
-    if ($('addr').value !== S.url) $('addr').value = S.url;
-    if (focused) $('addr').select();
-  } else if (!focused || !addrDirty) { if ($('addr').value !== S.url) { const all = focused && $('addr').selectionStart === 0 && $('addr').selectionEnd === $('addr').value.length; $('addr').value = S.url; if (all) $('addr').select(); } }
+    const left = tabOf.get(addrTab), typed = tabOf.get(S.activeId)?.typed; if (left) left.typed = addrDirty && $('addr').value;
+    addrTab = S.activeId; if (openKind === 'sug') closeDrop(); closeFind(was);
+    address(); if (typed) { $('addr').value = typed; addrDirty = true; } else if (focused) $('addr').select();
+  } else if (!addrDirty || !focused && 'url' in p) { const all = focused && $('addr').selectionStart === 0 && $('addr').selectionEnd === $('addr').value.length; address(); if (all) $('addr').select(); }
+  if ('loading' in p) going = p.loading && $('omni').classList.contains('finding');
+  if ('url' in p && going) closeFind();   // (another page came: what was looked for was in the one before)
   asks();
   $('findq').placeholder = L('ابحث في الصفحة', 'Find in page');
   if (langChanged) applyTips();
@@ -365,17 +370,17 @@ async function renderTabSearch(d) {
   d.innerHTML = `<div class="tsq">${ICO.search}<input id="tsIn" spellcheck="false" placeholder="${esc(L('ابحث في التبويبات', 'Search tabs'))}"></div><div class="tsl" id="tsList"></div>`;
   const inp = d.querySelector('#tsIn'), box = d.querySelector('#tsList'); inp.focus({ preventScroll: true });
   const all = await asked; if (openKind !== 'tabs' || !all || !box.isConnected) return;
-  let sel = 0, rows = [], later = 0;
+  let sel = 0, rows = [], later = 0; for (const x of [...all.tabs, ...all.closed]) x.eye = eye(x.url || '');
   const fav = x => x.favicon === 'app' ? '<img src="app.png" alt="">' : x.favicon ? `<img src="${esc(x.favicon)}" alt="">` : `<span class="ph"></span>`;
   const winName = x => x.here ? L('هذي النافذة', 'This window') : x.private ? L('متخفية', 'Incognito') : L('نافذة ', 'Window ') + x.winN;
   const draw = opening => {
     const q = inp.value.trim().toLowerCase();
-    const hit = x => !q || (x.title || '').toLowerCase().includes(q) || (x.url || '').toLowerCase().includes(q);
+    const hit = x => !q || (x.title || '').toLowerCase().includes(q) || (x.url || '').toLowerCase().includes(q) || x.eye.toLowerCase().includes(q);
     const open = all.tabs.filter(hit), closed = all.closed.filter(hit);
     rows = [...open.map(x => ({ x, kind: 'open' })), ...closed.map(x => ({ x, kind: 'closed' }))];
     if (sel >= rows.length) sel = Math.max(0, rows.length - 1);
     const h = []; let n = 0;
-    const row = (x, end = '') => h.push(`<button class="mi${n === sel ? ' sel' : ''}" data-n="${n++}">${fav(x)}<span class="tc"><span class="t">${esc(x.title)}</span><span class="u">${esc(x.url || '')}</span></span>${end}</button>`);
+    const row = (x, end = '') => h.push(`<button class="mi${n === sel ? ' sel' : ''}" data-n="${n++}">${fav(x)}<span class="tc"><span class="t">${esc(x.title)}</span><span class="u">${esc(x.eye)}</span></span>${end}</button>`);
     if (open.length) h.push(`<div class="hd">${L('التبويبات المفتوحة', 'Open tabs')} · ${open.length}</div>`);
     for (const x of open) row(x, x.here ? (x.active ? `<span class="tsw here">${esc(L('الحالي', 'Current'))}</span>` : '') : `<span class="tsw">${esc(winName(x))}</span>`);
     if (closed.length) h.push(`<div class="hd">${L('مقفولة مؤخراً', 'Recently closed')}</div>`);
@@ -423,6 +428,7 @@ function openDrop(kind, anchor) {
 }
 let dropAt = null, wide = innerWidth;
 function place(anchor) {
+  $('backdrop').style.clipPath = openKind === 'sug' ? 'inset(var(--strip) 0 0)' : '';   // (what is typed can be pressed while they are open)
   if (openKind === 'ctx') return;
   dropAt = anchor;
   const s = $('drop').style, sug = openKind === 'sug', box = sug && $('omni').getBoundingClientRect(),
@@ -665,15 +671,16 @@ $('drop').addEventListener('click', async e => {
 
 /* ---------- address bar + suggestions (history + Google) ---------- */
 const addr = $('addr');
-let sugItems = [], sugSel = -1, sugSeq = 0, sugT = 0, own = '';   // own: what was typed, not a suggestion
-addr.addEventListener('focus', () => { setTimeout(() => document.activeElement === addr && addr.select(), 0); });   // (selecting would take the keyboard back)
+let sugItems = [], sugSel = -1, sugSeq = 0, sugT = 0, own = '', google = [];   // own: what was typed, not a suggestion; google: what it said last
+// (selecting would take the keyboard back; and what you have typed is gone on with, not written over)
+addr.addEventListener('focus', () => { if (addrDirty) return; address(); setTimeout(() => document.activeElement === addr && addr.select(), 0); });
 // your searches show only when you click the empty bar yourself (not when a new tab puts the cursor there)
 addr.addEventListener('mousedown', () => { if (!addr.value.trim() && openKind !== 'sug') setTimeout(updateSug, 0); });
 addr.addEventListener('input', () => { clearTimeout(sugT); sugT = setTimeout(updateSug, 60); });
-addr.addEventListener('blur', () => { if (openKind === 'sug') closeDrop(); addr.value = S.url; addrDirty = false; });
+addr.addEventListener('blur', () => { if (openKind === 'sug') closeDrop(); if (!addrDirty) address(); });
 addr.addEventListener('input', () => { addrDirty = true; own = addr.value; });
 addr.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { e.preventDefault(); closeDrop(); addr.value = S.url; addrDirty = false; addr.blur(); ui.send('tab', 'focusPage'); return; }
+  if (e.key === 'Escape') { e.preventDefault(); closeDrop(); addrDirty = false; addr.blur(); ui.send('tab', 'focusPage'); return; }
   const s = openKind === 'sug' && sugItems[sugSel], n = sugItems.length;
   if (e.key === 'Enter') {   // Ctrl: www.….com; and Shift with it: in a new window; Alt: in a new tab
     e.preventDefault(); const v = s ? s.v : addr.value; go(e.ctrlKey && /^[\w-]+$/.test(v.trim()) ? `www.${v.trim()}.com` : v, e.altKey, e.ctrlKey && e.shiftKey); return;
