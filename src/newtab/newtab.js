@@ -177,7 +177,7 @@ async function runAI(t){
 async function go(t){
   t=(t||'').trim();
   if (aiMode||aiImg) return runAI(t);
-  if (t) location.href=await tzt.urlOf(t);   /* as in the address bar: an address, or a search */
+  const u=t&&await tzt.urlOf(t); if (u) location.href=u;   /* as in the address bar: an address, or a search */
 }
 $('search').onsubmit = e => { e.preventDefault(); go($('q').value); };
 $('ai').addEventListener('mousedown',e=>e.preventDefault());
@@ -376,6 +376,8 @@ async function gone(taken,change,text){
 }
 const back=was=>{ Object.assign(S,was); if(was.theme){ syncPanel(); apply(); } else save(); loadTiles(true); };
 const removeUrl=u=>gone(tzt.removeBookmarks([u]),()=>{ S.mine=S.mine.filter(m=>bare(m.url)!==bare(u)); });
+/* the second press of a double click on a ✕: the next shortcut is under the mouse by then */
+let cut=-1e4; const second=e=>e.detail===2&&e.timeStamp-cut<1000;
 /* key: of a folder; every shortcut has its address */
 function tile(title,url,fn,glyph,key=url&&norm(url),drop=url&&(()=>removeUrl(url))){
   const a=document.createElement('a'); a.className='tile'; a.href=url||'#'; a.url=url;
@@ -387,9 +389,9 @@ function tile(title,url,fn,glyph,key=url&&norm(url),drop=url&&(()=>removeUrl(url
   /* drag-to-reorder: every real shortcut / folder has a key; the "Back" tile has none and stays first */
   if(key){ a.dataset.key=key; a.draggable=true; }
   const sp=document.createElement('span'); sp.textContent=title||url; a.title=(title||'')+(url?'\n'+url:''); a.append(i,sp);
-  if(fn){ a.onclick=e=>{e.preventDefault();fn();}; a.onauxclick=e=>e.preventDefault(); }
+  a.onclick=e=>{ if(fn||second(e)) e.preventDefault(); if(fn&&!second(e)) fn(); }; if(fn) a.onauxclick=e=>e.preventDefault();
   if(drop){ const x=document.createElement('b'); x.className='x'; x.textContent='✕'; x.title=en()?'Delete':'حذف'; x.draggable=false;
-    x.onclick=e=>{e.preventDefault();e.stopPropagation();drop();}; a.appendChild(x); }
+    x.onclick=e=>{ e.preventDefault(); e.stopPropagation(); if(!second(e)){ cut=e.timeStamp; drop(); } }; a.appendChild(x); }
   return a;
 }
 /* apply the saved order (S.order = list of keys). Keys not in the list keep their natural order after the known ones */

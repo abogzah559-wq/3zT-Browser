@@ -22,7 +22,7 @@ class Note {
     for (const m of HELD) w.win.hookWindowMessage(m, () => this.away());
     w.win.hookWindowMessage(CHILD, (what, at) => { const m = what.readUInt16LE(0); if (this.view && DOWN.includes(m) && !this.over(at.readInt16LE(0), at.readInt16LE(2), m === DOWN[3])) this.away(); });
   }
-  say(text, undo) { this.undo = undo; this.w.ui.webContents.send('note', text, !!undo); }
+  say(text, undo) { this.undo = undo; this.since = Date.now(); this.w.ui.webContents.send('note', text, !!undo); }
   open(o) {
     this.close();
     const v = this.view = new WebContentsView({ webContents: o.webContents, webPreferences: o.webPreferences }), wc = v.webContents; wc.isNote = true;
@@ -45,9 +45,9 @@ class Note {
     if (finger) { const at = screen.dipToScreenRect(win, w); x -= at.x; y -= at.y; } x /= k; y /= k;
     return x >= b.x && y >= b.y && x < b.x + b.width && y < b.y + b.height;
   }
-  /* pressed somewhere else */
+  /* pressed somewhere else (not with the press that was the second of a double click on what "Undo" takes back) */
   away() {
-    if (!this.view) return;
+    if (!this.view || this.undo && Date.now() - this.since < 500) return;
     this.close(); if (!this.w.ui.webContents.isDestroyed()) this.w.ui.webContents.send('note:away');
   }
   close() {

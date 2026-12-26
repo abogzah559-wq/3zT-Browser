@@ -2,7 +2,9 @@
 // their folders, the search box, starting over, a list that is open already, and the keyboard in it.
 //   node tests/newtab.mjs <3zT.exe | electron> [app folder]
 import fs from 'node:fs';
+import { spawn } from 'node:child_process';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { launch, sleep, poll, connect, freshProfile } from './lib/browser.mjs';
 import { pull } from './lib/screen.mjs';
@@ -37,6 +39,12 @@ const c = await page('newtab.html'), kept = () => JSON.parse(fs.readFileSync(pat
   ok('a folder can be deleted, like a shortcut', await c.ev(`!!${tile(2, `.querySelector('.x')`)}`)); await c.ev(`${tile(2, `.querySelector('.x')?.click()`)}, 1`); const text = (await said())?.text, less = await names(c);
   await undo(); ok('  the note brings it back, in its place and with all that was in it', text === 'Deleted Undo' && less.startsWith('first,second,Same,Empty') && await names(c, 99) === await whole, `${text}: ${less} / ${await names(c)}`);
   await sleep(1500); ok('  also in the file', JSON.stringify(kept()) === JSON.stringify(marks.children), JSON.stringify(kept()).slice(0, 200));
+  for (const gap of [40, 200]) {   // (a real double click: the second press comes to what has moved there)
+    const mid = async what => JSON.parse(await c.ev(`(r => JSON.stringify([r.x + r.width / 2, r.y + r.height / 2]))(${tile(2, what)}.getBoundingClientRect())`)), over = async ([x, y]) => { await c.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }); await sleep(200); return [x, y]; };
+    const was = await names(c); await over(await mid('')); const [x, y] = await over(await mid(`.querySelector('.x')`));   // (the ✕ is there when the mouse is)
+    for (const n of [1, 2]) { for (const type of ['mousePressed', 'mouseReleased']) await c.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: n }); if (n === 1) await sleep(gap); } await sleep(700);
+    const now = await names(c); ok(`a double click on its ✕ (${gap} ms) deletes one, and it can be taken back`, now.startsWith('first,second,Same,Empty') && await undo() === 'Deleted Undo' && await names(c) === was, `${now} / ${await names(c)}`);
+  }
   await c.ev(`${tile(3)}.click(), 1`); await sleep(300); const inside = await names(c); await turn((await S('tabs'))[0].id); await newTab(); await turn((await S('tabs'))[0].id); ok('a folder that is open stays open while you are in another tab', inside === 'Back,in3' && await names(c) === inside, `${inside} / ${await names(c)}`);
   ok('  its way back has no ✕', !await c.ev(`!!${tile(0, `.querySelector('.x')`)}`)); await c.ev(`(t => t.url || t.click())(${tile(0)}), 1`); await sleep(300);
   ok('two folders of one name are two', await c.ev(`${tile(2)}.dataset.key !== ${tile(3)}.dataset.key`));
@@ -58,10 +66,18 @@ const c = await page('newtab.html'), kept = () => JSON.parse(fs.readFileSync(pat
   await give('file', 'image/png'); await sleep(900); await turn(second); await sleep(500); const two = await shows(other); ok('another picture comes in every new tab page that is open', !!one && !!two && one !== two, `${one} ${two}`); other.close(); await turn((await S('tabs'))[0].id);
   await c.ev(`S.theme = 'black', apply(), IDBObjectStore.prototype.put = function () { this.transaction.abort(); }, 1`); await give('file', 'image/png'); const n = await said(); n?.c.close(); ok('a picture that could not be kept: the page says so, and stays as it was', /Could not save/.test(n?.text) && await c.ev('S.theme') === 'black', `${n?.text}; ${await c.ev('S.theme')}`);
 }
+/* ---------- a new tab has the look that was chosen, whatever the computer is busy with ---------- */
+{
+  const look = await c.ev(`S.clock = 123, S.mine = [{ title: 'my own', url: '${site}/mine' }], apply(), S.clock`), busy = Array.from({ length: 2 * os.cpus().length }, () => spawn(process.execPath, ['-e', 'for (;;);'], { stdio: 'ignore' })), known = new Set((await b.targets()).map(t => t.id)); let bad = 0, n = 0; await sleep(300);
+  for (const p of busy) try { os.setPriority(p.pid, 19); } catch (e) {}
+  for (; n < 80; n++) { await bar.ev(`ui.send('tab', 'new'), 1`); const t = await poll(async () => (await b.targets()).find(t => t.url.includes('newtab.html') && !known.has(t.id)), 10000, 30); known.add(t.id); const p = await connect(t);
+    if (await poll(() => p.ev(`document.readyState === 'complete' && S.clock + '/' + S.mine.length`).catch(() => null), 8000, 30) !== '123/1') bad++; p.close(); const id = await S('activeId'); await bar.ev(`ui.send('tab', 'close', ${id}), 1`); await sleep(100); }
+  for (const p of busy) p.kill(); ok('every new tab has the look and the shortcuts of your own, on a busy computer too', look === 123 && !bad, `${bad} of ${n} had not`); await turn((await S('tabs'))[0].id);
+}
 /* ---------- the search box ---------- */
 {
-  const went = [await c.ev(`tzt.urlOf?.('two words')`)]; for (const text of [host + '/typed', '3zt://settings', host.replace('127.0.0.1', 'localhost') + '/x']) { const p = await newTab(); await p.ev(`document.getElementById('q').value = ${JSON.stringify(text)}, document.getElementById('search').requestSubmit(), 1`); await sleep(1200); p.close(); went.push(await S('url')); }
-  ok('the search box takes an address for one, as the address bar does', went[1] === site + '/typed' && /settings/.test(went[2]) && went[3] === site.replace('127.0.0.1', 'localhost') + '/x' && /google\.com\/search\?q=two(%20|\+)words/.test(went[0]), went.join(' '));
+  const went = [await c.ev(`tzt.urlOf?.('two words')`)]; for (const text of [host + '/typed', '3zt://settings', host.replace('127.0.0.1', 'localhost') + '/x', `view-source:${site}/typed`]) { const p = await newTab(); await p.ev(`document.getElementById('q').value = ${JSON.stringify(text)}, document.getElementById('search').requestSubmit(), 1`); await sleep(1200); p.close(); went.push(await S('url')); }
+  ok('the search box takes an address for one, as the address bar does', went[1] === site + '/typed' && /settings/.test(went[2]) && went[3] === site.replace('127.0.0.1', 'localhost') + '/x' && went[4] === `view-source:${site}/typed` && /google\.com\/search\?q=two(%20|\+)words/.test(went[0]), went.join(' '));
 }
 /* ---------- the history ---------- */
 {

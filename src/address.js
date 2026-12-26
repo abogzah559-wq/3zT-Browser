@@ -6,7 +6,7 @@
  */
 const { pathToFileURL } = require('url');
 
-const SCHEME = /^(https?|file|chrome-extension|about|view-source):/i, DRIVE = /^"?([a-z]:[\\/][^"]*|\\\\[^\\"]+\\[^"]+)"?$/i;
+const SCHEME = /^(https?|file|chrome-extension|about|view-source):(?=\S)/i, DRIVE = /^"?([a-z]:[\\/][^"]*|\\\\[^\\"]+\\[^"]+)"?$/i;
 const NEAR = /(^|\.)(local|localhost|localdomain|lan|home|internal|intranet|corp|test)$/i;
 const LINE = /^([^\s/?#:@[\]]+|\[[\da-f:.]+\])(:\d{2,5})?([/?#]\S*)?$/i;   // name or [IPv6], port, the rest
 

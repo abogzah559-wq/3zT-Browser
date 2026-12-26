@@ -1790,8 +1790,11 @@ function setupIpc() {
     } catch (err) { return []; }
   });
   ipcMain.handle('lang:get', () => settings.data.lang);
-  // what somebody typed on one of our own pages: its address, or that of a search
-  ipcMain.handle('url:of', (e, text) => (internalPage(e) ? toUrl(String(text)) : null));
+  // what somebody typed on one of our own pages: its address, or that of a search. Null: a page can't go there by itself, so it is done here
+  ipcMain.handle('url:of', (e, text) => {
+    const u = internalPage(e) ? toUrl(String(text)) : null, t = tabOfWc(e.sender); if (!t || !/^(view-source|chrome-extension):/i.test(u)) return u;
+    loadInto(t, u); return null;
+  });
   ipcMain.handle('tasks:get', e => (internalPage(e) ? taskRows() : null));
   ipcMain.on('tab:typed', (e, v) => { const t = tabOfWc(e.sender), f = e.senderFrame; if (t && f) (t.typed ||= new Set())[v === true ? 'add' : 'delete'](f.frameToken); });   // (each document has its own: it goes with it)
   ipcMain.handle('tasks:sleep', (e, id) => {

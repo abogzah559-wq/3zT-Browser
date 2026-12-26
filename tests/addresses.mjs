@@ -5,7 +5,7 @@ import { ok, report } from './lib/report.mjs';
 const { addressOf, search } = createRequire(import.meta.url)('../src/address.js');
 
 const same = (text, want) => { const got = addressOf(text); ok(`"${text}" ${want ? 'is ' + want : 'is searched for'}`, got === want, String(got)); };
-for (const t of ['node.js', 'vue.js tutorial', '3.14', 'v1.2', '1.2.3', 'readme.txt', 'weather', 'قهوة', 'what is a.b', 'me@mail.com', '10:30', 'c++', 'and/or', 'a.b', '', 'error: file not found', 'site:example.com', '..', 'e.g.']) same(t, null);
+for (const t of ['about: me', 'file: how to open', 'https: what is it', 'node.js', 'vue.js tutorial', '3.14', 'v1.2', '1.2.3', 'readme.txt', 'weather', 'قهوة', 'what is a.b', 'me@mail.com', '10:30', 'c++', 'and/or', 'a.b', '', 'error: file not found', 'site:example.com', '..', 'e.g.']) same(t, null);
 same('example.com', 'https://example.com'); same(' www.bbc.co.uk/news ', 'https://www.bbc.co.uk/news'); same('example.com:8443/x', 'https://example.com:8443/x'); same('my-site.github.io', 'https://my-site.github.io');
 same('example.com?q=1', 'https://example.com?q=1'); same('example.com#top', 'https://example.com#top'); same('node.js/', 'https://node.js/');
 same('موقع.مصر', 'https://موقع.مصر'); same('münchen.de', 'https://münchen.de'); same('ar.wikipedia.org/wiki/قهوة', 'https://ar.wikipedia.org/wiki/قهوة');
