@@ -64,4 +64,8 @@ s.importCSV(again, true); ok('it is replaced when that is wanted', kept(s, 'site
 r = s.importCSV('url,username,password\nhttps://c1.example,me,ab"cd\nhttps://c2.example,me,"with ""quotes"", and more"\nhttps://c3.example,me,x3\n');
 ok('a quote in the middle of a cell is a letter like any other', r.added === 3 && kept(s, 'c1') === 'ab"cd' && kept(s, 'c2') === 'with "quotes", and more', `${r.added} added, ${kept(s, 'c1')}`);
 
+/* ---------- what is put in websites ---------- */
+const parts = new URL('../src/page/', import.meta.url), html = fs.readdirSync(parts).filter(f => /\.(inner|outer)HTML\s*\+?=[^=]|insertAdjacentHTML\(/.test(fs.readFileSync(new URL(f, parts), 'utf8')));
+ok('nothing 3zT shows in a website is made of HTML text: many sites allow none', !html.length, html.join());
+
 s.disk.end(); fs.rmSync(dir, { recursive: true, force: true }); process.exit(report('passwords'));

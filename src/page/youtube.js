@@ -33,8 +33,9 @@
     if (!document.body) return;
     if (!note) {
       const host = document.createElement('div'); host.style.cssText = 'position:fixed;z-index:2147483647;bottom:84px;left:50%;transform:translateX(-50%);pointer-events:none';
-      note = host.attachShadow({ mode: 'closed' });
-      note.innerHTML = '<style>div{font:600 13px system-ui,sans-serif;color:#f2f2f5;background:#18181f;padding:8px 14px;border-radius:14px;opacity:0;transition:opacity .2s}div.on{opacity:1}</style><div></div>';
+      note = host.attachShadow({ mode: 'closed' }); const sheet = new CSSStyleSheet(); note.adoptedStyleSheets = [sheet];   // (YouTube allows no HTML from text)
+      sheet.replaceSync('div{font:600 13px system-ui,sans-serif;color:#f2f2f5;background:#18181f;padding:8px 14px;border-radius:14px;opacity:0;transition:opacity .2s}div.on{opacity:1}');
+      note.append(document.createElement('div'));
       document.body.appendChild(host);
     }
     const d = note.querySelector('div'); d.textContent = text; d.classList.add('on'); clearTimeout(d._t); d._t = setTimeout(() => d.classList.remove('on'), 2200);
