@@ -239,6 +239,11 @@ async function downloader() {
     cutOff.push(...JSON.parse(await c.ev(`JSON.stringify([...document.querySelectorAll('.job .st')].filter(e => e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight + 1).map(e => e.textContent))`))); await shot(c, 'looks-downloader-' + lang); }
   ok('all of it can be read in the row', !cutOff.length, cutOff.join(' | '));
   c.close();
+  // the "Paste" button, in the window itself
+  await b.go('3zt://downloads'); const dp = await connect(await b.find('downloads.html', 40)); await sleep(800); await dp.ev('tzt.mediaWindow(), 1'); dp.close();
+  const w = await connect(await b.find(u => u.startsWith('file:') && u.includes('newtab/media.html'), 40)); await poll(() => w.ev(`typeof preview === 'function'`), 15000); await w.send('Page.bringToFront'); await sleep(500);
+  await w.ev(`navigator.clipboard.writeText('not-a-link ' + 7 * 6)`, true); const [x, y] = JSON.parse(await w.ev(`(r => JSON.stringify([r.x + r.width / 2, r.y + r.height / 2]))(document.getElementById('mpaste').getBoundingClientRect())`));
+  for (const type of ['mousePressed', 'mouseReleased']) await w.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }); const box = await poll(() => w.ev(`document.getElementById('murl').value`), 5000, 100); ok('"Paste" puts in what was copied', box === 'not-a-link 42', String(box)); await w.ev('window.close(), 1'); w.close();
 }
 
 for (const [name, run] of Object.entries({ buttons, clock, ai, downloader })) if (ONLY.includes(name)) await run();
