@@ -8,6 +8,7 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&a
 const TIPS = {
   back: ['رجوع (Alt+←)، واضغط مطوّل للصفحات السابقة', 'Back (Alt+←), hold for the pages before'], forward: ['للأمام (Alt+→)، واضغط مطوّل للصفحات التالية', 'Forward (Alt+→), hold for the pages after'], reload: ['تحديث (F5)', 'Reload (F5)'],
   star: ['حفظ في المفضلة (Ctrl+D)', 'Bookmark (Ctrl+D)'], ext: ['الإضافات', 'Extensions'], menu: ['القائمة', 'Menu'], downloads: ['التنزيلات', 'Downloads'],
+  prev: ['السابق (Shift+F3)', 'Previous (Shift+F3)'], next: ['التالي (F3)', 'Next (F3)'], endfind: ['إغلاق البحث (Esc)', 'Close the search (Esc)'],
   newtab: ['تبويب جديد (Ctrl+T)', 'New tab (Ctrl+T)'], translate: ['ترجمة الصفحة', 'Translate page'],
   song: ['وش الأغنية الشغالة؟', 'What song is playing?'], reader: ['وضع القراءة', 'Reader view'], tabsearch: ['البحث في التبويبات (Ctrl+Shift+A)', 'Search tabs (Ctrl+Shift+A)'], media: ['تحميل الفيديو أو الصور من هذي الصفحة', 'Download the video or photos on this page']
 };
@@ -94,7 +95,7 @@ ui.on('page:state', p => {
   if ('url' in p && going) closeFind();   // (another page came: what was looked for was in the one before)
   asks();
   $('findq').placeholder = L('ابحث في الصفحة', 'Find in page');
-  if (langChanged) applyTips();
+  if (langChanged || 'readerOn' in p) applyTips();
   if (langChanged) { S.tabs.forEach(drawTab); sizeTabs(); }
   else if (tabChanged) { for (const id of [was, S.activeId]) { const t = tabOf.get(id); if (t) drawTab(t); } showOn(); }
   updateFull();
@@ -745,7 +746,7 @@ ui.on('focus-address', () => { closeFind(); addr.focus(); addr.select(); });
 /* ---------- find in page (inside the bar) ---------- */
 const fq = $('findq');
 function openFind() { $('omni').classList.add('finding'); fq.focus(); fq.select(); if (fq.value) ui.send('find', { text: fq.value }); }
-function closeFind() { if (!$('omni').classList.contains('finding')) return; $('omni').classList.remove('finding'); $('findCount').textContent = ''; ui.send('find:stop'); }
+function closeFind(id = S.activeId) { if (!$('omni').classList.contains('finding')) return; $('omni').classList.remove('finding'); $('findCount').textContent = ''; ui.send('find:stop', id); }
 ui.on('find-open', () => { openFind(); });
 fq.addEventListener('input', () => { ui.send('find', { text: fq.value }); if (!fq.value) $('findCount').textContent = ''; });
 fq.addEventListener('keydown', e => {
