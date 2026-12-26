@@ -1449,8 +1449,8 @@ function setupPasswordIpc() {
   // the file picked for the last import: the only file the page may then move to the recycle bin (for 10 minutes)
   let importedFile = null;
   ipcMain.handle('pw:import', async e => {
-    if (!passwordsPage(e) && !uiWin(e)) return null;
-    const t = tabOfWc(e.sender), w = (t && t.win) || uiWin(e) || focusedWin();
+    if (!passwordsPage(e)) return null;
+    const t = tabOfWc(e.sender), w = (t && t.win) || focusedWin();
     const r = await dialog.showOpenDialog(w.win, { title: T('اختر ملف كلمات السر من كروم (CSV)', 'Choose the Chrome passwords file (CSV)'), properties: ['openFile'], filters: [{ name: 'CSV', extensions: ['csv'] }] });
     if (r.canceled || !r.filePaths[0]) return null;
     try {
@@ -1510,7 +1510,7 @@ async function ytRestricted(tab, url) {
    downloaded at run time, never shipped. A list is accepted only when its checksum matches and it carries the rules
    for YouTube's current ad-blocker checks (see checkList). The YouTube rules are compiled into one script per host
    (src/ytrules.js), cached on disk, refreshed every 12 hours and run in the page before YouTube's own scripts.
-   Until a valid list is available, the built-in blocking in preload-newtab.js is used. */
+   Until a valid list is available, the built-in blocking (src/page/youtube-ads.js) is used. */
 const YTR = {
   // the second address is tried only when the first gives a list without the YouTube rules we need
   FILTERS: ['https://filters.adtidy.org/extension/chromium/filters/2.txt', 'https://filters.adtidy.org/extension/chromium-mv3/filters/2.txt'],
