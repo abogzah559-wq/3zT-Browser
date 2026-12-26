@@ -59,8 +59,8 @@ ui.on('counters', c => { Object.assign(S, c); if (openKind === 'shield') renderM
 let addrTab = null, addrDirty = false, seen = '', going = false;   // the tab the address bar text belongs to; dirty = you typed in it; seen: its address as it is shown; going: a page is on its way to where something is looked for
 /* an address for the eye: letters and digits of every language as they are. Everything else stays in its %.. form, and so does the host */
 const eye = url => { const path = url.search(/[^:/?#][/?#]/) + 1; return !path ? url : url.slice(0, path) + url.slice(path).replace(/(%[89a-f][\da-f])+/gi, s => { try { return decodeURIComponent(s).replace(/[^\p{L}\p{M}\p{N}]|\p{DI}/gu, encodeURIComponent); } catch (e) { return s; } }); };
-// (with the keyboard in it: the address itself, to be changed or copied)
-const address = () => { const a = $('addr'), to = document.activeElement === a && document.hasFocus() ? S.url : seen; addrDirty = false; if (a.value !== to) a.value = to; };
+// (with the keyboard in it: the address itself, to be changed or copied. true: it was another one)
+const address = () => { const a = $('addr'), to = document.activeElement === a && document.hasFocus() ? S.url : seen; addrDirty = false; if (a.value === to) return false; a.value = to; return true; };
 ui.on('page:state', p => {
   const langChanged = 'lang' in p && p.lang !== S.lang, tabChanged = 'activeId' in p, was = S.activeId;
   Object.assign(S, p); if ('url' in p) seen = eye(S.url);
@@ -90,7 +90,7 @@ ui.on('page:state', p => {
     const left = tabOf.get(addrTab), typed = tabOf.get(S.activeId)?.typed; if (left) left.typed = addrDirty && $('addr').value;
     addrTab = S.activeId; if (openKind === 'sug') closeDrop(); closeFind(was);
     address(); if (typed) { $('addr').value = typed; addrDirty = true; } else if (focused) $('addr').select();
-  } else if (!addrDirty || !focused && 'url' in p) { const all = focused && $('addr').selectionStart === 0 && $('addr').selectionEnd === $('addr').value.length; address(); if (all) $('addr').select(); }
+  } else if (!addrDirty || !focused && 'url' in p) { const all = focused && $('addr').selectionStart === 0 && $('addr').selectionEnd === $('addr').value.length; if (address() && all) $('addr').select(); }
   if ('loading' in p) going = p.loading && $('omni').classList.contains('finding');
   if ('url' in p && going) closeFind();   // (another page came: what was looked for was in the one before)
   asks();
