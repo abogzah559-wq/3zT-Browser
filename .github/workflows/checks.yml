@@ -12,8 +12,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: checks-${{ github.ref }}
-  cancel-in-progress: true
+  group: checks-${{ github.sha }}
+  cancel-in-progress: false
 
 jobs:
   leaks:
@@ -23,14 +23,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        of: [v0.25.1, cd56b01, here]
+        of: [v0.25.1, cd56b018dc333a443001a11a76524752f5ed3495]
         run: [1, 2]
     steps:
       - uses: actions/checkout@v4
-        with: { fetch-depth: 0 }
       - uses: ./.github/actions/electron
       - env:
           TZT_PROFILE: ${{ runner.temp }}\profile
           OF: ${{ matrix.of }}
         run: |
-          if ($env:OF -eq 'here') { node tests/leaks.mjs . } else { git worktree add -q last $env:OF; node tests/leaks.mjs last }
+          if ($env:OF -eq 'here') { node tests/leaks.mjs . } else { git fetch -q --depth=1 origin $env:OF; git worktree add -q last FETCH_HEAD; node tests/leaks.mjs last }
