@@ -918,23 +918,23 @@ function translateOnLoad(tab) {
   tab.view.webContents.send('tr:start', trLang());
 }
 const trCache = new Kept(20000);
-async function trFetch(texts, tl) {
+async function trFetch(texts, tl, ses) {
   const body = new URLSearchParams(); for (const q of texts) body.append('q', q);
-  const r = await net.fetch(`https://translate.googleapis.com/translate_a/t?client=gtx&sl=auto&tl=${tl}&format=text`, { method: 'POST', body: body.toString(), headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' } });
+  const r = await ses.fetch(`https://translate.googleapis.com/translate_a/t?client=gtx&sl=auto&tl=${tl}&format=text`, { method: 'POST', body: body.toString(), headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' } });
   if (!r.ok) throw new Error('translate ' + r.status);
   const j = await r.json();
   // [[translation, lang], ...] for several texts; older shapes: [translation, lang] or "translation"
   const list = texts.length === 1 && !Array.isArray(j[0]) ? [j] : j;
   return list.map(x => (Array.isArray(x) ? x[0] : x));
 }
-async function trBatch(texts, tl) {
+async function trBatch(texts, tl, ses) {
   const out = new Array(texts.length).fill(null), todo = [];
   texts.forEach((q, i) => { const c = trCache.get(tl + '\u0000' + q); if (c !== undefined) out[i] = c; else todo.push(i); });
   for (let i = 0; i < todo.length;) {   // ~4000 characters per request
     const part = []; let len = 0;
     while (i < todo.length && part.length < 80 && (len + texts[todo[i]].length < 4000 || !part.length)) { part.push(todo[i]); len += texts[todo[i]].length; i++; }
     try {
-      const res = await trFetch(part.map(k => texts[k]), tl);
+      const res = await trFetch(part.map(k => texts[k]), tl, ses);
       part.forEach((k, j) => { const v = typeof res[j] === 'string' ? res[j] : null; out[k] = v; if (v !== null) trCache.set(tl + '\u0000' + texts[k], v); });
     } catch (e) { console.warn('[3zT] translate', e.message); }
   }
@@ -1461,7 +1461,7 @@ function setupPasswordIpc() {
   });
   ipcMain.handle('tr:batch', async (e, texts, tl) => {
     if (!tabOfWc(e.sender) || !Array.isArray(texts)) return [];
-    return trBatch(texts.slice(0, 400).map(x => String(x).slice(0, 5000)), tl === 'en' ? 'en' : 'ar');
+    return trBatch(texts.slice(0, 400).map(x => String(x).slice(0, 5000)), tl === 'en' ? 'en' : 'ar', e.sender.session);
   });
   ipcMain.on('yt:restricted', (e, url) => { const t = tabOfWc(e.sender); if (t && SITES.isYTAny(SITES.senderHost(e))) ytRestricted(t, String(url || '')); });
 }
@@ -1475,8 +1475,8 @@ let ytFixAt = 0;
 async function ytRestricted(tab, url) {
   const wc = tab.view && tab.view.webContents;
   if (!wc || wc.isDestroyed()) return;
-  const ses = wc.session, now = Date.now();
-  if (now - ytFixAt < 10 * 60 * 1000) { logError('youtube 151', 'again within 10 minutes, left as it is: ' + url.slice(0, 120)); return; }
+  const ses = wc.session, now = Date.now(), at = tab.win.private ? 'a private window' : url.slice(0, 120);
+  if (now - ytFixAt < 10 * 60 * 1000) { logError('youtube 151', 'again within 10 minutes, left as it is: ' + at); return; }
   ytFixAt = now;
   let where = '', gone = 0;
   try { if (typeof ses.resolveHost === 'function') { const r = await ses.resolveHost('www.youtube.com'); where = ((r && r.endpoints) || []).map(x => x.address).join(' '); } } catch (e) {}
@@ -1489,7 +1489,7 @@ async function ytRestricted(tab, url) {
     await ses.clearHostResolverCache();
     await ses.closeAllConnections();
   } catch (e) {}
-  logError('youtube 151', `${gone} until-closed cookies cleared, connections renewed, youtube at ${where || '?'}: ${url.slice(0, 120)}`);
+  logError('youtube 151', `${gone} until-closed cookies cleared, connections renewed, youtube at ${where || '?'}: ${at}`);
   if (!wc.isDestroyed()) wc.reload();
 }
 
@@ -1920,10 +1920,12 @@ function setupIpc() {
     return [...often, ...recent].slice(0, n).map(e => e.s);
   });
   ipcMain.handle('suggest', async (e, q, hl) => {
-    if (!internalPage(e) && !uiWin(e)) return [];
+    const w = uiWin(e); if (!w && !internalPage(e)) return [];
     try {
+      // (a private window's words go out without the cookies, and so the account, of the others)
+      const ses = !w ? e.sender.session : w.private ? session.fromPartition(w.partition) : session.defaultSession;
       // ie/oe=utf-8: without them Arabic suggestions came back in another text encoding and were lost
-      const r = await net.fetch('https://suggestqueries.google.com/complete/search?client=firefox&ie=utf-8&oe=utf-8&hl=' + (hl === 'en' ? 'en' : 'ar') + '&q=' + encodeURIComponent(String(q || '')));
+      const r = await ses.fetch('https://suggestqueries.google.com/complete/search?client=firefox&ie=utf-8&oe=utf-8&hl=' + (hl === 'en' ? 'en' : 'ar') + '&q=' + encodeURIComponent(String(q || '')));
       const j = JSON.parse(new TextDecoder('utf-8').decode(await r.arrayBuffer())); return Array.isArray(j[1]) ? j[1].slice(0, 8) : [];
     } catch (err) { return []; }
   });

@@ -86,9 +86,15 @@ try {
   ok('a website that puts the parts back that are cleaned off its address opens', loops.every(x => /: loop\.test\/\w+\?utm_source=x, asked [23] times$/.test(x)), loops.join(' · '));
 
   // a private window: nothing of it stays, nothing of the others goes with it
+  for (const n of NAMES) await visit(bar, n + '/set');
   await bar.ev(`ui.send('tab','incognito'),1`); const first = (await bars())[0].id; let own; await poll(async () => { for (const t of await bars()) { const c = await connect(t); if (await c.ev('S.private')) { own = c; return true; } c.close(); } }, 15000);
   const shut = await visit(own, 'secret.test/ad'), s = [await ran(shut)]; await press(own); s.push(await ran(shut), await state(own, 'adSiteOff'));
   const same = await visit(bar, 'secret.test/ad'); s.push(await ran(same), await state(bar, 'adSiteOff'));
   ok('the switch in a private window is for that window', s.join() === ',a.js,true,,false', s.join(' · '));
+  const n = asked.length; await own.ev(`ui.invoke('suggest', 'hidden words', 'en')`); await own.ev(`ui.send('tab','translate'),1`); await visit(own, 'www.youtube.com/watch?v=PRIVATEvid1'); await poll(() => NAMES.every(x => asked.slice(n).some(a => a.host === x)), 15000);
+  const to = NAMES.map(x => asked.slice(n).filter(a => a.host === x)); await bar.ev(`ui.invoke('suggest', 'open words', 'en')`); const mine = asked.at(-1);
+  ok('what a private window asks for goes out without the cookies of the others', to.every(a => a.length && a.every(x => !x.cookie)) && mine.cookie === 'who=me', `${NAMES.map((x, i) => `${x}: ${to[i].map(a => a.cookie || 'none').join() || 'not asked'}`).join(' · ')}; outside it: ${mine.cookie || 'none'}`);
+  await sleep(5000); await b.quit(); const files = holds(profile), has = w => files.filter(f => fs.readFileSync(f).includes(w)).map(f => path.relative(profile, f)), log = files.some(f => f.endsWith('3zt.log') && fs.readFileSync(f, 'utf8').includes('youtube 151'));
+  ok('nothing on the disk says where a private window was', log && !has('PRIVATEvid1').length && !has('hidden words').length, `YouTube's error is noted ${log}; it is in: ${[...has('PRIVATEvid1'), ...has('hidden words')].join(', ') || 'no file'}`);
 } catch (e) { ok('the test ran to its end', false, e.stack); } finally { await b.stop(); srv.close(); }
 process.exit(report('blocking'));

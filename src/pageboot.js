@@ -156,8 +156,9 @@ ipcMain.on('dark:is', (e, state, learn) => {
   t.dark = { state, sure: true };
   if (t.id === t.win.activeId) t.win.applyTint();
 });
-ipcMain.handle('ryd:get', (e, id) => (isYT(senderHost(e)) && settings.data.ytDislikes !== false ? FEAT.rydVotes(id) : null));
-ipcMain.handle('sb:get', (e, id) => (isYT(senderHost(e)) && settings.data.sponsorBlock !== false ? FEAT.sbSegments(id, settings.data.sbCats) : []));
+// (asked with the page's own cookies: a private window's stay in it, and it sends none of the others)
+ipcMain.handle('ryd:get', (e, id) => (isYT(senderHost(e)) && settings.data.ytDislikes !== false ? FEAT.rydVotes(id, e.sender.session) : null));
+ipcMain.handle('sb:get', (e, id) => (isYT(senderHost(e)) && settings.data.sponsorBlock !== false ? FEAT.sbSegments(id, settings.data.sbCats, e.sender.session) : []));
 
 return {
   senderHost, isYTAny, darkOf, allowed, winOf,

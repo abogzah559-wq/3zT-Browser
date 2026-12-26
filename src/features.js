@@ -10,7 +10,6 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const Kept = require('./kept');
-const { net } = require('electron');
 
 const INJECT = path.join(__dirname, 'inject');
 
@@ -26,7 +25,7 @@ function code(name) {
 /* ---------- SponsorBlock ---------- */
 const SB_CATS = ['sponsor', 'selfpromo', 'interaction', 'intro', 'outro', 'preview', 'filler', 'music_offtopic'];
 const sbCache = new Kept(200);
-async function sbSegments(id, cats) {
+async function sbSegments(id, cats, ses) {
   if (!/^[\w-]{11}$/.test(id || '')) return [];
   if (process.env.TZT_SB_TEST) { try { return JSON.parse(process.env.TZT_SB_TEST); } catch (e) { return []; } }   // offline testing
   cats = (cats || []).filter(c => SB_CATS.includes(c));
@@ -37,7 +36,7 @@ async function sbSegments(id, cats) {
   try {
     // privacy: only the first 4 characters of the video's hash leave the computer
     const pre = crypto.createHash('sha256').update(id).digest('hex').slice(0, 4);
-    const r = await net.fetch(`https://sponsor.ajay.app/api/skipSegments/${pre}?categories=${encodeURIComponent(JSON.stringify(cats))}&actionTypes=${encodeURIComponent('["skip","mute"]')}`);
+    const r = await ses.fetch(`https://sponsor.ajay.app/api/skipSegments/${pre}?categories=${encodeURIComponent(JSON.stringify(cats))}&actionTypes=${encodeURIComponent('["skip","mute"]')}`);
     if (r.ok) {
       const all = await r.json();
       const mine = Array.isArray(all) ? all.find(x => x.videoID === id) : null;
@@ -50,13 +49,13 @@ async function sbSegments(id, cats) {
 
 /* ---------- Return YouTube Dislike: the dislike count (public API of returnyoutubedislike.com) ---------- */
 const rydCache = new Kept(300);
-async function rydVotes(id) {
+async function rydVotes(id, ses) {
   if (!/^[\w-]{11}$/.test(id || '')) return null;
   if (process.env.TZT_RYD_TEST) { try { return JSON.parse(process.env.TZT_RYD_TEST); } catch (e) { return null; } }   // offline testing
   const hit = rydCache.get(id); if (hit && Date.now() - hit.t < 10 * 60000) return hit.v;
   let v = null;
   try {
-    const r = await net.fetch(`https://returnyoutubedislikeapi.com/votes?videoId=${id}`, { headers: { accept: 'application/json' } });
+    const r = await ses.fetch(`https://returnyoutubedislikeapi.com/votes?videoId=${id}`, { headers: { accept: 'application/json' } });
     if (r.ok) { const j = await r.json(); if (j && Number.isFinite(+j.dislikes)) v = { dislikes: +j.dislikes, likes: +j.likes || 0 }; }
   } catch (e) { return null; }
   rydCache.set(id, { t: Date.now(), v });
