@@ -825,11 +825,15 @@ async function adSlots() {
     <div id=w3><script src="http://localhost:8798/adimg.js"></script></div>
     <p id=w4>text <a id=bn href="#"><img src="https://doubleclick.net/banner.png" width=300 height=100></a></p>
     <div id=w5><script src="http://localhost:8798/taUwXay04girK/156759"></script></div>
+    <div id=w6><script src="http://localhost:8798/chat.js"></script></div>
+    <div id=w7><script src="http://localhost:8798/chatbutton.js"></script></div>
     <p id=txt>كلام الصفحة</p></body>`;
   const srv = http.createServer((q, r) => {
     if (q.url.startsWith('/slots')) { r.setHeader('Content-Type', 'text/html; charset=utf-8'); return r.end(page); }
     if (q.url === '/taUwXay04girK/156759') { r.setHeader('Content-Type', 'text/javascript'); return r.end('document.title = "rotating ad ran"; ' + slot('')); }
     if (q.url === '/ad.js' || q.url === '/own.js') { r.setHeader('Content-Type', 'text/javascript'); return r.end(slot('')); }
+    if (q.url === '/chat.js') { r.setHeader('Content-Type', 'text/javascript'); return r.end(slot('<input style="width:200px;height:30px" placeholder="Your question">')); }
+    if (q.url === '/chatbutton.js') { r.setHeader('Content-Type', 'text/javascript'); return r.end(slot('<button style="width:120px;height:40px">Chat with us</button>')); }
     if (q.url === '/adimg.js') { r.setHeader('Content-Type', 'text/javascript'); return r.end(slot('<img src="http://localhost:8798/c.png" style="width:300px;height:100px">')); }
     if (q.url === '/c.png') { r.setHeader('Content-Type', 'image/png'); return r.end(PNG); }
     r.writeHead(404); r.end();
@@ -843,6 +847,8 @@ async function adSlots() {
       || JSON.parse(await c.ev(`JSON.stringify({ w1: ${vis('w1')}, w2: ${vis('w2')}, w3: ${vis('w3')}, bn: ${vis('bn')}, w4: ${vis('w4')}, txt: ${vis('txt')} })`));
     ok('empty ad slots: the box another site\'s script made, with nothing showing in it, is folded with its wrappers', !r.w1, JSON.stringify(r));
     ok('empty ad slots: a blocked picture is folded, the text around it stays', !r.bn && r.w4 && r.txt, JSON.stringify(r));
+    await sleep(2000); const chat = JSON.parse(await c.ev(`JSON.stringify({ w6: ${vis('w6')}, w7: ${vis('w7')} })`));
+    ok('empty ad slots: a chat, with something to fill in or to press, is none', chat.w6 && chat.w7, JSON.stringify(chat));
     ok('empty ad slots: the site\'s own frame and an ad that shows a picture are left alone', r.w2 && r.w3, JSON.stringify(r));
     const rot = await c.ev(`JSON.stringify({ ran: document.title === 'rotating ad ran', frame: !!document.querySelector('#w5 iframe') })`);
     ok('ad networks on rotating domains are stopped by the shape of their addresses', rot === JSON.stringify({ ran: false, frame: false }), rot);
@@ -963,7 +969,7 @@ async function ytIdle() {
   const clip = fs.readFileSync(path.join(OUT, 'clip.mp4'));
   const page = `<!doctype html><title>yt</title><body>
     <div id=movie_player><video id=v src="/clip.mp4" muted playsinline style="width:320px"></video></div>
-    <button id=mine onclick="v.pause(); ask()">pause and ask</button>
+    <button id=mine onclick="v.pause(); ask()">pause and ask</button> <button id=own onclick="ask()">ask</button>
     <ytd-popup-container></ytd-popup-container>
     <script>
       window.answered = 0;
@@ -985,12 +991,15 @@ async function ytIdle() {
     const r1 = await poll(async () => { const j = JSON.parse(await c.ev(`JSON.stringify({ a: answered, playing: !v.paused })`)); return j.a === 1 && j.playing ? j : null; }, 8000);
     ok('YouTube: "Continue watching?" after it paused by itself is answered and the video goes on', !!r1, await c.ev(`JSON.stringify({ a: answered, playing: !v.paused })`));
     // your own click that pauses and opens a question: left for you
-    const b = JSON.parse(await c.ev(`JSON.stringify((r => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 }))(mine.getBoundingClientRect()))`));
-    await c.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: b.x, y: b.y, button: 'left', clickCount: 1 });
-    await c.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: b.x, y: b.y, button: 'left', clickCount: 1 });
-    await sleep(3000);
-    const r2 = JSON.parse(await c.ev(`JSON.stringify({ a: answered, paused: v.paused, open: !!document.querySelector('yt-confirm-dialog-renderer') })`));
+    const press = async id => { const b = JSON.parse(await c.ev(`JSON.stringify((r => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 }))(${id}.getBoundingClientRect()))`));
+      for (const type of ['mousePressed', 'mouseReleased']) await c.send('Input.dispatchMouseEvent', { type, x: b.x, y: b.y, button: 'left', clickCount: 1 }); };
+    const now = async () => JSON.parse(await c.ev(`JSON.stringify({ a: answered, paused: v.paused, open: !!document.querySelector('yt-confirm-dialog-renderer') })`));
+    await press('mine'); await sleep(3000); const r2 = await now();
     ok('YouTube: a question after your own click is left alone', r2.a === 1 && r2.paused && r2.open, JSON.stringify(r2));
+    // and while you read it the video comes to its end
+    await c.ev(`document.querySelector('ytd-popup-container').innerHTML = '', v.loop = true, v.play().then(() => 1)`, true); await sleep(1500);
+    await press('own'); await sleep(3500); const before = await now(); await c.ev('v.pause(), 1'); await sleep(2500); const r3 = await now();
+    ok('YouTube: also when the video stops by itself while you read the question', !before.paused && before.open && r3.a === 1 && r3.paused && r3.open, `${JSON.stringify(before)}, then ${JSON.stringify(r3)}`);
     c.close();
   } finally { srv.close(); }
 }

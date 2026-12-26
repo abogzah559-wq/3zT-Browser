@@ -14,6 +14,15 @@ const Kept = require('../src/kept.js');
 const k = new Kept(200); for (let i = 0; i < 100000; i++) k.set('k' + i, i);
 ok('a list with a limit keeps the newest, and no more', k.size === 200 && k.get('k99999') === 99999 && !k.has('k99799'), `${k.size} left of 100000`);
 
+k.set('again', 1); for (let i = 0; i < 199; i++) k.set('other' + i, i); k.set('again', 2); k.set('more', 1);
+ok('and what is put in again counts as new', k.get('again') === 2 && k.size === 200, k.has('again') ? 'still there' : 'gone');
+
+/* the rules for cookie popups: a file that cannot be read once is not the end of it */
+{ const { readFile } = fs.promises, { warn } = console, AC = require('../src/autoconsent.js'); let tries = 0; const want = () => AC.forPage('https://site.test/').then(r => (r ? r.rules : 'none'));
+  console.warn = () => {}; fs.promises.readFile = async f => { if (!tries++) throw new Error('busy'); return f.endsWith('.js') ? 'module.exports = { filterCompactRules: () => ["one"] }' : '[]'; };
+  const got = [await want(), await want()]; fs.promises.readFile = readFile; console.warn = warn;
+  ok('cookie popups: the next page has its rules after a file could not be read', String(got) === 'none,one', got.join(', ')); }
+
 /* a page that waits for somebody to come back: looked for while it waits, and no longer */
 require('../src/presence.js')({ internalPage: () => true }); let came = 0; const page = { url: 'new', isDestroyed: () => false, getURL() { return this.url; } }, waits = () => asked['user:back']({ sender: page }).then(() => { came++; });
 waits(); await sleep(450); const seen = looks; away = 0; await sleep(250); looks = 0; await sleep(300); ok('somebody comes back: the page is told, and nobody is looked for any more', seen >= 3 && came === 1 && !looks, `${seen} looks`);

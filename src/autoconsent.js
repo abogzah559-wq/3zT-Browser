@@ -28,7 +28,7 @@ async function load() {
 }
 
 async function forPage(url) {
-  await (loading ||= load().catch(e => console.warn('[3zT] autoconsent', e.message)));
+  await (loading ||= load().catch(e => { loading = null; console.warn('[3zT] autoconsent', e.message); }));   // (the next page tries again)
   if (!lib) return null;
   let key; try { const x = new URL(url); key = x.hostname + x.pathname; } catch (e) { return null; }   // rules can depend on the path
   let of = cache.get(key);

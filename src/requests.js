@@ -50,20 +50,22 @@ function before(d, cb) {
   if (type === 'mainFrame') {
     // a page about to open: without the tracking parts of its address (utm_source, fbclid...), or straight to the
     // real address of a tracking redirect
-    const cleaner = host.cleaner();
+    const cleaner = host.cleaner(), at = pages.get(d.webContentsId) || {};
     if (method === 'GET' && cleaner && settings.data.cleanLinks !== false) {
       const c = cleaner.clean(url);
-      if (c !== url) { if (process.env.TZT_E2E) console.log('[3zT] link cleaned', url.slice(0, 160)); return cb({ redirectURL: c }); }
+      // to the same address only once: a website that puts the parts back (its server, or a script on the page) gets
+      // them, instead of sending the two of us round in circles
+      if (at.id !== d.id) { at.id = d.id; at.sent = (at.sent || []).filter(x => x === at.url); }
+      if (c !== url && !at.sent.includes(c)) { at.sent.push(c); if (process.env.TZT_E2E) console.log('[3zT] link cleaned', url.slice(0, 160)); return cb({ redirectURL: c }); }
     }
-    const at = pages.get(d.webContentsId); if (at) at.next = hostOf(url);
+    at.next = hostOf(url);
     return cb({});
   }
   if (settings.data.adblock === false) return cb({});
   const page = pageOf(d);
   if (!/^https?:/i.test(page)) return cb({});            // only websites (not our own pages)
   const { adblock } = host, at = adblock.page(page);
-  if (at.host && settings.data.adAllow.includes(at.site)) return cb({});
-  if (!adblock.shouldBlock(url, page, type)) return cb({});
+  if (!adblock.shouldBlock(url, page, type) || host.allowed(at.site, d.webContents)) return cb({});
   // when the ad status script is blocked, YouTube's player waits (slow start, "Experiencing interruptions?"). Chromium
   // refuses a stand-in from here (data: redirects are "unsafe"), so on YouTube this one file is let through
   if (AD_STATUS.test(url) && host.isYTAny(at.host)) return cb({});

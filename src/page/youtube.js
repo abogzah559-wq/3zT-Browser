@@ -27,7 +27,7 @@
   }
 
   /* --- SponsorBlock: skip sponsor parts of the video --- */
-  let segs = [], segFor = '', bound = null, muted = false, note = null;
+  let segs = [], segFor = '', bound = null, muted = false, was = false, note = null;   // (was: you had muted it yourself)
   const vid = () => { try { const u = new URL(location.href); return u.pathname === '/watch' ? u.searchParams.get('v') || '' : (/^\/(shorts|live)\/([\w-]{11})/.exec(u.pathname) || [])[2] || ''; } catch (e) { return ''; } };
   const say = text => {
     if (!document.body) return;
@@ -51,7 +51,7 @@
         return;
       }
     }
-    if (inMute !== muted) { muted = inMute; v.muted = inMute; }
+    if (inMute !== muted) { muted = inMute; if (inMute) was = v.muted; v.muted = inMute || was; }
   };
   const bind = () => {
     const v = document.querySelector('#movie_player video, video.html5-main-video');
@@ -61,6 +61,7 @@
     autoplayOff();
     if (!cfg.sponsor || !cfg.sponsor.length) return;
     const id = vid(); if (id === segFor) { bind(); return; }
+    if (muted) bound.muted = was;   // (another video, from the middle of a silent part)
     segFor = id; segs = []; muted = false;
     if (!id) return;
     try { const r = await ipcRenderer.invoke('sb:get', id); if (segFor === id) segs = r || []; } catch (e) {}

@@ -17,7 +17,7 @@ const { settings, early, T } = require('./settings');
 const { makeStore, put } = require('./store');
 const Kept = require('./kept');
 const START = require('./startlog');
-const { hostOf, normUrl } = require('./urls');
+const { hostname, hostOf, normUrl } = require('./urls');
 const { AdBlocker } = require('./adblock');
 const AC = require('./autoconsent');
 const EXT = require('./extensions');
@@ -167,6 +167,7 @@ class Win {
     this.private = !!opts.private;
     this.partition = this.private ? `incog-${this.id}` : undefined;
     this.darkSites = this.private ? new Map() : null;   // (darkmode.js: nothing of a private window is kept)
+    this.adSites = this.private ? new Map() : null;     // (site -> the ad blocker is off there)
     this.tabs = [];
     this.activeId = null;
     this.uiExpanded = false;
@@ -314,7 +315,7 @@ class Win {
       url: shownUrl(url),
       isNewtab: isNewtab(url),
       isWeb: /^https?:/i.test(url),
-      translated: /\.translate\.goog$/i.test(hostOf(url)) || !!(t && t.translateSite && t.translateSite === AdBlocker.site(hostOf(url) || '')),
+      translated: /\.translate\.goog$/i.test(hostOf(url)) || !!(t && t.translateSite && t.translateSite === siteOfUrl(url)),
       loading: !!(t && t.loading),
       canGoBack: !!(wc && wc.navigationHistory.canGoBack()),
       canGoForward: !!(wc && wc.navigationHistory.canGoForward()),
@@ -329,7 +330,7 @@ class Win {
       zoom: wc ? Math.round(wc.getZoomFactor() * 100) : 100,
       closedCount: closedStack.length,
       adblock: settings.data.adblock !== false,
-      adSiteOff: !!(url && /^https?:/i.test(url) && settings.data.adAllow.includes(AdBlocker.site(hostOf(url) || ''))),
+      adSiteOff: !!(url && /^https?:/i.test(url) && SITES.allowed(hostname(url), this)),
       adRules: adblock.ruleCount,
       perm: (() => {
         const o = PERM.originOf(url); if (!o || !perms) return null;
@@ -337,7 +338,7 @@ class Win {
         const asked = t && t.permAskedOrigin === o && t.permAsked ? [...t.permAsked] : [];
         return { origin: o, site, asked, denied: t && t.permOrigin === o && t.permDenied ? [...t.permDenied] : [] };
       })(),
-      asMade: DARK_PAGES && /^https?:/i.test(url) ? DARK.chosen(hostOf(url), this.darkSites) : null,
+      asMade: DARK_PAGES && /^https?:/i.test(url) ? DARK.chosen(hostname(url), this.darkSites) : null,
       ytAds: settings.data.ytAds !== false,
       media: !!(t && (t.media || t.mediaSeen) && /^https?:/i.test(url)),
       reader: !!(t && t.readerable && /^https?:/i.test(url) && settings.data.reader !== false), readerOn: isReader(url),
@@ -428,7 +429,7 @@ function onScreen(b) {
 /* like: a window whose private session it shares, if it has one */
 function newWindow({ like, ...opts } = {}) {
   const w = new Win(like ? { ...opts, private: like.private } : opts);
-  if (like && like.private) { w.partition = like.partition; w.darkSites = like.darkSites; }
+  if (like && like.private) { w.partition = like.partition; w.darkSites = like.darkSites; w.adSites = like.adSites; }
   if (opts.url !== null) w.createTab(opts.url || NEWTAB_URL);
   return w;
 }
@@ -516,7 +517,7 @@ function makeView(tab, fromOpener) {
         // (Shift and a click: in a window of its own)
         const t = d.disposition === 'new-window' ? newWindow({ like: tab.win, url: null }).createTab(d.url, { fromOpener: options }) : tab.win.createTab(d.url, { activate: d.disposition !== 'background-tab', after: tab.id, fromOpener: options });
         // its first addresses are checked too: an empty tab a script fills in, or a link that hops through an ad server
-        t.popWatch = { until: Date.now() + 10000, opener: pop.opener, openerTab: tab, strict: pop.verdict === 'watch', link: pop.link };
+        if ('opener' in pop) t.popWatch = { until: Date.now() + 10000, opener: pop.opener, openerTab: tab, strict: pop.verdict === 'watch', link: pop.link, clicked: pop.clicked };
         return t.view.webContents;
       }
     };
@@ -696,31 +697,29 @@ function openExtPopup(w, id, rect) {
 
 /* Pop-up and pop-under ads. Sites like free anime and series sites open an ad in a new tab on every click. With
    the ad blocker on (and not turned off for the site), a new tab the page opens to ANOTHER site is let through only
-   when you clicked a link (or sent a form) going there, as in uBlock Origin's and Brave's pop-up blocking; ad-server
-   pages from the lists are never let through. A real small window (sign-in boxes: window.open with a size) keeps
-   working. Blocked ones only add to the shield's count. */
-const siteOfUrl = u => siteOf(hostOf(u) || '') || '';
+   when you clicked a link (or sent a form) going there, as in uBlock Origin's and Brave's pop-up blocking. Of the
+   lists, a script's pop-up is held to all their ad servers, and a link you clicked (with where it sends you on to) only to
+   the pop-up hosts ("$popup"): the rest is about what pages load, not about where somebody goes. A real small window
+   (sign-in boxes: window.open with a size) keeps working. Blocked ones only add to the shield's count. */
+const siteOfUrl = u => siteOf(hostname(u));
+const goesTo = (link, url) => !!link && (hostOf(link) === hostOf(url) || siteOfUrl(link) === siteOfUrl(url));
 function popupCheck(tab, d) {
   let opener = '';
   try { opener = tab.view.webContents.getURL(); } catch (e) {}
-  const s = settings.data, url = d.url || '';
-  const res = { verdict: 'ok', opener, link: '' };
-  if (s.adblock === false || !/^https?:/i.test(opener) || s.adAllow.includes(siteOfUrl(opener))) return res;
-  if (/^https?:/i.test(url) && adblock.isAdPage(url, opener)) { res.verdict = 'block'; return res; }
-  if (d.disposition === 'new-window' && d.features) return res;                       // a real small window: the lists only
+  const url = d.url || '', res = { verdict: 'ok' };
+  if (settings.data.adblock === false || isInternal(opener) || SITES.allowed(siteOfUrl(opener), tab.win)) return res;   // (and nothing is watched)
   const g = tab.gesture && Date.now() - tab.gesture.t < 4000 ? tab.gesture : null;
-  res.link = g && /^https?:/i.test(g.href) ? g.href : '';
+  res.opener = opener; res.link = g && /^https?:/i.test(g.href) ? g.href : ''; res.clicked = goesTo(res.link, url);
+  if (!/^https?:/i.test(opener)) return res;   // (an empty page of a script's: where its tabs go is looked at)
+  if (/^https?:/i.test(url) && adblock.isAdPage(url, opener, res.clicked)) { res.verdict = 'block'; return res; }
+  if (d.disposition === 'new-window' && d.features) return res;                       // a real small window: the lists only
   if (!/^https?:/i.test(url)) { if (!url || url === 'about:blank') res.verdict = 'watch'; return res; }   // filled in by its script: checked when it goes somewhere
-  if (siteOfUrl(url) === siteOfUrl(opener)) return res;
-  if (res.link && (hostOf(res.link) === hostOf(url) || siteOfUrl(res.link) === siteOfUrl(url))) return res;
-  res.verdict = 'block';
+  if (!res.clicked && siteOfUrl(url) !== siteOfUrl(opener)) res.verdict = 'block';
   return res;
 }
 function popupHopIsAd(w, url) {
-  if (settings.data.adblock === false) return false;
-  if (adblock.isAdPage(url, w.opener)) return true;
-  if (!w.strict || siteOfUrl(url) === siteOfUrl(w.opener)) return false;
-  return !(w.link && (hostOf(w.link) === hostOf(url) || siteOfUrl(w.link) === siteOfUrl(url)));
+  const clicked = w.clicked || goesTo(w.link, url);
+  return adblock.isAdPage(url, w.opener, clicked) || w.strict && !clicked && siteOfUrl(url) !== siteOfUrl(w.opener);
 }
 function closePopupTab(t, w, url) {
   const opener = w.openerTab;
@@ -848,34 +847,34 @@ const trLang = () => (settings.data.lang === 'en' ? 'en' : 'ar');
 function translate(w) {
   const t = w.active(); if (!t || !/^https?:/i.test(t.url)) return;
   if (/\.translate\.goog$/i.test(hostOf(t.url))) { navigate(w, untranslateUrl(t.url)); return; }   // an old proxied page
-  const site = AdBlocker.site(hostOf(t.url) || '');
+  const site = siteOfUrl(t.url);
   t.translateSite = t.translateSite === site ? null : site;
   if (t.view && !t.view.webContents.isDestroyed()) t.view.webContents.send(t.translateSite ? 'tr:start' : 'tr:stop', trLang());
   w.pushState();
 }
 function translateOnLoad(tab) {
   if (!tab.translateSite || !tab.view || tab.view.webContents.isDestroyed()) return;
-  if (AdBlocker.site(hostOf(tab.url) || '') !== tab.translateSite) { tab.translateSite = null; return; }   // left the site
+  if (siteOfUrl(tab.url) !== tab.translateSite) { tab.translateSite = null; return; }   // left the site
   tab.view.webContents.send('tr:start', trLang());
 }
 const trCache = new Kept(20000);
-async function trFetch(texts, tl) {
+async function trFetch(texts, tl, ses) {
   const body = new URLSearchParams(); for (const q of texts) body.append('q', q);
-  const r = await net.fetch(`https://translate.googleapis.com/translate_a/t?client=gtx&sl=auto&tl=${tl}&format=text`, { method: 'POST', body: body.toString(), headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' } });
+  const r = await ses.fetch(`https://translate.googleapis.com/translate_a/t?client=gtx&sl=auto&tl=${tl}&format=text`, { method: 'POST', body: body.toString(), headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' } });
   if (!r.ok) throw new Error('translate ' + r.status);
   const j = await r.json();
   // [[translation, lang], ...] for several texts; older shapes: [translation, lang] or "translation"
   const list = texts.length === 1 && !Array.isArray(j[0]) ? [j] : j;
   return list.map(x => (Array.isArray(x) ? x[0] : x));
 }
-async function trBatch(texts, tl) {
+async function trBatch(texts, tl, ses) {
   const out = new Array(texts.length).fill(null), todo = [];
   texts.forEach((q, i) => { const c = trCache.get(tl + '\u0000' + q); if (c !== undefined) out[i] = c; else todo.push(i); });
   for (let i = 0; i < todo.length;) {   // ~4000 characters per request
     const part = []; let len = 0;
     while (i < todo.length && part.length < 80 && (len + texts[todo[i]].length < 4000 || !part.length)) { part.push(todo[i]); len += texts[todo[i]].length; i++; }
     try {
-      const res = await trFetch(part.map(k => texts[k]), tl);
+      const res = await trFetch(part.map(k => texts[k]), tl, ses);
       part.forEach((k, j) => { const v = typeof res[j] === 'string' ? res[j] : null; out[k] = v; if (v !== null) trCache.set(tl + '\u0000' + texts[k], v); });
     } catch (e) { console.warn('[3zT] translate', e.message); }
   }
@@ -885,17 +884,18 @@ async function trBatch(texts, tl) {
 /* the blocker off or on for this site */
 function adSite(w) {
   const t = w.active(); if (!t || !/^https?:/i.test(t.url)) return;
-  const site = AdBlocker.site(hostOf(t.url)), list = settings.data.adAllow, i = list.indexOf(site); if (i >= 0) list.splice(i, 1); else list.push(site);
-  settings.save(); if (t.view) t.view.webContents.reload(); w.pushState();
+  const site = siteOfUrl(t.url), off = !SITES.allowed(site, w), list = settings.data.adAllow;
+  if (w.adSites) w.adSites.set(site, off); else { if (off) list.push(site); else list.splice(list.indexOf(site), 1); settings.save(); }
+  if (t.view) t.view.webContents.reload(); w.pushState();
 }
 /* this site as it was made, or darkened automatically again */
 function darkSite(w) {
   const t = w.active(); if (!t || !/^https?:/i.test(t.url)) return;
-  const at = x => (URL.canParse(x.url) ? new URL(x.url).hostname : ''), site = h => siteOf(h) || h, host = at(t); if (!host) return;
+  const host = hostname(t.url); if (!host) return;
   DARK.toggle(host, w.darkSites);
   for (const x of allTabs()) {   // (what is chosen in a private window stays in it)
-    if (!x.view || !/^https?:/i.test(x.url) || site(at(x)) !== site(host) || w.darkSites && x.win.darkSites !== w.darkSites) continue;
-    const state = SITES.darkOf(x.win, at(x)), wc = x.view.webContents;
+    if (!x.view || !/^https?:/i.test(x.url) || siteOfUrl(x.url) !== siteOf(host) || w.darkSites && x.win.darkSites !== w.darkSites) continue;
+    const state = SITES.darkOf(x.win, hostname(x.url)), wc = x.view.webContents;
     for (const f of wc.mainFrame.framesInSubtree) f.send('dark:set', f === wc.mainFrame || state === 'light' ? state : 'new');
   }
   w.pushState();
@@ -973,7 +973,7 @@ function taskRows() {
 /* ---------- permissions + downloads for a session ---------- */
 const pkMode = () => (process.env.TZT_NO_PASSKEY_FIX ? 'nofix' : settings.data.passkeys ? 'on' : 'off');
 /* what every request passes through: the ad blocker, clean links, headers (src/requests.js) */
-const REQ = require('./requests')({ tabOfWc, adblock, cleaner: () => linkCleaner, isYTAny: h => SITES.isYTAny(h), blocked: tab => { tab.blocked = (tab.blocked || 0) + 1; if (tab.id === tab.win.activeId) tab.win.bar.countSoon(); } });
+const REQ = require('./requests')({ tabOfWc, adblock, cleaner: () => linkCleaner, isYTAny: h => SITES.isYTAny(h), allowed: (h, wc) => SITES.allowed(h, wc && SITES.winOf(wc)), blocked: tab => { tab.blocked = (tab.blocked || 0) + 1; if (tab.id === tab.win.activeId) tab.win.bar.countSoon(); } });
 let acceptLangs = '';
 function acceptLanguages() {
   if (acceptLangs) return acceptLangs;
@@ -1401,7 +1401,7 @@ function setupPasswordIpc() {
   });
   ipcMain.handle('tr:batch', async (e, texts, tl) => {
     if (!tabOfWc(e.sender) || !Array.isArray(texts)) return [];
-    return trBatch(texts.slice(0, 400).map(x => String(x).slice(0, 5000)), tl === 'en' ? 'en' : 'ar');
+    return trBatch(texts.slice(0, 400).map(x => String(x).slice(0, 5000)), tl === 'en' ? 'en' : 'ar', e.sender.session);
   });
   ipcMain.on('yt:restricted', (e, url) => { const t = tabOfWc(e.sender); if (t && SITES.isYTAny(SITES.senderHost(e))) ytRestricted(t, String(url || '')); });
 }
@@ -1415,8 +1415,8 @@ let ytFixAt = 0;
 async function ytRestricted(tab, url) {
   const wc = tab.view && tab.view.webContents;
   if (!wc || wc.isDestroyed()) return;
-  const ses = wc.session, now = Date.now();
-  if (now - ytFixAt < 10 * 60 * 1000) { logError('youtube 151', 'again within 10 minutes, left as it is: ' + url.slice(0, 120)); return; }
+  const ses = wc.session, now = Date.now(), at = tab.win.private ? 'a private window' : url.slice(0, 120);
+  if (now - ytFixAt < 10 * 60 * 1000) { logError('youtube 151', 'again within 10 minutes, left as it is: ' + at); return; }
   ytFixAt = now;
   let where = '', gone = 0;
   try { if (typeof ses.resolveHost === 'function') { const r = await ses.resolveHost('www.youtube.com'); where = ((r && r.endpoints) || []).map(x => x.address).join(' '); } } catch (e) {}
@@ -1429,7 +1429,7 @@ async function ytRestricted(tab, url) {
     await ses.clearHostResolverCache();
     await ses.closeAllConnections();
   } catch (e) {}
-  logError('youtube 151', `${gone} until-closed cookies cleared, connections renewed, youtube at ${where || '?'}: ${url.slice(0, 120)}`);
+  logError('youtube 151', `${gone} until-closed cookies cleared, connections renewed, youtube at ${where || '?'}: ${at}`);
   if (!wc.isDestroyed()) wc.reload();
 }
 
@@ -1438,7 +1438,7 @@ async function ytRestricted(tab, url) {
    downloaded at run time, never shipped. A list is accepted only when its checksum matches and it carries the rules
    for YouTube's current ad-blocker checks (see checkList). The YouTube rules are compiled into one script per host
    (src/ytrules.js), cached on disk, refreshed every 12 hours and run in the page before YouTube's own scripts.
-   Until a valid list is available, the built-in blocking in preload-newtab.js is used. */
+   Until a valid list is available, the built-in blocking in page/youtube-ads.js is used. */
 const YTR = {
   // the second address is tried only when the first gives a list without the YouTube rules we need
   FILTERS: ['https://filters.adtidy.org/extension/chromium/filters/2.txt', 'https://filters.adtidy.org/extension/chromium-mv3/filters/2.txt'],
@@ -1458,17 +1458,16 @@ const YTR = {
     if (this.HOSTS.includes(h)) return h;
     return YTRULES.match(h, 'youtube-nocookie.com') ? 'www.youtube-nocookie.com' : 'youtube.com';
   },
-  // AdGuard's rules all run in the page itself; there is nothing to run beside it (the isolated world)
-  code(world = 'main', host = 'www.youtube.com') {
-    if (world !== 'main') return '';
+  // (they all run in the page itself; there is nothing to run beside it, in the isolated world)
+  code(host) {
     const k = this.hostFor(host);
     if (this._code[k] === undefined) { try { this._code[k] = fs.readFileSync(this.file(k), 'utf8'); } catch (e) { this._code[k] = ''; } }
     return this._code[k];
   },
-  ready() { return !!this.code('main', 'www.youtube.com'); },
+  ready() { return !!this.code('www.youtube.com'); },
   meta() { try { return JSON.parse(fs.readFileSync(path.join(this.dir(), 'meta.json'), 'utf8')); } catch (e) { return {}; } },
   writeMeta(m) { return put(path.join(this.dir(), 'meta.json'), JSON.stringify(m)); },
-  size() { let n = 0; for (const h of this.HOSTS) n += this.code('main', h).length; return n; },
+  size() { let n = 0; for (const h of this.HOSTS) n += this.code(h).length; return n; },
   // a list is used only if its checksum is right and www.youtube.com has enough rules, including the three
   // that answer YouTube's current ad-blocker checks
   // (null: a valid list, but without those rules - then the other address is tried)
@@ -1522,7 +1521,7 @@ const YTR = {
       let changed = false, size = 0;
       for (const h of this.HOSTS) {
         const code = out[h];
-        if (code !== this.code('main', h)) changed = true;   // (read before the file is replaced)
+        if (code !== this.code(h)) changed = true;   // (read before the file is replaced)
         await put(this.file(h), code);
         this._code[h] = code; size += code.length;
       }
@@ -1539,15 +1538,14 @@ const YTR = {
 /* everything a website's document gets of the browser: src/pageboot.js */
 const SITES = require('./pageboot')({
   wins, tabOfWc, fast: FAST, darkPages: DARK_PAGES, firefoxUA: REQ.FIREFOX_UA, signInHost: REQ.SIGNIN_HOST, pkMode, originOf: PERM.originOf, perms: () => perms,
-  ytRules: h => YTR.ready() && YTR.code('main', h),
+  ytRules: h => YTR.ready() && YTR.code(h),
   socialRules: () => (socialLayout ? socialLayout.rules : require('./sociallayout').merge(null))
 });
 ipcMain.handle('ac:get', e => {
   const d = settings.data, url = (() => { try { return e.senderFrame.url; } catch (x) { return ''; } })(), host = SITES.senderHost(e);
-  if (!tabOfWc(e.sender) || e.senderFrame !== e.sender.mainFrame || !/^https?:/i.test(url) || d.cookiePopups === false || d.adAllow.includes(AdBlocker.site(host))) return null;
+  if (!tabOfWc(e.sender) || e.senderFrame !== e.sender.mainFrame || !/^https?:/i.test(url) || d.cookiePopups === false || SITES.allowed(host, SITES.winOf(e.sender))) return null;
   return AC.forPage(url);
 });
-ipcMain.on('ac:done', (e, cmp) => { if (process.env.TZT_TEST) console.log('[3zT] cookie popup answered:', String(cmp).slice(0, 60)); });
 /* "Thmanyah on every site": the installed Thmanyah font over each website's own text.
    Icons drawn with icon fonts (Material, Font Awesome and similar) and code keep their font. */
 const SITE_FONT_CSS = ['Light:300', 'Regular:400', 'Medium:500', 'Bold:600 700', 'Black:800 900']
@@ -1861,10 +1859,12 @@ function setupIpc() {
     return [...often, ...recent].slice(0, n).map(e => e.s);
   });
   ipcMain.handle('suggest', async (e, q, hl) => {
-    if (!internalPage(e) && !uiWin(e)) return [];
+    const w = uiWin(e); if (!w && !internalPage(e)) return [];
     try {
+      // (a private window's words go out without the cookies, and so the account, of the others)
+      const ses = !w ? e.sender.session : w.private ? session.fromPartition(w.partition) : session.defaultSession;
       // ie/oe=utf-8: without them Arabic suggestions came back in another text encoding and were lost
-      const r = await net.fetch('https://suggestqueries.google.com/complete/search?client=firefox&ie=utf-8&oe=utf-8&hl=' + (hl === 'en' ? 'en' : 'ar') + '&q=' + encodeURIComponent(String(q || '')));
+      const r = await ses.fetch('https://suggestqueries.google.com/complete/search?client=firefox&ie=utf-8&oe=utf-8&hl=' + (hl === 'en' ? 'en' : 'ar') + '&q=' + encodeURIComponent(String(q || '')));
       const j = JSON.parse(new TextDecoder('utf-8').decode(await r.arrayBuffer())); return Array.isArray(j[1]) ? j[1].slice(0, 8) : [];
     } catch (err) { return []; }
   });

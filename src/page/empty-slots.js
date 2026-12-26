@@ -51,9 +51,11 @@
     return false;
   };
   const shows = doc => {
-    let n = 0;
-    for (const m of doc.querySelectorAll('img, video, canvas, iframe, svg, picture, embed, object')) {
-      const r = m.getBoundingClientRect(); if (r.width < 60 || r.height < 40) continue;
+    let n = 0; const links = doc.querySelector('a[href]');
+    for (const m of doc.querySelectorAll('img, video, canvas, iframe, svg, picture, embed, object, input, textarea, select, button')) {
+      // (something to fill in or press is a chat or a form: an ad has links)
+      const r = m.getBoundingClientRect(), field = /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(m.tagName);
+      if (field ? r.width < 40 || r.height < 20 || (m.tagName === 'BUTTON' && links) : r.width < 60 || r.height < 40) continue;
       if (m.tagName === 'IMG' && !(m.complete && m.naturalWidth > 0)) continue;
       return true;
     }
@@ -64,12 +66,12 @@
     }
     return false;
   };
+  const filledIn = f => { const src = (f.getAttribute('src') || '').trim(); return !src || /^(about:blank|javascript:)/i.test(src); };   // (by a script: it has no address)
   const emptySlot = f => {
-    const src = (f.getAttribute('src') || '').trim();
-    if (src && !/^(about:blank|javascript:)/i.test(src)) return false;
+    if (!filledIn(f)) return false;
     const r = f.getBoundingClientRect(); if (r.width < 80 || r.height < 40) return false;
     if (!madeByOtherSite(f)) return false;
-    let doc = null; try { doc = f.contentDocument; } catch (e) {}
+    const doc = f.contentDocument;
     if (!doc || !doc.body || doc.designMode === 'on' || doc.body.isContentEditable) return false;
     return !shows(doc);
   };
@@ -87,11 +89,8 @@
     return false;
   };
   const emptySlotFrame = f => {
-    const src = (f.getAttribute('src') || '').trim();
-    if (/^https?:\/\/([\w-]+\.)*(googlesyndication\.com|doubleclick\.net|googleadservices\.com)\//i.test(src)) return true;   // an ad frame (stopped by the blocker)
-    if (src && !/^(about:blank|javascript:)/i.test(src)) return false;
-    let doc = null; try { doc = f.contentDocument; } catch (e) { return false; }
-    return !doc || !doc.body || !shows(doc);
+    if (/^https?:\/\/([\w-]+\.)*(googlesyndication\.com|doubleclick\.net|googleadservices\.com)\//i.test(f.src)) return true;   // an ad frame (stopped by the blocker)
+    const doc = f.contentDocument; return filledIn(f) && (!doc || !doc.body || !shows(doc));
   };
   const scanSlots = () => {
     if (!document.body) return;
