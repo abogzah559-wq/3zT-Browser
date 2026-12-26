@@ -322,7 +322,7 @@ const bgi=$('bgi'),bgv=$('bgv'),box=$('tiles');
 box.addEventListener('wheel',e=>{box.scrollLeft-=e.deltaY;},{passive:true});
 let shownMedia=null,mediaURL,lastSrc=null;
 let film='', stood=0;   // the video's address, and where it stood when it was put away (rest)
-const shot=$('shot'), still=()=>{ shot.style.display='none'; shot.width=shot.height=0; };   // (the picture it stood at, and away with it)
+const shot=$('shot'), hold=shot.getContext('bitmaprenderer',{alpha:false}), still=()=>{ shot.style.display='none'; hold.transferFromImageBitmap(null); shot.width=shot.height=0; };   // (the picture it stood at, and away with it)
 const moving=(t,m)=>{ if(m.mediaTime+.5<stood&&m.presentedFrames<30) bgv.requestVideoFrameCallback(moving); else still(); };   // (not at the frames before the place it goes on from)
 function playVideo(src){ film=src; stood=0; still(); bgi.style.display='none'; bgv.src=src; bgv.style.display='block'; if(!away&&!document.hidden) bgv.play().catch(()=>{}); }
 const painted=new Promise(r=>requestAnimationFrame(()=>setTimeout(r)));   // the clock and search box are on screen first
@@ -592,7 +592,7 @@ async function putAway(){
   const b=await createImageBitmap(from,{resizeWidth:Math.round(W*by),resizeHeight:Math.round(H*by),resizeQuality:'low'});
   if(bytes) bytes.buffer.transfer(0);   // (12 MB, given back now: a page that rests does not tidy up by itself for long)
   if(film===src&&bgv.paused&&(away||document.hidden)){
-    shot.width=b.width; shot.height=b.height; shot.getContext('2d',{alpha:false}).drawImage(b,0,0);
+    shot.width=b.width; shot.height=b.height; hold.transferFromImageBitmap(b);   // (handed over: drawn, it would be there twice)
     shot.style.display='block'; stood=bgv.currentTime; bgv.removeAttribute('src'); bgv.load(); setTimeout(tzt.tidy,2000);
   }
   b.close();
