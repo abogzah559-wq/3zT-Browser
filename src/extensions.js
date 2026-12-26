@@ -68,7 +68,7 @@ function pinnedExtensions() {
   return ids.map(id => extApi().getExtension(id)).filter(Boolean).map(extInfo);
 }
 let shimText = '';
-const shim = () => (shimText ||= fs.readFileSync(path.join(__dirname, 'ext-shim.js'), 'utf8'));
+const shim = () => (shimText ||= fs.readFileSync(path.join(__dirname, 'ext-shim.js'), 'utf8')).replace('stay = []', () => 'stay = ' + JSON.stringify(settings.data.extSyncInLocal || []));
 const extRoot = () => path.join(app.getPath('userData'), 'extensions');
 /* the id a folder's extension has everywhere, if its manifest names its maker's key */
 const idAt = dir => { try { return idOfKey(Buffer.from(EXT.readManifest(dir).key, 'base64')); } catch (e) { return ''; } };
@@ -113,7 +113,7 @@ function removeExtension(id) {
   extApi().removeExtension(id);
   if (ext.path.startsWith(extRoot() + path.sep)) try { fs.rmSync(ext.path, { recursive: true, force: true }); } catch (err) {}
   settings.data.extensions = settings.data.extensions.filter(p => p !== ext.path); forget(id);
-  settings.data.pinnedExt = (settings.data.pinnedExt || []).filter(x => x !== id);
+  for (const list of ['pinnedExt', 'extSyncInLocal']) if (settings.data[list]) settings.data[list] = settings.data[list].filter(x => x !== id);
   settings.save();
   // like Chrome: removing an extension also removes what it saved
   session.defaultSession.clearStorageData({ origin: `chrome-extension://${id}` }).catch(() => {});
@@ -156,8 +156,21 @@ function retireTikTokView() {   // (every start: a few small files read; Chrome'
   }
 }
 
+/* what extensions saved in `storage.sync` was in the folder of `storage.local` up to 0.25.1 (ext-shim.js). Once, before they
+   run: everything is put into the folder of `sync` as well, `local` keeps it. `sync` takes 100 KB, as in Chrome; who has more
+   than fits with some room stays with one folder for both */
+async function splitStorage() {
+  const [local, sync] = EXT.SAVED.map(kind => path.join(app.getPath('userData'), kind)), stay = [];
+  let ids = []; try { ids = fs.readdirSync(local); } catch (e) {}
+  for (const id of ids) {
+    const from = path.join(local, id), to = path.join(sync, id), all = Object.entries(readExtStorage(from));
+    if (all.length > 400 || Buffer.byteLength(JSON.stringify(all)) > 80000 || Object.keys(readExtStorage(to)).length) { stay.push(id); continue; }
+    await EXT.rmDir(to); await EXT.copyDir(from, to, 'LOCK').catch(() => { stay.push(id); return EXT.rmDir(to); });
+  }
+  if (stay.length) settings.data.extSyncInLocal = stay;
+}
 /* the copies already on disk, when the patcher improved (also refreshes the shim)
-   (level 5: a worker in a folder finds what is beside it, 4: what is missing in `chrome` is
+   (level 5: `storage.sync` is Chromium's own, a worker in a folder finds what is beside it, 4: what is missing in `chrome` is
    filled in for `browser` too, 3: the files it adds were renamed; Chrome Web Store installs keep their update address) */
 function repatchAll() {
   const list = base => { try { return fs.readdirSync(base).map(n => path.join(base, n)); } catch (e) { return []; } };
@@ -177,7 +190,7 @@ async function importAgain() {
      changed    one was added or removed */
 async function loadAll(from) {
   ({ ask, logError } = from);
-  if ((settings.data.extPatchLevel || 0) < 5) { repatchAll(); settings.data.extPatchLevel = 5; settings.save(); }
+  if ((settings.data.extPatchLevel || 0) < 5) { await splitStorage(); repatchAll(); settings.data.extPatchLevel = 5; settings.save(); }
   if (!settings.data.extImported) {
     try { console.log('[3zT] extensions imported:', (await importChromeExtensions()).join(', ')); } catch (e) { console.warn('extension import failed', e.message); }
     settings.data.extImported = true; settings.save();

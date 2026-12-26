@@ -3,7 +3,7 @@
  * Brings the user's Chrome extensions into 3zT Browser.
  *  - copies each compatible extension from Chrome's profile into our own folder
  *  - patches the copy so it runs in Electron (API shim for missing Chrome APIs)
- *  - carries over the extension's saved settings (its LevelDB "Local Extension Settings")
+ *  - carries over what the extension saved (two LevelDB folders)
  *  - skips ones that can't work here, ones replaced by a built-in feature, and ones the user declined
  */
 const fs = require('fs');
@@ -121,13 +121,13 @@ function patch(dir, shimSource, { store, key } = {}) {
   return m;
 }
 
-/* copy the extension's saved settings (LevelDB) so it keeps the user's choices */
+/* copy what the extension saved (two LevelDB folders) so it keeps the user's choices */
+const SAVED = ['Local Extension Settings', 'Sync Extension Settings'];
 async function copySettings(profileDir, userData, id) {
-  const dst = path.join(userData, 'Local Extension Settings', id);
-  if (fs.existsSync(dst)) return;          // already has its own settings here
-  for (const kind of ['Local Extension Settings', 'Sync Extension Settings']) {
-    const src = path.join(profileDir, kind, id);
-    if (fs.existsSync(src)) return copyDir(src, dst, 'LOCK').catch(() => rmDir(dst));
+  if (SAVED.some(kind => fs.existsSync(path.join(userData, kind, id)))) return;   // already has its own settings here
+  for (const kind of SAVED) {
+    const src = path.join(profileDir, kind, id), dst = path.join(userData, kind, id);
+    if (fs.existsSync(src)) await copyDir(src, dst, 'LOCK').catch(() => rmDir(dst));
   }
 }
 
@@ -147,4 +147,4 @@ async function importFromChrome(profileDirs, userData, shimSource) {
   return imported;
 }
 
-module.exports = { importFromChrome, patch, readManifest, nameOf, cmpVer, copyDir, moveDir, rmDir, STORE };
+module.exports = { importFromChrome, patch, readManifest, nameOf, cmpVer, copyDir, moveDir, rmDir, SAVED, STORE };

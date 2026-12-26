@@ -1,5 +1,5 @@
 // Extensions in the real browser, with stand-ins on this computer for the Chrome Web Store and Google's update server:
-// installing and removing from the store's page, an update, and who the store's page answers.
+// installing and removing from the store's page, an update, what is saved in `storage.sync`, and who the store's page answers.
 //   node tests/webstore.mjs <3zT.exe | electron> [app folder] [the app folder of the release before]
 // With a release before, the extensions are installed and used in that one first; then this version opens the same profile.
 import crypto from 'node:crypto';
@@ -75,7 +75,7 @@ await stop(); const ids = list(path.join(dir, 'webstore')).sort().join();
 /* ---------- opened again: what was there, and then two updates ---------- */
 const stored = async (m, key, want) => { const c = await own(m), get = () => c.ev(`chrome.storage.local.get('${key}').then(x => String(x.${key}))`), v = await until(async () => { const v = await get(); return v === want && v; }, 8000) || await get(); c.close(); return v; };
 await start(app);
-{ const v = await stored(K, 'worker', '1.0 with its library'); ok('a worker in a folder runs, with the file beside it', v === '1.0 with its library', v); }
+{ const v = [await stored(S, 'one', 'false'), await stored(K, 'worker', '1.0 with its library')].join(); ok('their workers run, one in a folder with the file beside it, and `sync` is not `local` for them', v === 'false,1.0 with its library', v); }
 await stop();
 offer(K, '1.0.1', keeper('1.0.1')); offer(S, '2.0', plain('Steady', '2.0', { minimum_chrome_version: '999' }));
 await start(app);
@@ -83,9 +83,12 @@ const l = await until(async () => { const l = await has(); return l === 'Keeper 
 ok('one is updated by the last of its numbers; one whose new version does not load goes on as it was', l === 'Keeper 1.0.1,Many 1.0,Steady 1.0', l);
 await sleep(1000); ok('every one has its folder and one version in it', list(path.join(dir, 'webstore')).sort().join() === ids && list(path.join(dir, 'webstore', K.id)).join() === '1.0.1_0' && list(path.join(dir, 'webstore', S.id)).join() === '1.0_0', `${list(path.join(dir, 'webstore', K.id))} | ${list(path.join(dir, 'webstore', S.id))}`);
 {
-  const c = await own(K);
+  const c = await own(K), get = x => c.ev(`chrome.storage.${x}.get(null).then(x => JSON.stringify(Object.fromEntries(Object.entries(x).sort())))`);
+  ok('what it saved is there, each in its place', JSON.parse(await get('sync')).colour === 'red' && JSON.parse(await get('local')).cache === 'local', `sync ${await get('sync')} | local ${await get('local')}`);
   const w = await stored(K, 'worker', '1.0.1 with its library'); ok('the worker of the new version runs', w === '1.0.1 with its library', w);
-  c.close();
+  const v = await c.ev(`(async () => { areas.length = 0; await chrome.storage.sync.set({ colour: 'blue' }); await new Promise(r => setTimeout(r, 500)); return areas.join() + ' ' + (await chrome.storage.local.get('colour')).colour + ' ' + chrome.storage.sync.QUOTA_BYTES_PER_ITEM; })()`);
+  ok('`storage.sync` says that it is `sync`, and has its own things', /^sync:colour (undefined|red) 8192$/.test(v), v); c.close();
+  const d = await own(many), k = await d.ev(`chrome.storage.sync.set({ k7: 'y'.repeat(9) }).then(() => chrome.storage.sync.get(null)).then(x => Object.keys(x).length + ' ' + x.k7, e => e.message)`); ok('one that saved more than fits keeps all of it, and can save', k === (before ? '30' : '1') + ' yyyyyyyyy', k); d.close();
   if (before) ok('it is still pinned to the bar', (await bar.ev('S.pinned.map(x => x.id).join()')) === K.id);
 }
 
