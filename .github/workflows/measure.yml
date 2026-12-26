@@ -39,7 +39,7 @@ jobs:
         run: |
           what=$(echo "$WHAT" | sed -E 's#^check/##; s#-.*##')
           case $what in
-            measure) list='["start","start weak","link","second","pages","pages weak","browse","exit","speed","first clean","first heavy"]' ;;
+            measure) list='["start","start weak","link","second","pages","pages weak","browse","exit","speed","first clean","first heavy","cut"]' ;;
             lightness|noise) list='["L1 clean","L1 heavy","L2 clean","L2 heavy","L3","L4","L5","L6","L7","L8","rest"]' ;;
             soak) list='["clean","heavy"]' ;;
             left) list='["3zt clean","3zt clean TRY=2","3zt heavy","3zt heavy TRY=2","blank clean","blank clean TRY=2"]' ;;
@@ -73,6 +73,7 @@ jobs:
         env:
           TZT_PROFILE: ${{ runner.temp }}\profile
           WHAT: ${{ needs.plan.outputs.what }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           $what, $kind, $more = '${{ matrix.what }}' -split ' '
           foreach ($m in $more) { $k, $v = $m -split '=', 2; Set-Item "env:$k" $v }
@@ -84,6 +85,7 @@ jobs:
           if ($env:WHAT -eq 'soak') { $env:PROFILE = $what; $env:MINUTES = 300; node tests/soak.mjs . }
           elseif ($env:WHAT -eq 'left') { $env:PROFILE = $kind; node tests/left.mjs $what . }
           elseif ($what -eq 'speed') { $env:PASSES = 3; node tests/speed.mjs dist\3zT\3zT.exe "$env:ProgramFiles\Google\Chrome\Application\chrome.exe" none base\dist\3zT\3zT.exe }
+          elseif ($what -eq 'cut') { gh release download v0.22.1 -p 3zT-Browser-Setup.exe -D older; gh release download v0.25.1 -p 3zT-Browser-Setup.exe -D newer; node tests/setup-cut.mjs older/3zT-Browser-Setup.exe newer/3zT-Browser-Setup.exe }
           elseif ($what -eq 'first') { $env:ROUNDS = 10; node tests/firsttiles.mjs . base }
           elseif ($env:WHAT -eq 'measure') { node tests/measure.mjs $what . base }
           elseif ($what -eq 'rest') { node tests/rest.mjs . base }
