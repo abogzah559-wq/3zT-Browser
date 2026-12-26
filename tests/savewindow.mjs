@@ -31,12 +31,12 @@ for (const name of ['big', 'small']) {
   const s = await save(name); await until(() => s.row() && s.row().state === 'completed', 30000); await sleep(600);
   ok(`${name}: "Replace" puts the new one there, and nothing beside it`, s.is() === 'new' && fs.readdirSync(s.b.down).length === 1 && s.row().name === name + '.bin' && (name === 'small' || s.row().engine === 'aria2'), s.says()); await s.b.stop();
 }
-rate = 60000;
+rate = 15000;   // (it is still coming when the last key has been pressed)
 for (const there of [true, false]) {
   const s = await save('small', there); await until(() => s.row() && s.row().received > 0, 8000); await s.b.quit(); const shut = s.says(), old = s.is(); rate = 0;
   const b = await start(side, 'save', { keep: true }); await b.go('3zt://downloads'); const d = await b.page('downloads.html'); await sleep(900); const offers = await d.ev(`[...document.querySelectorAll('.it .acts button')].map(x => x.dataset.c).join()`);
   if (there) { ok('closed half way: the old one is as it was, and starting over is offered', old === 'old' && offers === 'retry,remove', `${shut}; ${offers}`); await d.ev(`document.querySelector('.it [data-c=remove]').click(), 1`); await sleep(800); ok('  taken off the list: it stays too', s.is() === 'old', s.says()); }
   else { await d.ev(`document.querySelector('.it [data-c=resume]')?.click(), 1`); await until(() => s.is() === 'new'); ok('where none was there it goes on from what came', offers.startsWith('resume') && s.is() === 'new', `${shut}; ${offers}; ${s.says()}`); }
-  await b.stop(); rate = 60000;
+  await b.stop(); rate = 15000;
 }
 w.close(); process.exit(report('The save window'));
