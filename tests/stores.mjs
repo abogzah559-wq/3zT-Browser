@@ -76,5 +76,8 @@ for (const later of LATER) {
   ok('a folder that has another name here does not come back empty', s.data.children.map(c => c.title).join() === 'Mail,My name for it', now(s));
   [s, BM] = mine(); BM.toggle('Mail', 'https://mail/'); const f = BM.folder('Tabs', [{ title: 'A', url: 'https://a/' }]); for (let i = 0; i < 60; i++) BM.folder('x', []); const kept = BM.gone.size; BM.restore(f);
   ok('what can be taken back is not kept without an end', kept <= 50, `${kept}`);
+  [s, BM] = mine(); BM.add(chrome()); const before = now(s), id = BM.removeFolder?.([0, 2], 'Old'), less = now(s), wrong = [BM.removeFolder?.([0, 0], 'Mail'), BM.removeFolder?.([7, 1], 'Old'), BM.removeFolder?.([1], 'Old')];
+  ok('a folder goes with all that is in it, and only the one that was meant', id > 0 && !/old/i.test(less) && /docs/.test(less) && wrong.every(x => x === null) && now(s) === less, `${id}, ${wrong.join()}: ${less}`);
+  BM.toggle('A', 'https://old/'); BM.restore(id); ok('  and comes back whole into its place, whatever came meanwhile', JSON.stringify(s.data.children.slice(0, -1)) === before, now(s));
 }
 fs.rmSync(dir, { recursive: true, force: true }); process.exit(report('stores'));

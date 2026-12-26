@@ -45,12 +45,18 @@ class Bookmarks {
     look(this.store.data); if (!out.length) return 0;
     return this.undoable(out);
   }
+  /* a folder with all that is in it. way: its place in each folder on the way there; null when another one is there now */
+  removeFolder(way, title) {
+    const at = way.pop(); let parent = this.store.data; for (const i of way) parent = parent?.children?.[i];
+    const item = parent?.children?.[at]; if (!item?.children || item.title !== title) return null;
+    parent.children.splice(at, 1); return this.undoable([{ parent, at, item }]);
+  }
   undoable(what) { this.gone.set(++this.last, what); this.gone.delete(this.last - KEPT); this.done(); return this.last; }
   /* each back in its place, the last one first (not where its star was lit again meanwhile) */
   restore(id) {
     const out = this.gone.get(id), again = new Set(this.urls().map(whole)), top = this.store.data.children; if (!out) return; this.gone.delete(id);
     if (out.children) { if (top.includes(out)) top.splice(top.indexOf(out), 1); return this.done(); }   // (what came, and goes again: folder())
-    for (const { parent, at, item } of out.reverse()) if (!again.has(whole(item.url))) parent.children.splice(at, 0, item);
+    for (const { parent, at, item } of out.reverse()) if (item.children || !again.has(whole(item.url))) parent.children.splice(at, 0, item);
     this.done();
   }
   /* the star. Returns the number for restore() when more than one copy went */
