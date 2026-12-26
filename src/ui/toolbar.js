@@ -134,11 +134,12 @@ function updateFull() {
 
 /* ---------- tabs strip ---------- */
 const list = $('tabList');
+const letter = s => esc(([...s.trim()][0] || '?').toUpperCase());   // (whole: a small picture is two of JavaScript's letters)
 function favHtml(t) {
   if (t.loading && !t.discarded) return '<span class="spin"></span>';
   if (t.favicon === 'app') return '<img src="app.png" alt="">';
-  if (t.favicon) return `<img src="${esc(t.favicon)}" alt="" data-fb="${esc((t.title || '?').trim().charAt(0).toUpperCase())}">`;
-  return `<span class="glyph">${t.url ? esc((t.title || t.url).trim().charAt(0).toUpperCase()) : ''}</span>`;
+  if (t.favicon) return `<img src="${esc(t.favicon)}" alt="" data-fb="${letter(t.title || '')}">`;
+  return `<span class="glyph">${t.url ? letter(t.title || t.url) : ''}</span>`;
 }
 /* every tab keeps its element; only what changed in it is touched */
 const elOf = new Map();
@@ -165,13 +166,15 @@ function drawTab(t) {
 }
 /* the elements as the tabs are: new ones in, closed ones out, the rest in their order */
 function orderTabs() {
-  const first = !elOf.size, now = new Set(S.tabs.map(t => t.id));
-  for (const [id, el] of elOf) if (!now.has(id)) { el.remove(); elOf.delete(id); }
+  const first = !elOf.size, now = new Set(S.tabs.map(t => t.id)), gone = [...elOf].filter(([id]) => !now.has(id)), shut = gone.filter(([, el]) => el.shut);
+  // closed with the mouse, which is still there: the others keep their size until it leaves, so that the next ✕ comes to where this one was
+  if (shut.length && $('tabs').matches(':hover')) list.style.maxWidth = shut.reduce((w, [, el]) => w - (el === list.lastElementChild ? 0 : el.offsetWidth + 2), list.offsetWidth) + 'px';
+  for (const [id, el] of gone) { el.remove(); elOf.delete(id); }
   let at = list.firstElementChild;
   for (const t of S.tabs) {
     const fresh = !elOf.has(t.id), el = tabEl(t);
     if (el === at) at = at.nextElementSibling; else list.insertBefore(el, at);
-    if (fresh && !first) { el.classList.add('new'); setTimeout(() => el.classList.remove('new'), 200); }   // only a tab that just opened
+    if (fresh && !first) { list.style.maxWidth = ''; el.classList.add('new'); setTimeout(() => el.classList.remove('new'), 200); }   // only a tab that just opened
   }
   sizeTabs();
 }
@@ -182,11 +185,13 @@ function sizeTabs() {
   list.querySelectorAll('.tab.pin').forEach(el => el.classList.add('narrow'));
   const room = k => { tabs.forEach((el, i) => el.classList.toggle('narrow', i < k)); return k === n || tabs[k].offsetWidth >= 74; };
   if (!room(0)) { let lo = 1, hi = n; while (lo < hi) { const k = (lo + hi) >> 1; if (room(k)) hi = k; else lo = k + 1; } room(lo); }
-  showOn();
+  if (!away) showOn();
 }
-function showOn() { const on = list.querySelector('.tab.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+let away = false;   // somebody turned the wheel to look at other tabs: the row stays there, until another tab is the one you are on
+function showOn() { away = false; const on = list.querySelector('.tab.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
 new ResizeObserver(sizeTabs).observe(list);
-list.addEventListener('wheel', e => { list.scrollLeft += (e.deltaY || e.deltaX) * (en() ? 1 : -1); }, { passive: true });
+$('tabs').addEventListener('mouseleave', () => { list.style.maxWidth = ''; });
+list.addEventListener('wheel', e => { away = true; if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) list.scrollLeft += e.deltaY * (en() ? 1 : -1); }, { passive: true });   // (sideways it goes by itself)
 
 $('newTab').onclick = () => ui.send('tab', 'new');
 
@@ -210,25 +215,27 @@ ui.on('drop-hint', x => {
 });
 
 /* click / middle click / right click / drag */
-let dragging = null;
+let dragging = null, woke = 0, pulled = false;   // woke: the tab that a press went to last. pulled: this press moved its tab
+// cover the whole window while the tab is held, so the drag keeps going outside the strip
+const hold = d => { ui.send('ui:expand', true); d.el.setPointerCapture(d.pointerId); };
 list.addEventListener('pointerdown', e => {
+  pulled = false;
   const tabEl = e.target.closest('.tab'); if (!tabEl) return;
-  if (e.target.closest('.x,.snd')) return;
-  const id = +tabEl.dataset.id;
-  if (e.button === 1) { e.preventDefault(); ui.send('tab', 'close', id); return; }
-  if (e.button !== 0) return;
-  ui.send('tab', 'activate', id);
-  // cover the whole window while the tab is held, so the drag keeps going outside the strip
-  ui.send('ui:expand', true);
-  tabEl.setPointerCapture(e.pointerId);
+  const id = +tabEl.dataset.id, button = e.target.closest('.x,.snd');
+  if (e.button === 1) { e.preventDefault(); tabEl.shut = true; ui.send('tab', 'close', id); return; }
+  if (e.button !== 0 || button && !tabEl.classList.contains('narrow')) return;
   dragging = { id, el: tabEl, x0: e.clientX, y0: e.clientY, moved: false, out: false, pointerId: e.pointerId };
+  if (button) { dragging.free = true; return; }   // (all there is of a narrow tab is its ✕: it is pulled by that, too)
+  if (id !== S.activeId) woke = id;
+  ui.send('tab', 'activate', id); hold(dragging);
 });
 window.addEventListener('pointermove', e => {
   const d = dragging; if (!d) return;
   if (e.buttons === 0) { endDrag(); return; }   // the button was released somewhere we did not hear about
   if (d.out) return;
   if (!d.moved && Math.abs(e.clientX - d.x0) < 5 && Math.abs(e.clientY - d.y0) < 5) return;
-  d.moved = true; d.el.classList.add('drag');
+  if (d.free) { hold(d); d.free = false; }
+  d.moved = pulled = true; d.el.classList.add('drag');
   // pulled out of the strip: split into its own window. A window's only tab moves the whole window at once (to join another window)
   if (e.clientY > stripH + 26 || e.clientY < -18 || S.tabs.length === 1) {
     d.out = true; d.el.classList.remove('drag');
@@ -253,7 +260,7 @@ function endDrag(back) {
   if (d.out) { ui.send('tab:dragend'); orderTabs(); return; }
   if (d.moved && back !== true) {
     const to = [...list.querySelectorAll('.tab')].indexOf(d.el);
-    ui.send('tab', 'move', { id: d.id, to });
+    ui.send('tab', 'move', { id: d.id, to }); setTimeout(() => dragging || orderTabs(), 150); return;   // (the order comes by itself, unless it is the old one: the tab must not go back for a moment)
   }
   orderTabs();
 }
@@ -268,7 +275,8 @@ window.addEventListener('keydown', e => { if (e.key === 'Escape') endDrag(true);
 window.addEventListener('pointercancel', endDrag);
 list.addEventListener('click', e => {
   const c = e.target.closest('[data-close]');
-  if (c) { const el = c.closest('.tab'); if (el && !el.classList.contains('closing')) { el.classList.add('closing'); setTimeout(() => ui.send('tab', 'close', +c.dataset.close), matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 110); setTimeout(() => el.classList.remove('closing'), 1500); } return; }
+  // (not the second press of a double click on a narrow tab: the first one put the ✕ under the mouse)
+  if (c) { const el = c.closest('.tab'); if (!pulled && !(e.detail > 1 && +c.dataset.close === woke) && !el.classList.contains('closing')) { el.shut = true; el.classList.add('closing'); setTimeout(() => ui.send('tab', 'close', +c.dataset.close), matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 110); setTimeout(() => el.classList.remove('closing'), 1500); } return; }
   const m = e.target.closest('[data-mute]'); if (m) { ui.send('tab', 'mute', +m.dataset.mute); }
 });
 list.addEventListener('auxclick', e => { const t = e.target.closest('.tab'); if (t && e.button === 1) e.preventDefault(); });
