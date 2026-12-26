@@ -109,5 +109,16 @@ const closeAll = async () => { await tb.ev(`ui.send('tab', 'new'), 1`); await sl
   ok('switched off, the page has its own words again', await c.ev(`off(), p.textContent + feed.textContent`) === 'changedpost number 19'); c.close(); await closeAll();
 }
 
+/* ---------- what a page reads back from a drawing and a sound ---------- */
+{
+  const c = await visit(SITE + 'drawing');
+  const v = await c.val(`(async () => { const paint = k => { const g = k.getContext('2d'); g.fillStyle = '#336699'; g.fillRect(0, 0, 64, 64); return g; }, of = g => { const a = g.getImageData(0, 0, 64, 64).data; let n = 0; for (let i = 0; i < a.length; i += 4) if (a[i] !== 0x33 || a[i + 1] !== 0x66 || a[i + 2] !== 0x99) n++; return n; };
+    const made = () => Object.assign(document.createElement('canvas'), { width: 64, height: 64 }), shown = document.body.appendChild(made()), off = new OffscreenCanvas(64, 64), o = { canvas: of(paint(made())), offscreen: of(paint(off)), onThePage: of(paint(shown)) };
+    const g = shown.getContext('2d'); g.drawImage(await createImageBitmap(await off.convertToBlob()), 0, 0); o.file = of(g);
+    const a = new OfflineAudioContext(1, 5000, 44100), s = a.createOscillator(); s.connect(a.destination); s.start(); const heard = await a.startRendering(), copy = new Float32Array(5000); heard.copyFromChannel(copy, 0); o.sound = copy.every((x, i) => x === heard.getChannelData(0)[i]);
+    o.names = [OffscreenCanvas.prototype.convertToBlob, AudioBuffer.prototype.copyFromChannel, OffscreenCanvasRenderingContext2D.prototype.getImageData].every(f => /^function \\w+\\(\\) \\{ \\[native code\\] \\}$/.test(f + '')); return o; })()`);
+  ok('a hidden drawing and a sound are read back a little changed, by every way; one on the page as it is', v.canvas > 0 && v.offscreen > 0 && v.file > 0 && v.onThePage === 0 && v.sound && v.names, JSON.stringify(v)); c.close();
+}
+
 tb.close(); ok('the browser ends by itself', await b.quit(12000)); srv.close();
 process.exit(report('beside the page'));
