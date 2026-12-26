@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        of: [v0.25.1, cd56b018dc333a443001a11a76524752f5ed3495]
+        of: [v0.25.1, cd56b018dc333a443001a11a76524752f5ed3495, here]
         run: [1, 2]
     steps:
       - uses: actions/checkout@v4
@@ -32,4 +32,4 @@ jobs:
           TZT_PROFILE: ${{ runner.temp }}\profile
           OF: ${{ matrix.of }}
         run: |
-          if ($env:OF -eq 'here') { node tests/leaks.mjs . } else { git fetch -q --depth=1 origin $env:OF; git worktree add -q last FETCH_HEAD; node tests/leaks.mjs last }
+          if ($env:OF -eq 'here') { node tests/leaks.mjs . } else { git fetch -q --depth=1 origin $env:OF; git worktree add -q last FETCH_HEAD; cmd /c mklink /J last\node_modules node_modules; node tests/leaks.mjs last }
