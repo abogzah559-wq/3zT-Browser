@@ -226,9 +226,9 @@ const parseG=it=>{ try{ const x=new URL(it.url); if(!/(^|\.)google\.[a-z.]+$/i.t
 const pool=()=>aiMode?recentAI:recent;
 async function loadRecent(){
   try{
-    const a=await tzt.searchHistory('google.',900), b=[];
+    const a=await tzt.searchHistory('google.',900);
     const sS=new Set(), sA=new Set(); recent=[]; recentAI=[];
-    for(const it of [...a,...b].sort((x,y)=>(y.lastVisitTime||0)-(x.lastVisitTime||0))){
+    for(const it of a.sort((x,y)=>(y.lastVisitTime||0)-(x.lastVisitTime||0))){
       const p=parseG(it); if(!p) continue; const L=p.ai?recentAI:recent, SS=p.ai?sA:sS, k=p.q.toLowerCase();
       if(SS.has(k)||L.length>=40) continue; SS.add(k); L.push(p.q);
     }
@@ -520,10 +520,9 @@ $('tileSize').oninput=e=>{S.tileSize=+e.target.value;cssVarsF();saveSoon();};
 $('names').onchange=e=>{S.names=e.target.checked;apply();};
 $('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;await put('bg',f);S.theme='media';shownMedia=null;apply();};
 
-const EN={'الثيم':'Theme','⬆ ارفع صورة أو فيديو متحرك':'⬆ Upload animated image / video','تعتيم الصورة':'Background dim','عدد النجوم / الكثافة':'Stars / density','السرعة':'Speed','حجم الساعة':'Clock size','لون التمييز':'Accent color','لون الخلفية (لون مخصص)':'Background (custom color)','الاختصارات':'Shortcuts','الأكثر زيارة':'Most visited','شريط المفضلة':'Bookmarks bar','إخفاء':'Hidden','إظهار الساعة':'Show clock','إظهار التاريخ':'Show date','نظام 24 ساعة':'24-hour clock','إظهار البحث':'Show search','إعادة الضبط':'Reset',
+const EN={'الثيم':'Theme','⬆ ارفع صورة أو فيديو متحرك':'⬆ Upload animated image / video','تعتيم الصورة':'Background dim','عدد النجوم / الكثافة':'Stars / density','السرعة':'Speed','حجم الساعة':'Clock size','لون التمييز':'Accent color','لون الخلفية (لون مخصص)':'Background (custom color)','الاختصارات':'Shortcuts','شريط المفضلة':'Bookmarks bar','إخفاء':'Hidden','إظهار الساعة':'Show clock','إظهار التاريخ':'Show date','نظام 24 ساعة':'24-hour clock','إظهار البحث':'Show search','إعادة الضبط':'Reset',
  'الساعة والتاريخ':'Clock & date','حجم التاريخ':'Date size','شفافية الساعة':'Clock opacity','شفافية التاريخ':'Date opacity','إزاحة أفقية (محاذاة مع الشريط العلوي)':'Horizontal offset (align with top bar)','إزاحة عمودية':'Vertical offset','خط الساعة':'Clock font','خط التاريخ':'Date font','⬆ ارفع خطك (TTF / OTF / WOFF)':'⬆ Upload your font (TTF / OTF / WOFF)','أو اكتب اسم خط من جهازك':'Or type a font installed on your PC',
- 'المصدر':'Source','اختصاراتي فقط':'My shortcuts only','عدد الاختصارات':'Number of shortcuts','حجم الأيقونات':'Icon size','إظهار الأسماء':'Show names',
- 'فعّل أو ألغِ أي اختصار من القائمة، أو مرّر الماوس على الأيقونة واضغط ✕ لحذفها. اسحب الأيقونات في الشريط العلوي لترتيبها.':'Tick or untick any shortcut in the list, or hover an icon and press ✕ to remove it. Drag the icons in the top bar to reorder them.'};
+ 'المصدر':'Source','عدد الاختصارات':'Number of shortcuts','حجم الأيقونات':'Icon size','إظهار الأسماء':'Show names'};
 /* what is in the settings panel: filled in when it is open (an entry per font, twice) */
 function fillPanel(){
   if($('panel').hidden) return;

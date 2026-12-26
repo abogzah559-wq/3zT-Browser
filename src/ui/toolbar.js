@@ -17,11 +17,9 @@ const ICO = {
   gear: '<svg viewBox="0 0 24 24"><path d="M9 12a3 3 0 1 1 6 0a3 3 0 1 1 -6 0zM12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg>',
   clock: '<svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 1 16 0a8 8 0 1 1 -16 0zM12 8v4l3 2"/></svg>',
   search: '<svg viewBox="0 0 24 24"><path d="M5 11a6 6 0 1 1 12 0a6 6 0 1 1 -12 0zM20 20l-4.5-4.5"/></svg>',
-  star: '<svg viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>',
   down: '<svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 19h14"/></svg>',
   full: '<svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
   code: '<svg viewBox="0 0 24 24"><path d="M9 7l-5 5 5 5M15 7l5 5-5 5"/></svg>',
-  trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>',
   win: '<svg viewBox="0 0 24 24"><path d="M5.5 5h13a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-13a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2zM3.5 9h17"/></svg>',
   incog: '<svg viewBox="0 0 24 24"><path d="M3 11h18M6 11l2-6h8l2 6M4.5 16a3 3 0 1 1 6 0a3 3 0 1 1 -6 0zM13.5 16a3 3 0 1 1 6 0a3 3 0 1 1 -6 0zM10.5 16h3"/></svg>',
   hist: '<svg viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6M3.5 4v4h4M12 8v4l3 2"/></svg>',
@@ -29,13 +27,10 @@ const ICO = {
   find: '<svg viewBox="0 0 24 24"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8zM9 13.5a2.5 2.5 0 1 1 5 0a2.5 2.5 0 1 1 -5 0zM13.5 15.5l2 2"/></svg>',
   tr: '<svg viewBox="0 0 24 24"><path d="M3 5h9M7.5 3v2M5 5c.6 3 2.6 5.6 5.5 7M10 5c-.6 3-3 6-6.5 7.5M12.5 21l4-10 4 10M14 17.5h5"/></svg>',
   chip: '<svg viewBox="0 0 24 24"><path d="M8 6h8a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2v-8a2 2 0 0 1 2 -2zM9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>',
-  brush: '<svg viewBox="0 0 24 24"><path d="M18.5 3.5l2 2-9 9-2-2zM9.5 12.5c-2 0-3.5 1.5-3.5 3.5 0 1.2-.8 2-2 2.5 1 1 2.5 1.5 4 1.5 2.5 0 4-1.8 4-4z"/></svg>',
   globe: '<svg viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 1 17 0a8.5 8.5 0 1 1 -17 0zM3.5 12h17M12 3.5c2.5 2.6 2.5 14.4 0 17M12 3.5c-2.5 2.6-2.5 14.4 0 17"/></svg>',
   vol: '<svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4zM15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></svg>',
   pin: '<svg viewBox="0 0 24 24"><path d="M9 4h6l-1 6 4 4H6l4-4zM12 14v7"/></svg>',
   key: '<svg viewBox="0 0 24 24"><path d="M4 15a4 4 0 1 1 8 0a4 4 0 1 1 -8 0zM11 12l9-9M16 7l3 3M14 9l2 2"/></svg>',
-  yt: '<svg viewBox="0 0 24 24"><path d="M6.5 6h11a3.5 3.5 0 0 1 3.5 3.5v5a3.5 3.5 0 0 1 -3.5 3.5h-11a3.5 3.5 0 0 1 -3.5 -3.5v-5a3.5 3.5 0 0 1 3.5 -3.5zM10.5 9.5v5l4-2.5z"/></svg>',
-  dl: '<svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 19h14"/></svg>',
   folder: '<svg viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg>',
   pause: '<svg viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></svg>',
   play: '<svg viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z"/></svg>',
@@ -557,7 +552,7 @@ async function fillMenu(kind, d) {
       h += `<div ${openable ? 'tabindex="-1" ' : ''}class="mi dli${openable ? ' ok' : ''}${x.state === 'completed' && !x.exists ? ' gone' : ''}" data-dlid="${esc(x.id)}"${openable ? ` draggable="true" title="${L('اضغط للفتح، أو اسحبه إلى موقع أو مجلد', 'Click to open, or drag it onto a website or a folder')}"` : ''}>
         ${ico}<span class="dt"><span class="t">${esc(x.name)}</span><span class="ds${x.state === 'cancelled' || x.state === 'interrupted' ? ' bad' : ''}" data-now></span>${bar}</span>${acts}</div>`;
     }
-    h += `<div class="sep"></div><button class="mi" data-a="downloads">${ICO.dl}<span class="t">${L('كل التنزيلات', 'All downloads')}</span><span class="sub">Ctrl+J</span></button>`;
+    h += `<div class="sep"></div><button class="mi" data-a="downloads">${ICO.down}<span class="t">${L('كل التنزيلات', 'All downloads')}</span><span class="sub">Ctrl+J</span></button>`;
     dlDraw(d, h, now);
   } else if (kind === 'notes') {
     const u = updateInfo || { to: '', notes: [] };
@@ -620,8 +615,6 @@ $('drop').addEventListener('click', async e => {
   const pinx = t.closest('[data-pinx]'); if (pinx) { ui.send('ext:pin', pinx.dataset.pinx); setTimeout(() => renderMenu('ext'), 80); return; }
   const exi = t.closest('[data-ext]'); if (exi) { const id = exi.dataset.ext; closeDrop(); setTimeout(() => openExt(id, $('ext')), 30); return; }
   const z = t.closest('[data-z]'); if (z) { ui.send('tab', 'zoom', +z.dataset.z); return; }
-  const ms = t.closest('[data-ms]'); if (ms) { ui.send('set', 'memorySaverMin', +ms.dataset.ms); return; }
-  const lg = t.closest('[data-lang]'); if (lg) { ui.send('set', 'lang', lg.dataset.lang); return; }
   const a = t.closest('[data-a]'); if (!a) return;
   const cmd = a.dataset.a;
   const simple = { new: ['tab', 'new'], newWindow: ['tab', 'newWindow'], incognito: ['tab', 'incognito'], history: ['tab', 'history'],
@@ -644,11 +637,7 @@ $('drop').addEventListener('click', async e => {
     case 'permReload': closeDrop(); ui.send('tab', 'reload'); break;
     case 'permAll': closeDrop(); ui.send('tab', 'settings'); break;
     case 'adAll': ui.send('set', 'adblock', !S.adblock); break;
-    case 'restore': ui.send('set', 'restoreTabs', !S.restoreTabs); break;
-    case 'hw': ui.send('set', 'hwAccel', !S.hwAccel); break;
-    case 'relaunch': ui.send('misc', 'relaunch'); break;
     case 'find': closeDrop(); openFind(); break;
-    case 'clear': closeDrop(); ui.send('misc', 'clearData'); break;
     case 'extAdd': {
       const r = await ui.invoke('ext:add');
       if (r && r.ok) toast(L('تمت إضافة: ', 'Added: ') + r.name);
@@ -656,7 +645,6 @@ $('drop').addEventListener('click', async e => {
       if (openKind === 'ext') renderMenu('ext');
       break;
     }
-    case 'import': { const n = await ui.invoke('bm:import'); closeDrop(); toast(n ? L(`انضافت ${n} من مفضلة كروم`, `Bookmarks imported from Chrome: ${n}`) : L('تم تحديث الأيقونات، وما فيه مفضلة جديدة', 'Icons updated, no new bookmarks')); break; }
     case 'extImport': {
       $('drop').innerHTML = `<div class="note">${L('جاري نقل الإضافات من كروم…', 'Importing extensions from Chrome…')}</div>`;
       const r = await ui.invoke('ext:importChrome');
@@ -664,12 +652,6 @@ $('drop').addEventListener('click', async e => {
       if (openKind === 'ext') renderMenu('ext');
       break;
     }
-    case 'pwImport': {
-      closeDrop(); ui.send('tab', 'passwords'); break;
-    }
-    case 'ytAds': ui.send('set', 'ytAds', !S.ytAds); break;
-    case 'makeDefault': closeDrop(); ui.send('misc', 'makeDefault'); toast(L('اختر "3zT" من الصفحة اللي فتحت لك', 'Pick "3zT" on the page that just opened')); break;
-    case 'importLook': { const ok = await ui.invoke('ntp:import'); closeDrop(); toast(ok ? L('تم. افتح تبويب جديد عشان تشوف الشكل', 'Done. Open a new tab to see it') : L('ما لقيت إعدادات بلاك كروم في كروم', 'Black Chrome settings not found in Chrome')); break; }
   }
 });
 
