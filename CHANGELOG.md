@@ -8,8 +8,8 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
 - Ctrl and the mouse wheel make a page larger or smaller, in the same steps and between the same ends as Ctrl with + and −,
   on websites, on 3zT's own pages and on PDF files; the number in the bar goes with it. A website that uses the wheel
   itself keeps it. The size is remembered for each website, as before.
-- Chrome's shortcuts for Windows that were missing and have something to do here, 42 of them. A page that uses one itself is
-  asked first, as in Chrome, except for those of tabs and windows.
+- Chrome's shortcuts for Windows, with the keyboard and with the mouse, that were missing here or did something else: 42 of
+  them. A page that uses one itself is asked first, as in Chrome, except for those of tabs and windows.
 - A page with something unsaved asks before it is left, closed or restarted. A closed window comes back with Ctrl+Shift+T.
 - Servers and proxies that want a name and a password ask for them.
 - A right-click menu where text is typed in the bar and in small windows.
