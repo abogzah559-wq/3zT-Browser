@@ -101,7 +101,9 @@ ok('Escape is a no, and the page has the keyboard again', !(await asked()) && aw
 await click(c, '#prog'); await poll(() => asked(), 5000, 80); await click(tb, '.ask input'); await click(tb, '.ask .main'); await sleep(1500);
 const kept = () => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8')).extProto || []; } catch (e) { return []; } };
 ok('"Always allow" is remembered', await poll(() => kept().some(k => k.endsWith('|tztnothing')), 5000), JSON.stringify(kept()));
-await b.go('3zt://history', false); await sleep(1500); let h = await shown('history.html'); const rows = () => h.ev(`document.querySelectorAll('#list .it').length`), before = await rows();
+const asking = Date.now(); await b.go('3zt://history', false); await sleep(1500); let h = await poll(() => shown('history.html'), 10000, 100); const rows = () => h.ev(`document.querySelectorAll('#list .it').length`);
+// (its button works once it has its rows. A machine that stood still for some seconds has it later: then this says where the time went)
+const before = await poll(rows, 10000, 100) || 0; if (Date.now() - asking > 2500) console.log(`      the history page took ${Date.now() - asking} ms; in the page: ${await h.ev(`(e => JSON.stringify([e.responseStart, e.responseEnd, e.domInteractive, e.loadEventEnd].map(Math.round)) + ' of ' + Math.round(performance.now()))(performance.getEntriesByType('navigation')[0])`)}`);
 await h.ev(`document.getElementById('clear').click(), 1`); q = await poll(() => asked(h), 4000, 80); await shot(h, 'menus-question-page');
 ok('clearing the history asks in the page, and starts on "Cancel"', q && q.title === 'Clear all history?' && q.on === 'Cancel', JSON.stringify(q)); await press(h, 'Enter'); await sleep(500); ok('so Enter clears nothing', !(await asked(h)) && before > 0 && await rows() === before, `${before} rows`);
 await h.ev(`document.getElementById('clear').click(), 1`); await poll(() => asked(h), 4000, 80); await click(h, '.ask .risky'); await sleep(900); ok('"Clear" clears it', await rows() === 0, `${await rows()} rows`); h.close();
