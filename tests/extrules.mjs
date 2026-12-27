@@ -32,9 +32,12 @@ const worker = async b => { const there = async () => (await b.targets()).find(t
 const D = 'chrome.declarativeNetRequest', js = (w, text) => w.ev(`(async () => JSON.stringify(await (async d => { ${text} })(${D})))()`, true).then(t => (t === undefined ? t : JSON.parse(t)));
 let b;
 try {
-  if (before) {
-    b = open(before); await (await b.toolbar()).close(); const w = await worker(b); await js(w, `await self.again; await d.updateDynamicRules({ addRules: ${JSON.stringify([...MADE, AGAIN])} }); await d.updateEnabledRulesets({ enableRulesetIds: ['b'] });`); ok('used in the release before', (await js(w, 'return d.getDynamicRules()')).length === 3); w.close(); await b.quit(); await sleep(1000);
+  // (0.25.1 itself lost them now and then while it closed: its bar wrote an older copy of Chromium's settings over them. Then it is used once more)
+  const written = () => { try { return !!JSON.parse(fs.readFileSync(path.join(dir, 'Preferences'), 'utf8')).extensions.settings[m.id].dnr_dynamic_ruleset; } catch (e) { return false; } }; let uses = 0, all = 0;
+  while (before && !written() && uses++ < 5) {
+    b = open(before); await (await b.toolbar()).close(); const w = await worker(b); await js(w, `await self.again; await d.updateDynamicRules({ removeRuleIds: [5, 7, 21], addRules: ${JSON.stringify([...MADE, AGAIN])} }); await d.updateEnabledRulesets({ enableRulesetIds: ['b'] });`); all = (await js(w, 'return d.getDynamicRules()')).length; w.close(); await b.quit(); await sleep(1000);
   }
+  if (before) ok('used in the release before', all === 3 && written(), `${all} rules, kept after ${uses} use(s)`);
   b = open(app); let bar = await b.toolbar(), w = await worker(b); await sleep(2000);
   if (before) {
     const x = await js(w, 'return self.again'), l = await js(w, 'return d.getDynamicRules()'); ok('what it made there is still there', J(l) === J(MADE), J(l)); ok('  and one it makes again at that moment is taken', x === 'taken', x); await js(w, `await d.updateDynamicRules({ removeRuleIds: [5, 7] });`);
