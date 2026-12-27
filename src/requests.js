@@ -162,6 +162,7 @@ return {
       if (!web || at && at.disk) { const a = DISK.request(d); if (!web || a.redirectURL) return cb(a); }
       const read = at && at.disk && d.resourceType === 'script';
       if (read || bare(d)) { s.bare.set(d.id, read); listen(ses); setTimeout(() => { if (s.bare.delete(d.id)) listen(ses); }, 5000); }   // (one that is stopped never gets to its headers)
+      if (d.url.startsWith('ws')) { const t = Date.now(), c = cb; console.log('[ws] asked', d.id, d.url.slice(0, 60), at && at.url.slice(0, 40), !!(at && at.disk)); cb = x => { console.log('[ws] told', d.id, JSON.stringify(x), Date.now() - t, 'ms'); c(x); }; }
       before(d, cb, ses);
     });
   },

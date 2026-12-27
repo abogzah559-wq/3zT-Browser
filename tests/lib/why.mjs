@@ -1,0 +1,6 @@
+// For one run: what the browser's network log says about one address
+import fs from 'node:fs';
+export const why = (file, url) => { try { const t = fs.readFileSync(file, 'utf8'), c = JSON.parse(t.slice(t.indexOf('{"constants"') < 0 ? 0 : t.indexOf('{'), t.indexOf(',\n"events"')) + '}').constants, names = Object.fromEntries(Object.entries(c.logEventTypes).map(([k, v]) => [v, k])), errs = Object.fromEntries(Object.entries(c.netError).map(([k, v]) => [v, k]));
+  const ev = t.slice(t.indexOf('"events": [') + 11).split(/,?\n/).filter(l => l.startsWith('{')).map(l => { try { return JSON.parse(l.replace(/\][,}\s]*$/, '')); } catch (e) { return null; } }).filter(Boolean), ids = new Set(ev.filter(e => JSON.stringify(e.params || '').includes(url)).map(e => e.source.id));
+  for (let n = -1; n !== ids.size;) { n = ids.size; for (const e of ev) if (ids.has(e.source.id) && e.params && e.params.source_dependency) ids.add(e.params.source_dependency.id); }
+  return ids.size ? ev.filter(e => ids.has(e.source.id)).slice(0, 90).map(e => `${e.time % 1e6} ${e.source.id} ${names[e.type]}${e.params && e.params.net_error ? ' ' + errs[e.params.net_error] : ''}${e.params && e.params.os_error ? ' os ' + e.params.os_error : ''}`).join(' | ') : 'the network log does not know this address: it was stopped before'; } catch (e) { return 'no network log: ' + e.message; } };
