@@ -7,6 +7,7 @@ import path from 'node:path';
 import { website, html, start, click, type, until, asked, sleep, probe, shot } from './lib/drive.mjs';
 import { sidesOf } from './lib/sides.mjs';
 import { ok, report } from './lib/report.mjs';
+import { connect } from './lib/browser.mjs';
 
 const ONLY = (process.env.ONLY || 'rules,back,again,place,private,whole,tabs,small').split(','), [side] = sidesOf([process.argv[2]]);
 const BUTTON = (at, does, y = 20) => `<button style="position:absolute;left:20px;top:${y}px;width:200px;height:60px" onclick="${does}">${at}</button>`;
@@ -67,7 +68,7 @@ if (ONLY.includes('place')) {
 
 /* ---------- private windows ---------- */
 if (ONLY.includes('private')) {
-  const b = await start(side, 'private', KEEP); await b.go(w.base + '/kept'); await settle(b, 2); await b.tab('/kept', 'close'); await sleep(300);
+  const b = await start(side, 'private', { ...KEEP, files: { Preferences: { electron: { devtools: { preferences: { 'ui-theme': '"dark"' } } } } } }); await b.go(w.base + '/kept'); await settle(b, 2); await b.tab('/kept', 'close'); await sleep(300);
   await b.bar.ev(`ui.send('tab', 'incognito'), 1`); const priv = (await bars(b, 2))[1]; await b.go(w.base + '/cookie', false, priv); await until(async () => (await b.tabs(priv)).includes('cookie')); await b.go(w.base + '/secret-page', false, priv); const p = await b.page('/secret-page'); await sleep(600);
   await priv.ev(`ui.send('tab', 'reopen'), 1`); await sleep(700); ok('Ctrl+Shift+T in a private window brings nothing of the others', (await b.S('tabs', priv)).length === 1);
   // its menu: a link in a new window
@@ -76,9 +77,12 @@ if (ONLY.includes('private')) {
   ok('"Open link in new window" of a private window opens a private one, of the same session', !!nw && await b.S('private', nw) === true && hit.cookie === 'who=me' && !/other|secret/.test(past), `private ${nw && await b.S('private', nw)}, cookie ${hit.cookie}, in the history ${/other/.test(past)}`);
   await probe(`win&id=${(await windows())[1].id}&what=focus`); await sleep(500); b.open(w.base + '/from-outside'); await until(async () => (await b.tabs()).includes('/from-outside')); await sleep(300);
   ok('a link of another program opens in a normal window', (await b.tabs()).includes('/from-outside') && !(await b.tabs(priv)).includes('/from-outside'), `${await b.tabs()} | ${await b.tabs(priv)}`);
+  // the developer tools of a private window look as somebody set them in the others
+  await probe(`win&id=${(await windows())[1].id}&what=focus`); await sleep(500); await priv.ev(`ui.send('misc', 'devtools'), 1`); const tools = await b.find(u => /^devtools:/.test(u), 20), dt = tools && await connect(tools); let theme = ''; await until(async () => { theme = await dt.ev(`new Promise(y => InspectorFrontendHost.getPreferences(p => y(p['ui-theme'] || 'none')))`).catch(() => ''); return !!theme; }, 8000);
+  ok('the developer tools of a private window look as they do in the others', theme === '"dark"', theme); await priv.ev(`ui.send('misc', 'devtools'), 1`); await sleep(500);
   // Chromium writes the settings of a session down ten seconds after they changed, and those of a private window or of the bar are not the tabs'
-  const { sessions } = await probe('language&is=fr'), file = path.join(b.dir, 'Preferences'), text = () => fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : ''; let others = ''; const at = Date.now(); while (Date.now() - at < 12500) { if (/"fr"/.test(text())) others = text(); await sleep(50); }
-  ok('what Chromium keeps for a private window and for the bar is not written over what it keeps for the tabs', sessions === 2 && text().includes('spellcheck') && !others, `${sessions} sessions; ${others || text()}`.slice(0, 200)); await b.stop();
+  const { sessions } = await probe('language&is=fr'), file = path.join(b.dir, 'Preferences'), text = () => fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : ''; let others = '', own = path.join(b.dir, 'In memory', 'Preferences'); const at = Date.now(); while (Date.now() - at < 12500) { if (/"fr"/.test(text())) others = text(); await sleep(50); }
+  ok('what Chromium keeps for a private window and for the bar is not written over what it keeps for the tabs', sessions === 2 && text().includes('spellcheck') && !others && /"fr"/.test(fs.existsSync(own) ? fs.readFileSync(own, 'utf8') : ''), `${sessions} sessions; ${others || text()}; theirs ${fs.existsSync(own) && fs.readFileSync(own, 'utf8')}`.slice(0, 400)); await b.stop();
 }
 
 /* ---------- a page has the whole screen ---------- */

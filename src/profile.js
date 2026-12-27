@@ -21,11 +21,16 @@ function setup(app) {
 }
 
 /* a session that is kept in memory: the bar's, a private window's. Chromium gives such a one a file of settings all the same, that of the
-   tabs' own session, and writes the copy it began with over what extensions have had kept there since. So each has a new one, elsewhere */
-function inMemory(name) {
+   tabs' own session, and writes the copy it began with over what extensions have had kept there since. So each has a new one, elsewhere.
+   tools: the developer tools look there as they do in the other windows */
+function inMemory(name, tools) {
   const { app, session } = require('electron'), home = app.getPath('sessionData'), apart = path.join(home, 'In memory');
   void session.defaultSession;   // (the tabs' own is there before)
   try { fs.mkdirSync(apart, { recursive: true }); app.setPath('sessionData', apart); fs.rmSync(path.join(apart, 'Preferences'), { force: true }); } catch (e) {}
+  if (tools) try {
+    const { devtools } = JSON.parse(fs.readFileSync(path.join(home, 'Preferences'), 'utf8')).electron;
+    fs.writeFileSync(path.join(apart, 'Preferences'), JSON.stringify({ electron: { devtools } }));
+  } catch (e) {}   // (nobody has opened them yet)
   try { session.fromPartition(name); } finally { app.setPath('sessionData', home); }
   return name;
 }

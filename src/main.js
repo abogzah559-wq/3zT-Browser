@@ -167,7 +167,7 @@ class Win {
   constructor(opts = {}) {
     this.id = nextWinId++;
     this.private = !!opts.private;
-    this.partition = this.private ? opts.partition || PROFILE.inMemory(`incog-${this.id}`) : undefined;
+    this.partition = this.private ? opts.partition || PROFILE.inMemory(`incog-${this.id}`, true) : undefined;
     this.darkSites = this.private ? new Map() : null;   // (darkmode.js: nothing of a private window is kept)
     this.adSites = this.private ? new Map() : null;     // (site -> the ad blocker is off there)
     this.tabs = [];
