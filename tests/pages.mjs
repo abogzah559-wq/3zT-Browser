@@ -144,6 +144,23 @@ const closeAll = async () => { await tb.ev(`ui.send('tab', 'new'), 1`); await sl
   await altP(c); await sleep(1500); await tb.ev(`ui.send('tab', 'close', S.activeId), 1`); await sleep(4500); c.close(); const left = await small();
   const p = await visit(SITE + 'player'); await poll(() => p.ev(`document.querySelector('video').currentTime > 0.3`), 10000); await altP(p); const opens = await poll(small, 8000);
   ok('a tab closed while its video goes to the small window: the next video still gets one', !left && !!opens, `${left} ${opens}`); p.close();
+  // its signs over a white film: how far each is from what is behind it (3 is what a sign needs)
+  const w = await connect(await b.find('ui/pip.html')); await poll(() => w.ev(`document.readyState === 'complete' && getComputedStyle(document.body).overflow === 'hidden'`), 8000); const far = await w.val(`(() => { const x = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true }), lum = (...over) => { for (const c of ['#fff', ...over]) { x.fillStyle = c; x.fillRect(0, 0, 1, 1); } const [r, g, b] = [...x.getImageData(0, 0, 1, 1).data].map(v => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    return [...document.querySelectorAll('button')].map(e => { const s = getComputedStyle(e), a = lum(s.backgroundColor), b = lum(s.backgroundColor, s.color); return [e.id || e.className, +((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)).toFixed(1)]; }); })()`);
+  ok('the buttons of the small window are seen over a white film', far.length > 3 && far.every(([, v]) => v >= 3), far.join(' ')); w.close();
+}
+
+/* ---------- the keyboard in 3zT's own pages ---------- */
+{
+  const key = async (c, k, vk) => { for (const type of ['rawKeyDown', 'keyUp']) await c.send('Input.dispatchKeyEvent', { type, key: k, code: k === ' ' ? 'Space' : k, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, ...(k === ' ' && type === 'rawKeyDown' ? { type: 'keyDown', text: ' ' } : {}) }); await sleep(500); };
+  await b.go('3zt://settings'); const s = await connect(await b.find('settings.html')), at = `document.querySelector('[data-tog="ytAds"]')`; await poll(() => s.ev(`[...document.querySelectorAll('[data-nav]')].some(n => (document.querySelector('[data-nav="' + n.dataset.nav + '"]').click(), ${at}))`), 8000); await s.send('Page.bringToFront'); await s.ev(`document.querySelectorAll('[data-grp][aria-expanded=false]').forEach(e => e.click()), 1`);
+  const other = on => s.ev(`tzt.set('adblock', ${on}), 1`).then(() => poll(() => s.ev(`S.adblock === ${on} && !!${at}.closest('.dis') === ${!on}`), 5000)); await other(true);
+  const press = async () => { const was = await s.ev('S.ytAds'); await s.ev(`${at}.focus(), 1`); await key(s, ' ', 32); return await s.ev('S.ytAds') !== was; }, works = await press(); if (works) await press();
+  await other(false); const pale = await press(); await other(true); s.close();
+  ok('a setting that is pale because of another one is not changed by the keyboard', works && !pale, `${works} ${pale}`);
+  await b.go('3zt://downloads'); const d = await connect(await b.find('downloads.html')); await poll(() => d.ev('typeof openTrim === "function"'), 8000); await d.send('Page.bringToFront');
+  await d.ev(`openTrim({ file: ${JSON.stringify(path.join(LIB, 'video.mp4'))}, listId: 'a' }), 1`); await sleep(1200); const open = await d.ev(`!!document.querySelector('#trim:modal')`); await key(d, 'Escape', 27); await sleep(500); const shut = await d.ev(`!document.querySelector('#trim[open]') && document.activeElement !== document.querySelector('#trim')`); d.close();
+  ok('the window to cut a part is alone while it is open, and Escape closes it', open && shut, `${open} ${shut}`);
 }
 await tb.ev(`ui.send('win', 'close'), 1`).catch(() => {}); tb.close(); ok('and the browser ends by itself, the small window with it', await b.quit(12000));   // (with ×: Windows' taskkill only tells the window on top, and that is the small one) srv.close();
 process.exit(report('beside the page'));
