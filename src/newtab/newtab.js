@@ -1,3 +1,4 @@
+tzt.mark('js 1');
 const THEMES = {
   space:'فضاء ونجوم', black:'أسود حقيقي', galaxy:'مجرة ملوّنة', matrix:'ماتريكس',
   aurora:'شفق', sunset:'غروب', ocean:'محيط', fireflies:'يراعات', anime:'أنمي (فيديو)', media:'صورة / فيديو', custom:'لون مخصص'
@@ -27,6 +28,7 @@ const FONTS = {
 const DEF = {theme:'anime',density:160,speed:1,accent:'#8ab4f8',color:'#000000',clockOn:true,searchOn:true,clock:180,h24:false,dim:35,src:'bm',lang:'ar',dateOn:true,
   dateSize:24,shiftX:0,shiftY:0,clockFont:'def',dateFont:'def',fontName:'',maxTiles:999,tileSize:40,names:false,hidden:[],mine:[],order:[],aiDest:'gemini',clockOp:100,dateOp:100};
 let S = Object.assign({}, DEF);
+tzt.mark('js 30');
 try { Object.assign(S, JSON.parse(localStorage.getItem('ntp') || '{}')); } catch(e){}
 if(S.v!==2){S.clock=180;S.v=2;}
 /* v1.7: shortcuts come from the bookmarks bar, all of them; the count slider trims them */
@@ -37,7 +39,9 @@ const save = () => { try { localStorage.setItem('ntp', JSON.stringify(S)); } cat
 const $ = id => document.getElementById(id);
 const en = () => S.lang==='en';
 
+tzt.mark('js 40');
 const cv = $('c'), ctx = cv.getContext('2d');
+tzt.mark('js 41');
 let W, H, raf, items = [], shooters = [], away = false;   // away: nobody is at the computer (the end of this file)
 function resize(){ if (!CANVAS.includes(S.theme)) return; W = cv.width = innerWidth; H = cv.height = innerHeight; init(); }   // (asking for the size lays the whole page out)
 addEventListener('resize', resize);
@@ -129,6 +133,7 @@ function buildThemes(){
   }
 }
 
+tzt.mark('js 132');
 syncPanel();
 $('density').oninput = e => { S.density = +e.target.value; initF(); saveSoon(); };
 $('speed').oninput = e => { S.speed = +e.target.value; saveSoon(); };
@@ -212,6 +217,7 @@ $('q').addEventListener('paste',e=>{
 $('q').addEventListener('keydown', e => { if (e.key==='Enter' && (e.ctrlKey||e.metaKey)) { e.preventDefault(); runAI($('q').value); } });
 
 /* ---- suggestions: your previous Google searches (browser history) + live Google suggestions ---- */
+tzt.mark('js 215');
 const sug=$('sug'); let sugItems=[], sugSel=-1, recent=[], recentAI=[], sugSeq=0, sugTimer=0;
 /* a history entry -> {q, ai}: ai=true when it is an AI Mode conversation (udm=50), otherwise a normal search */
 const parseG=it=>{ try{ const x=new URL(it.url); if(!/(^|\.)google\.[a-z.]+$/i.test(x.hostname)||x.pathname!=='/search') return null;
@@ -267,6 +273,7 @@ $('q').addEventListener('keydown',e=>{
   } else if(e.key==='Enter'&&!e.ctrlKey&&!e.metaKey&&sugSel>=0){ e.preventDefault(); go(sugItems[sugSel].t); }
 });
 
+tzt.mark('js 270');
 function tick(later){const d=new Date(),p=n=>String(n).padStart(2,'0');let h=d.getHours();if(!S.h24)h=h%12||12;
   const text=[(S.h24?p(h):h)+':'+p(d.getMinutes()),d.toLocaleDateString(en()?'en-GB':'ar-SA-u-ca-gregory-nu-latn',{weekday:'long',day:'numeric',month:'long'})];
   if(text[0]!==$('clock').textContent||text[1]!==$('date').textContent){ $('clock').textContent=text[0]; $('date').textContent=text[1]; if(!later) place(); }}
@@ -275,6 +282,7 @@ function tick(later){const d=new Date(),p=n=>String(n).padStart(2,'0');let h=d.g
    Every system rounds letters its own way, so the text is drawn once, unseen, and its edges are looked for. Asked again only
    when something changed: the text, a font (also one that has just arrived), a size, the window. */
 const ink=document.createElement('canvas').getContext('2d',{willReadFrequently:true}), R=document.documentElement.style, known={};
+tzt.mark('js 278');
 function measure(el){
   const c=getComputedStyle(el), px=devicePixelRatio, text=el.textContent, font=`${c.fontWeight} ${parseFloat(c.fontSize)*px}px ${c.fontFamily}`, key=text+font+S.clockFont, set=()=>{
     ink.font=font; ink.fontStretch=el.id==='clock'&&S.clockFont==='def'?'condensed':'normal';
@@ -305,6 +313,7 @@ function place(){
   if(above){ const line=above.el.getBoundingClientRect().bottom*px; R.setProperty('--snap',(Math.round(line)-line)/px+'px'); }
 }
 const fontCame=()=>{ delete known.clock; delete known.date; place(); };
+tzt.mark('js 308');
 addEventListener('resize',place); document.fonts.addEventListener('loadingdone',fontCame);
 /* minutes are shown, so it is asked for at the start of each; and when the page is looked at again */
 (function minute(){ setTimeout(()=>{ if(!document.hidden) tick(); minute(); },60010-Date.now()%60000); })();
@@ -316,14 +325,17 @@ async function put(key,f){const d=await idb();return new Promise(r=>{const t=d.t
 async function get(key){const d=await idb();return new Promise(r=>{const q=d.transaction('f').objectStore('f').get(key);q.onsuccess=()=>r(q.result);q.onerror=()=>r(null);});}
 
 /* ---- background media (uploaded or the built-in anime video) ---- */
+tzt.mark('js 319');
 const bgi=$('bgi'),bgv=$('bgv'),box=$('tiles');
 box.addEventListener('wheel',e=>{box.scrollLeft+=en()?e.deltaY:-e.deltaY;},{passive:true});
 let shownMedia=null,mediaURL,lastSrc=null;
 let film='', stood=0;   // the video's address, and where it stood when it was put away (rest)
 const shot=$('shot'), hold=shot.getContext('bitmaprenderer',{alpha:false}), still=()=>{ shot.style.display='none'; hold.transferFromImageBitmap(null); shot.width=shot.height=0; };   // (the picture it stood at, and away with it)
+tzt.mark('js 324');
 const moving=(t,m)=>{ if(m.mediaTime+.5<stood&&m.presentedFrames<30) bgv.requestVideoFrameCallback(moving); else still(); };   // (not at the frames before the place it goes on from)
 function playVideo(src){ film=src; stood=0; still(); bgi.style.display='none'; bgv.src=src; bgv.style.display='block'; if(!away&&!document.hidden) bgv.play().catch(()=>{}); }
 const painted=new Promise(r=>requestAnimationFrame(()=>setTimeout(r)));   // the clock and search box are on screen first
+tzt.mark('js 327');
 async function showMedia(kind){
   await painted; if(shownMedia!==kind) return;
   if(kind==='anime'){ playVideo('media/anime.mp4'); return; }
@@ -335,6 +347,7 @@ async function showMedia(kind){
 
 /* ---- fonts ---- */
 let userFontLoaded=false;
+tzt.mark('js 338');
 async function loadUserFont(){
   if(userFontLoaded) return; const b=await get('font'); if(!b) return;
   try{ const ff=new FontFace('TztUserFont',await b.arrayBuffer()); await ff.load(); document.fonts.add(ff); userFontLoaded=true; fontCame(); }catch(e){ console.warn('font',e); }
@@ -346,6 +359,7 @@ const gLoaded=new Set();
 function loadG(k){ const f=FONTS[k]; if(!f||gLoaded.has(k)||!f.css||!f.css.includes('Tajawal')) return; gLoaded.add(k); loadG('tajawal'); if(!f.g) return;
   const l=document.createElement('link'); l.rel='stylesheet'; l.href='https://fonts.googleapis.com/css2?family='+f.g+'&display=swap'; document.head.appendChild(l); }
 document.querySelectorAll('.fontSel').forEach(sel=>{ const all=()=>Object.keys(FONTS).forEach(loadG); sel.addEventListener('mousedown',all); sel.addEventListener('focus',all); });
+tzt.mark('js 349');
 function buildFontSelects(){
   document.querySelectorAll('.fontSel').forEach(sel=>{ const v=S[sel.id]; sel.innerHTML='';
     for(const k in FONTS){ const o=document.createElement('option'); o.value=k; o.textContent=FONTS[k][en()?'en':'ar']; if(k!=='sys'&&k!=='mine') o.style.fontFamily=FONTS[k].css; if(FONTS[k].wide) o.className='wide'; sel.appendChild(o); }
@@ -380,6 +394,7 @@ async function gone(taken,change,text){
 const back=was=>{ Object.assign(S,was); if(was.theme){ syncPanel(); apply(); } else save(); loadTiles(true); };
 const removeUrl=u=>gone(tzt.removeBookmarks([u]),()=>{ S.mine=S.mine.filter(m=>bare(m.url)!==bare(u)); });
 /* the second press of a double click on a ✕: the next shortcut is under the mouse by then */
+tzt.mark('js 383');
 let cut=-1e4; const second=e=>e.detail===2&&e.timeStamp-cut<1000;
 /* key: of a folder; every shortcut has its address */
 function tile(title,url,fn,glyph,key=url&&norm(url),drop=url&&(()=>removeUrl(url))){
@@ -428,6 +443,7 @@ box.addEventListener('dragend',e=>{
 /* never let a dropped tile navigate the page */
 document.addEventListener('dragover',e=>{ if(dragEl) e.preventDefault(); });
 document.addEventListener('drop',e=>{ if(dragEl) e.preventDefault(); });
+tzt.mark('js 431');
 let bmNode=null,bmStack=[];
 function showBM(node,stack){
   bmNode=node; bmStack=stack; box.innerHTML='';
@@ -478,6 +494,7 @@ $('scGone').onclick=async()=>{
   const all=Object.values(at), sure=all.filter(l=>new Set(l.map(bare)).size===1);
   gone(tzt.removeBookmarks(sure.flat()),()=>{ S.hidden=[]; },sure.length<all.length&&(en()?'Some are back: press ✕ on what should go':'بعضها رجع: اضغط ✕ على اللي تبي تحذفه'));
 };
+tzt.mark('js 481');
 tzt.onUndo(back);
 tzt.onBookmarks(()=>{ if(!document.hidden) loadTiles(true); });
 
@@ -496,6 +513,7 @@ function extraApply(){
 }
 /* sliders: only touch what changed (one update per frame, save a moment later) instead of rebuilding the whole page */
 let _saveT=0; const saveSoon=()=>{ clearTimeout(_saveT); _saveT=setTimeout(save,250); };
+tzt.mark('js 499');
 addEventListener('pagehide',save); document.addEventListener('visibilitychange',()=>{ if(document.hidden) save(); });
 const perFrame=fn=>{ let r=0; return ()=>{ if(r) return; r=requestAnimationFrame(()=>{ r=0; fn(); }); }; };
 function cssVars(){
@@ -528,6 +546,8 @@ const EN={'الثيم':'Theme','⬆ ارفع صورة أو فيديو متحرك
  'الساعة والتاريخ':'Clock & date','حجم التاريخ':'Date size','شفافية الساعة':'Clock opacity','شفافية التاريخ':'Date opacity','إزاحة أفقية (محاذاة مع الشريط العلوي)':'Horizontal offset (align with top bar)','إزاحة عمودية':'Vertical offset','خط الساعة':'Clock font','خط التاريخ':'Date font','⬆ ارفع خطك (TTF / OTF / WOFF)':'⬆ Upload your font (TTF / OTF / WOFF)','أو اكتب اسم خط من جهازك':'Or type a font installed on your PC',
  'المصدر':'Source','عدد الاختصارات':'Number of shortcuts','حجم الأيقونات':'Icon size','إظهار الأسماء':'Show names'};
 /* what is in the settings panel: filled in when it is open (an entry per font, twice) */
+tzt.mark('js 531');
+tzt.mark('js 531');
 function fillPanel(){
   if($('panel').hidden) return;
   buildThemes(); buildFontSelects();
@@ -545,6 +565,7 @@ function setLang(later){
 $('lang').onchange=e=>{S.lang=e.target.value;try{tzt.setLang(S.lang);}catch(err){}apply();if(S.src!=='off')loadTiles();};
 /* the new tab pages share their settings: what another one has written is taken over
    (shown, not saved: two pages in sight would answer each other without end) */
+tzt.mark('js 548');
 let stale=false;
 function take(){ stale=false; syncPanel(); show(); if(S.src!=='off') loadTiles(true); }
 const takeF=perFrame(take);
@@ -555,11 +576,13 @@ $('dateOn').onchange=e=>{S.dateOn=e.target.checked;apply();};
 
 apply();
 /* ---- one-time import of the Black Chrome look from Chrome ---- */
+tzt.mark('js 558');
 function forgetFont(){ userFontLoaded=false; try{ document.fonts.forEach(ff=>{ if(ff.family==='TztUserFont') document.fonts.delete(ff); }); }catch(err){} }
 function syncPanel(){
   $('density').value=S.density; $('speed').value=S.speed; $('accent').value=S.accent;
   $('color').value=S.color; $('clockOn').checked=S.clockOn; $('searchOn').checked=S.searchOn;
 }
+tzt.mark('js 563');
 async function takeImport(){
   let imp=null; try{ imp=await tzt.takeImport(); }catch(e){}
   if(imp&&imp.undo) back(imp.undo);
@@ -575,6 +598,7 @@ async function takeImport(){
 takeImport();
 /* a new tab nobody looks at stops its video and its moving background: it is hidden, or for a minute nobody has touched
    the mouse or the keyboard, in this program or another. With the first touch they go on from where they were */
+tzt.mark('js 578');
 const AWAY=60; let asking=0, storing=0;
 function rest(){
   cancelAnimationFrame(raf); raf=0; try{ bgv.pause(); }catch(e){} document.documentElement.classList.add('rest');
@@ -608,17 +632,22 @@ function goOn(touched){
   if(!bgv.getAttribute('src')){ bgv.src=film; bgv.currentTime=stood; bgv.requestVideoFrameCallback(moving); }
   bgv.play().catch(()=>{});
 }
+tzt.mark('js 611');
 async function present(){
   clearTimeout(asking); const s=await tzt.idle(); clearTimeout(asking); if(document.hidden||away) return;
   if(s<AWAY){ asking=setTimeout(present,(AWAY-s)*1000); return; }
   away=true; rest(); tzt.back().then(()=>{ if(away) goOn(true); });
 }
 document.addEventListener('visibilitychange',()=>{ if(document.hidden) rest(); else goOn(); });
+tzt.mark('js 617');
 for(const ev of ['pointermove','keydown','pointerdown','wheel']) addEventListener(ev,e=>{ if(away&&(ev!=='pointermove'||e.movementX||e.movementY)) goOn(true); },{capture:true,passive:true});
 if(document.hidden) rest(); else present();
 /* the toolbar grows when the tabs row shows: keep the shortcuts bar just under it */
 try{ tzt.onStrip(h=>{R.setProperty('--strip',h+'px'); place();}); }catch(e){}
 try{ tzt.onImportReady(takeImport); }catch(e){}
+tzt.mark('js 622');
 try{ tzt.getLang().then(l=>{ if(l&&l!==S.lang){ S.lang=l; apply(); } }); }catch(e){}
 /* the new tab gets a fresh page each time; refresh shortcuts when you come back to it */
 document.addEventListener('visibilitychange',()=>{ if(document.hidden) return; if(stale) take(); else if(S.src!=='off') loadTiles(true); });
+
+tzt.mark('js end');
