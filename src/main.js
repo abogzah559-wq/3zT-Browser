@@ -403,18 +403,21 @@ class Win {
     if (this.activeId === tab.id) {
       this.endWhole(tab);
       this.activeId = null;
-      const next = this.tab(tab.parent) || this.tabs[i] || this.tabs[i - 1];   // (a link's tab, closed right away: back to the page with the link)
+      const next = this.after(tab, i);
       if (next) this.activate(next.id);
     }
     this.pushState();
   }
+  /* what is in front when this one goes: for a link's tab that is closed right away the page with the link, or else its neighbour */
+  after(tab, i = this.tabs.indexOf(tab) + 1, not = () => false) { return [this.tab(tab.parent), ...this.tabs.slice(i), ...this.tabs.slice(0, i).reverse()].find(t => t && t !== tab && !not(t)); }
   adoptTab(tab, index) {
     this.insertTab(tab, typeof index === 'number' ? { index } : {});
     this.activate(tab.id);
   }
 
   closeTab(id, opts = {}) {
-    const t = this.tab(id); if (!t) return;
+    // (no id: the one in front; while its page is thinking about it, pressed again means the next one)
+    let t = id ? this.tab(id) : this.active(); if (!id && t && ASKS.hears(t)) t = this.after(t, undefined, ASKS.hears); if (!t) return; id = t.id;
     // (sure: it may go. A page that asks to be left stays until there is an answer: pageasks.js)
     if (!opts.sure && !opts.forget && ASKS.can(t)) { ASKS.leave([t]).then(yes => { if (yes && t.win.tab(id)) t.win.closeTab(id, { ...opts, sure: true }); }); return; }
     if (!isInternal(t.url) && !this.private && !opts.forget) { keepClosed({ url: t.url, title: t.title }); }
@@ -1121,7 +1124,7 @@ function dlNotify(rec, ev) {
 function dlSummary(w) {
   const mine = r => samePart(r, w.partition), live = dl && dl.store.loaded ? dl.list().filter(r => r.state === 'progressing' && mine(r)) : [];
   let got = 0, all = 0; for (const r of live) { got += r.received || 0; all += r.total || 0; }
-  return { active: live.length, progress: all ? got / all : -1, session: dl ? dl.sessionList().filter(mine).length : 0 };
+  return { active: live.length, progress: all ? got / all : -1, ...(live.length && !all && { got }), session: dl ? dl.sessionList().filter(mine).length : 0 };
 }
 const LEAVING = require('./leaving')({ dl: () => dl, ask: (...a) => MENUS.ask(...a), T, home: w => w.createTab(NEWTAB_URL), stays: () => MEDIA.windows().length > 0 });
 /* all of 3zT ends: is there something that would be lost? */

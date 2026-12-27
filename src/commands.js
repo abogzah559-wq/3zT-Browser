@@ -80,7 +80,7 @@ module.exports = host => {
 
   const DO = {
     new: w => w.createTab(), newWindow: () => host.newWindow(), incognito: () => host.newWindow({ private: true }), reopen: w => host.reopen(w),
-    activate: (w, t, wc, id) => w.activate(id), close: (w, t, wc, id = t && t.id) => w.closeTab(id), closeWindow: w => w.win.close(),
+    activate: (w, t, wc, id) => w.activate(id), close: (w, t, wc, id) => w.closeTab(id), closeWindow: w => w.win.close(),
     cycle: (w, t, wc, d) => { const n = w.tabs.length; if (n > 1) w.activate(w.tabs[(w.tabs.indexOf(t) + d + n) % n].id); },
     nth: (w, t, wc, n) => { const x = n ? w.tabs[n - 1] : w.tabs.at(-1); if (x) w.activate(x.id); },
     shift: (w, t, wc, d) => { const to = w.tabs.indexOf(t) + d, x = w.tabs[to]; if (x && !x.pinned === !t.pinned) DO.move(w, t, wc, { id: t.id, to }); },

@@ -10,6 +10,7 @@ const ONLY = (process.env.ONLY || 'leave,close,loop,sleep,login,says').split(','
 const ASK = '<script>addEventListener("beforeunload", e => e.preventDefault())</script>';
 const FORM = `<body style="margin:0"><input id=i style="position:absolute;left:20px;top:20px;width:300px;height:40px"><a href="/next" style="position:absolute;left:300px;top:150px;font-size:30px">link</a><form method=post action="/posted"><input name=a value=b><button style="position:absolute;left:20px;top:250px;width:200px;height:50px">send</button></form>${ASK}`;
 const basic = (user, pass, realm) => (q, r) => { if (q.headers.authorization === 'Basic ' + Buffer.from(user + ':' + pass).toString('base64')) return html(r, `<title>inside</title>inside`); r.writeHead(401, { 'WWW-Authenticate': `Basic realm="${realm}"`, 'Content-Type': 'text/html' }); r.end('<title>refused</title>refused'); };
+let outs = 0;   // times the bank signed somebody out
 const w = await website({
   '/form': (q, r) => html(r, `<title>${q.url.slice(1)}</title>` + FORM), '/frame': (q, r) => html(r, '<title>frame</title><body style="margin:0"><iframe src="/form" style="border:0;width:700px;height:400px"></iframe>'),
   // one that goes somewhere else again and again once it was touched, and one that does it after a while
@@ -17,6 +18,9 @@ const w = await website({
   '/later': (q, r) => html(r, `<title>later</title>${FORM}<script>addEventListener('input', () => setTimeout(() => { location.href = '/next'; }, 5000), { once: true })</script>`),
   '/plain': (q, r) => html(r, `<title>plain</title>${FORM.replace(ASK, '')}`), '/posted': (q, r) => { let b = ''; q.on('data', d => { b += d; }).on('end', () => html(r, `<title>posted</title>${b}`)); },
   '/stuck': (q, r) => html(r, `<title>stuck</title>${FORM}<script>addEventListener('beforeunload', () => { for (;;); })</script>`),
+  // one that signs you out when it is left and says goodbye, and one that is at work most of the time
+  '/bank': (q, r) => html(r, `<title>bank</title>${FORM.replace(ASK, '')}<script>addEventListener('beforeunload', () => { navigator.sendBeacon('/signed-out'); alert('bye'); })</script>`), '/signed-out': (q, r) => { outs++; r.writeHead(204); r.end(); },
+  '/busy': (q, r) => html(r, `<title>${q.url.slice(1)}</title><script>setInterval(() => { const t = Date.now(); while (Date.now() - t < 450); }, 500)</script>`),
   '/router': basic('admin', 'secret', 'router'), '/shop': (q, r) => html(r, `<title>shop</title><img src="http://localhost:${w.port}/router"><img src="/router">`), '/inner': (q, r) => html(r, '<title>inner</title><iframe src="/router"></iframe>'),
   '/says': (q, r) => html(r, '<title>says</title><body style="margin:0"><a href="mailto:a@b.example?subject=hi" style="position:absolute;left:20px;top:20px;font-size:30px">write to us</a>')
 });
@@ -71,6 +75,10 @@ if (ONLY.includes('close')) {
   await b.answer(false); await sleep(400); ok('"Stay": it stays, with its text', await here() && await text(p) === 'my work' && !await b.asks(1));
   await shut(); await b.asks(); await shut(); await sleep(150); const twice = await here(); await sleep(600); await shut(); ok('a double click on × is no answer, pressing it again is', twice && await until(async () => !await here(), 2000) && !await b.asks(1));
   await b.go(w.base + '/stuck'); const s = await b.page('/stuck'); await sleep(500); await click(s, 60, 40); await type(s, 'x'); const t0 = Date.now(); await b.tab('stuck', 'close'); ok('a page that does not answer closes all the same', await until(async () => !(await b.tabs()).includes('stuck'), 4000), `${Date.now() - t0} ms`);
+  await b.go(w.base + '/bank'); const bank = await b.page('/bank'); await sleep(500); await click(bank, 60, 40); await sleep(200); await b.tab('bank', 'close'); await until(async () => !(await b.tabs()).includes('bank'), 3000); await sleep(300);
+  ok('a page that is left does what it does then, but shows no message', outs === 1 && !(await b.tabs()).includes('bank') && !(await asked()).some(a => /^message .*bye/.test(a)), `${outs}; ${(await asked()).filter(a => /^message/.test(a))}`);
+  for (const n of [1, 2, 3]) { await b.go(w.base + '/busy?' + n); await sleep(500); } const had = (await b.S('tabs')).length; await b.bar.ev(`ui.send('tab', 'close'), ui.send('tab', 'close'), 1`); await sleep(2500);
+  ok('closed twice in a row while the page is at work: two tabs go', (await b.S('tabs')).length === had - 2 && (await b.tabs()).includes('busy?1'), `${had} to ${await b.tabs()}`); await b.tab('busy?1', 'close'); await sleep(900);
   const f = await typed(b, '/frame'); await b.tab('frame', 'close'); ok('text in a frame of the page counts too', /Leave/.test(await b.asks())); await b.answer(true); await sleep(400); f.close();
   // two pages that ask, in a window with others
   await typed(b, '/form?1'); await typed(b, '/form?2'); await b.go(w.base + '/other'); await sleep(500);
@@ -95,6 +103,9 @@ if (ONLY.includes('sleep')) {
   const doze = async name => { await tasks.ev(`tzt.sleepTab(${(await b.S('tabs')).find(t => t.title === name).id})`); await sleep(500); return (await b.S('tabs')).find(t => t.title === name).discarded; };
   ok('a page that would ask is not put to sleep, another is', !await doze('form') && await doze('plain') && await text(p) === 'my work' && !await b.asks(1), JSON.stringify((await b.S('tabs')).map(t => [t.title, t.discarded])));
   await b.stop();
+  // the memory saver itself, after three seconds instead of a quarter of an hour (it looks every half a minute)
+  const c = await start(side, 'sleep', { settings: { memorySaverMin: 0.05 } }); outs = 0; await c.go(w.base + '/bank'); const bank = await c.page('/bank'); await sleep(500); await click(bank, 60, 40); await sleep(200); await c.go(w.base + '/plain');
+  const slept = await until(async () => (await c.S('tabs')).find(t => t.title === 'bank').discarded, 70000); await sleep(500); ok('a page that goes to sleep by itself is not told that it is left', slept && !outs, `${slept ? 'asleep' : 'awake'}, signed out ${outs} times`); await c.stop();
 }
 
 /* ---------- a name and a password ---------- */

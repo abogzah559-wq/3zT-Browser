@@ -13,15 +13,17 @@ const { hostOf } = require('./urls');
 const WAIT = 500;      // a page that does not answer holds nothing up for longer, as in Chromium
 const TWICE = 500;     // (a double click is one press)
 const lately = t => Date.now() - t < 2000;
-/* put to each frame of a page: its own handlers say whether it would ask */
-const WOULD = `(e => (e.initEvent('beforeunload', false, true), navigator.userActivation.hasBeenActive && (dispatchEvent(e), e.defaultPrevented || !!e.returnValue)))(document.createEvent('BeforeUnloadEvent'))`;
+/* put to each frame of a page: its own handlers say whether it would ask. They can show no message meanwhile, as in Chromium */
+const WOULD = `(e => { if (!navigator.userActivation.hasBeenActive) return false; const say = { alert, confirm, prompt }; for (const k in say) window[k] = () => null;
+  try { e.initEvent('beforeunload', false, true); dispatchEvent(e); return e.defaultPrevented || !!e.returnValue; } finally { Object.assign(window, say); } })(document.createEvent('BeforeUnloadEvent'))`;
 
 /* perms()   at(web contents): where it is and is going, and what is held (requests.js)   own(url): a page of ours
    tabOf(web contents): the tab it is asked about in   quitting() */
 module.exports = ({ perms, at, own, tabOf, quitting }) => {
   const asking = new Map();   // web contents id -> the tab its question is in
-  const would = wc => new Promise(done => {
-    const all = wc.isDestroyed() || wc.isCrashed() ? [] : wc.mainFrame.framesInSubtree.map(f => f.executeJavaScript(WOULD).catch(() => false));
+  const hearing = new Set();   // pages that were asked just now and have not answered
+  const would = wc => new Promise(tell => {
+    hearing.add(wc); const done = yes => { hearing.delete(wc); tell(yes); }, all = wc.isDestroyed() || wc.isCrashed() ? [] : wc.mainFrame.framesInSubtree.map(f => f.executeJavaScript(WOULD).catch(() => false));
     for (const x of all) x.then(yes => { if (yes) done(true); });
     Promise.all(all).then(() => done(false)); setTimeout(done, WAIT, false);
   });
@@ -121,5 +123,5 @@ module.exports = ({ perms, at, own, tabOf, quitting }) => {
     done(...(await x.answer || []));
   });
 
-  return { can, would, leave, watch };
+  return { can, would, leave, watch, hears: t => !!t.view && hearing.has(t.view.webContents) };
 };

@@ -7,7 +7,7 @@
  *   sleep(tab, force)    never a tab that is playing sound, in picture in picture, using the camera, microphone or screen,
  *                        still starting a download, sending something, allowed to notify you, or holding text typed into the
  *                        page that was not sent. (force: the sleep button in the task manager, which only skips the active
- *                        tab, sound and developer tools.) And never one that would ask before it is left: it is asked then
+ *                        tab, sound and developer tools, and asks the page: one with unsaved work stays)
  *   wake(tab, wc, load)  opens what the tab had; `load` is the plain way, for a tab that had nothing
  *   trail / fromTrail    for the session file
  */
@@ -18,7 +18,7 @@ const { settings } = require('./settings');
 const LOW_MEMORY = 0.12;   // free share of the computer's memory below which the largest idle tab sleeps early
 const NEAR = 10;           // pages back and forward kept in the session file
 
-/* busy(tab): it sends something, or may notify   would(web contents): it would ask (pageasks.js) */
+/* busy(tab): it sends something, or may notify   would(web contents): it would ask before it is left (pageasks.js) */
 module.exports = ({ tabs, destroy, fast, isNewtab, newtab, busy, would }) => {
   function canSleep(t) {
     if (!t.view || t.id === t.win.activeId || t.pip) return false;
@@ -30,7 +30,7 @@ module.exports = ({ tabs, destroy, fast, isNewtab, newtab, busy, would }) => {
   async function sleep(t, force) {
     if (!can(t, force)) return false;
     const { view } = t, wc = view.webContents;
-    if (await would(wc)) { t.lastActive = Date.now(); return false; }   // (and again after as long a while)
+    if (force && await would(wc)) return false;   // (only then: its code for being left can sign you out, and by itself it is not left)
     if (t.view !== view || !can(t, force)) return false;
     if (!t.waiting) { t.pages = read(wc); t.trail = short(t.pages); }   // (waiting: it has not opened its page since it slept last)
     destroy(t.view);
