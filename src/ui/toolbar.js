@@ -913,7 +913,7 @@ function permPanel() {
   for (const k of kinds) {
     const v = (p.site || {})[k] || '';
     h += `<div class="row prow"><span class="pk">${pIco(k, v === 'block')}</span><span class="lbl">${esc(pTitle(k))}</span>
-      <span class="seg"><button data-perm="${k}" data-v="allow" class="${v === 'allow' ? 'on' : ''}">${L('سماح', 'Allow')}</button><button data-perm="${k}" data-v="block" class="${v === 'block' ? 'on off' : ''}">${L('رفض', 'Block')}</button><button data-perm="${k}" data-v="" class="${!v ? 'on ask' : ''}" title="${L('يسألك كل مرة', 'Ask every time')}">${L('اسأل', 'Ask')}</button></span></div>`;
+      <span class="seg"><button data-perm="${k}" data-v="allow" class="${v === 'allow' ? 'on' : ''}">${L('سماح', 'Allow')}</button><button data-perm="${k}" data-v="block" class="${v === 'block' ? 'on off' : ''}">${L('رفض', 'Block')}</button><button data-perm="${k}" data-v="" class="${!v ? 'on every' : ''}" title="${L('يسألك كل مرة', 'Ask every time')}">${L('اسأل', 'Ask')}</button></span></div>`;
   }
   if (permChanged && kinds.length) h += `<button class="mi" data-a="permReload">${ICO.retry || ''}<span class="t">${L('أعد تحميل الصفحة عشان يتطبق', 'Reload the page to apply')}</span></button>`;
   h += `<button class="mi" data-a="permAll">${ICO.gear}<span class="t">${L('صلاحيات كل المواقع', 'All site permissions')}</span></button>`;

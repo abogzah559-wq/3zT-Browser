@@ -157,7 +157,7 @@ body.loading #load::after{content:"";position:absolute;top:0;bottom:0;left:0;wid
 .chip,#toast button,#note button,#perm button{min-height:30px;padding:3px 13px}
 .chip:hover,#toast button:hover,#note button:hover,#perm button:hover,.seg button:hover{background:var(--hover)}
 .chip.on,.seg button.on,#toast button.main,#note button.main,#perm .pa{background:var(--accent);border-color:transparent;color:var(--bg)}
-:is(.chip.on,.seg button.on,#toast button.main,#note button.main,#perm .pa):hover{background:color-mix(in srgb,var(--accent),var(--text) 25%)}
+:is(.chip.on,.seg button.on:not(.off,.every),#toast button.main,#note button.main,#perm .pa):hover{background:color-mix(in srgb,var(--accent),var(--text) 25%)}
 .chip:disabled{background:transparent}
 .chip svg{width:14px;height:14px;display:block}
 .note{padding:6px 10px;font-size:var(--f1);line-height:1.6;color:var(--dim)}
@@ -248,11 +248,12 @@ html[dir=rtl] #perm .pbar{transform-origin:right}
 #permChip{color:var(--bad)}
 /* the site's permissions in the shield panel */
 .prow{flex-wrap:nowrap}
-.prow .pk svg{width:16px;height:16px;color:var(--dim)}
+.prow .pk svg{display:block;width:16px;height:16px;color:var(--dim)}
 .seg{display:inline-flex;overflow:hidden;flex:none}
 .seg button{min-height:28px;padding:2px 10px;border:0;background:transparent}
 .seg button.on.off{background:var(--bad)}
-.seg button.on.ask{background:var(--press);color:var(--text)}
+.seg button.on.every{background:var(--press);color:var(--text)}
+.seg button.on:is(.off,.every):hover{filter:brightness(1.12)}
 
 /* ---------- motion: short and quiet (none if Windows asks for less: tokens.css) ---------- */
 .tab.new{animation:tabIn var(--t2) var(--ease)}
