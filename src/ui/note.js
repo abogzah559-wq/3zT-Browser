@@ -17,7 +17,7 @@ async function toast(text, btn, ms = NOTE_MS) {
   await Promise.all([...d.querySelectorAll('link')].map(l => l.sheet || new Promise(done => { l.onload = l.onerror = done; })));
   await Promise.race([d.fonts.ready, new Promise(done => setTimeout(done, 300))]);
   if (noteWin !== w || w.closed) return;
-  const r = d.getElementById('note').getBoundingClientRect(); ui.send('note:size', r.width, r.height);
+  const e = d.getElementById('note'), r = e.getBoundingClientRect(); e.className = 'in'; ui.send('note:size', r.width, r.height);
   noteT = setTimeout(hideNote, ms);
 }
 function hideNote() { clearTimeout(noteT); if (!noteWin) return; noteWin = null; ui.send('note:close'); }

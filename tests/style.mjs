@@ -42,6 +42,8 @@ for (const f of files) {
 }
 const bad = []; for (const [f, s] of css) bad.push(...await lint(s, f));
 ok('every style takes its colours, corners, shadows, sizes and times from there', css.length >= 10 && !bad.length, `${css.length} styles, ${bad.length} faults ${bad.slice(0, 12).join(' | ')}`);
+// (and what is drawn into websites moves with the same times)
+const TIMES = names.filter(([k]) => T.includes(k)).map(([, v]) => parseFloat(v)), slow = ['src/inject/social-view.css', 'src/page/youtube.js', 'src/page/passwords.js'].flatMap(f => [...fs.readFileSync(f, 'utf8').matchAll(/(?:transition|animation):([^;}]*)/g)].flatMap(m => [...m[1].matchAll(/([\d.]+)(m?)s\b/g)].map(t => t[1] / (t[2] ? 1000 : 1)).filter(t => t && !TIMES.includes(t)).map(t => `${f} ${t}s`))); ok('  and inside websites with the same times', TIMES.length === 3 && !slow.length, slow.join());
 ok('no colour is hidden in a script or in a page', !js.length, js.slice(0, 12).join(' | '));
 // no menu or question of Windows: they are ours (src/menus.js, src/ui/ask.js); choosing a file or a folder stays with Windows.
 // The one menu there is, in commands.js, is where Windows looks the shortcuts up; it is never drawn (tests/shortcuts.mjs: "Alt")
