@@ -289,8 +289,9 @@ function measure(el){
 }
 function place(){
   const px=devicePixelRatio; let above=null; R.setProperty('--snap','0px');
-  // (a low window: a smaller clock, so that all of it has its place between the shortcuts and the gear)
-  const low=(innerHeight-(parseFloat(R.getPropertyValue('--strip'))||56)-S.tileSize-(S.names?148:134)-S.dateSize*.8)/1.16;
+  // the room of the shortcuts, if there are any; in a low window a smaller clock, so that all of it has its place under them
+  const taken=S.src==='off'?0:(parseFloat(R.getPropertyValue('--strip'))||56)+S.tileSize+(S.names?40:26), low=(innerHeight-taken-108-S.dateSize*.8)/1.16;
+  R.setProperty('--room',taken+'px');
   for(const [id,name,size] of [['clock','--clock',Math.min(S.clock,Math.max(40,Math.floor(low)))],['date','--date',S.dateSize]]){
     const el=$(id); R.setProperty(name,size+'px'); if(el.style.display==='none') continue;
     let m=measure(el);

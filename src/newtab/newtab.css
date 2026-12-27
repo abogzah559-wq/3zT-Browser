@@ -23,8 +23,7 @@ html.rest body{animation-play-state:paused}
 #ui{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;translate:var(--shiftX,0px) calc(var(--shiftY,0px) + var(--snap,0px))}
 #ui>*{flex:none;pointer-events:auto}
 /* (as much room above as below keeps them in the middle; in a low window the one below goes first: the clock is not under the shortcuts) */
-#ui::before,#ui::after{content:"";flex:0 1 calc(var(--strip,56px) + var(--tile,40px) + 26px)}
-#tiles.names~#ui::before,#tiles.names~#ui::after{flex-basis:calc(var(--strip,56px) + var(--tile,40px) + 40px)}
+#ui::before,#ui::after{content:"";flex:0 1 var(--room,0px)}
 #ui::after{flex-shrink:9999}
 #clock,#date{white-space:nowrap;text-box:trim-both cap alphabetic;translate:var(--side,0px) 0;margin:calc(var(--up,1cap) - 1cap) 0 calc(var(--down,0px) + var(--gap))}
 /* (letters over a picture: half clear, with a shadow of their own. As `filter: drop-shadow` the same picture, to 4 parts in 255, kept 7 MB) */
