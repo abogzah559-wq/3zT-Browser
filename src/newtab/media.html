@@ -22,14 +22,15 @@ button svg:only-child{margin:0 -4px}
 .top:has([data-side=right]){padding-right:130px}
 .top img{width:18px;height:18px;border-radius:var(--round)}
 .top .wb{border:0;min-height:28px}
-/* one column exactly the window's height: the preview takes what the rest leaves, nothing scrolls */
+/* one column exactly the window's height: the preview takes what the rest leaves; only with many downloads in a low window there is something to scroll */
 main{flex:1;min-height:0;width:100%;max-width:none;margin:0;padding:4px 16px 12px;display:flex;flex-direction:column;gap:10px;overflow:auto;scrollbar-width:thin}
 /* link */
 .url{display:flex;gap:8px;flex:none}
 #murl{flex:1;min-width:0;height:42px;padding:0 16px;direction:ltr}
+#murl:placeholder-shown{direction:inherit}
 #mpaste{height:42px}
 /* the video card */
-.card{overflow:hidden;flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
+.card{overflow:hidden;flex:1 1 auto;min-height:min-content;display:flex;flex-direction:column}
 .media{position:relative;flex:1 1 auto;min-height:120px;background:var(--bg) center/cover no-repeat;cursor:pointer}
 /* nothing pasted yet */
 .empty{flex:1 1 auto;min-height:120px;border:1px dashed var(--line);border-radius:var(--r3);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:var(--dim);text-align:center;padding:16px}
@@ -41,7 +42,7 @@ main{flex:1;min-height:0;width:100%;max-width:none;margin:0;padding:4px 16px 12p
 .b-site{top:10px;inset-inline-start:10px}
 .play{inset:0;margin:auto;width:54px;height:54px;display:grid;place-items:center;border:1px solid var(--line);transition:opacity var(--t2) var(--ease)}
 .play svg{width:22px;height:22px;fill:currentColor;stroke:none}
-.media.playing .play{opacity:0}
+.media.playing .play:not(:focus-visible){opacity:0}
 .card.loading :is(.media,.meta div){background:var(--hover);border-radius:var(--r1);animation:wait .8s ease-in-out infinite alternate}
 .card.loading .meta div{color:transparent}
 @keyframes wait{from{opacity:.4}}
@@ -56,7 +57,7 @@ main{flex:1;min-height:0;width:100%;max-width:none;margin:0;padding:4px 16px 12p
 .err{flex:none;margin:6px 14px 0;padding:10px 12px;border-radius:var(--r2);border:1px solid var(--bad);line-height:1.7}
 .err details{margin-top:4px;color:var(--dim);font-size:var(--f1)}
 .err summary{cursor:pointer;min-height:28px}
-.err pre{white-space:pre-wrap;direction:ltr;text-align:left;margin:6px 0 0;font-family:Consolas,monospace}
+.err pre{white-space:pre-wrap;margin:6px 0 0;font-family:Consolas,monospace}
 /* timeline: start time, chosen length, end time */
 .cut{flex:none;padding:8px 14px 10px}
 .head{display:flex;align-items:center;gap:8px;font-size:var(--f1);font-variant-numeric:tabular-nums;direction:ltr;margin:0 8px}
@@ -116,10 +117,10 @@ select{height:38px}
   <div class="empty" id="mempty"><img src="../ui/dl-fox.webp" alt=""><span id="memptyT"></span></div>
 
   <section class="card" id="card" hidden>
-    <div class="media" id="pm"><video id="pvv" preload="metadata" playsinline hidden></video><span class="badge b-site" id="psite" hidden></span><span class="badge b-dur" id="pdur" hidden></span><span class="play" id="pplay" hidden><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span>
+    <div class="media" id="pm"><video id="pvv" preload="metadata" playsinline hidden></video><span class="badge b-site" id="psite" hidden></span><span class="badge b-dur" id="pdur" hidden></span><span class="play" id="pplay" role="button" tabindex="0" hidden><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span>
       <div class="vol" id="pvol" hidden><button id="pmute"></button><input type="range" id="pvolR" min="0" max="100" step="1"></div></div>
     <div class="meta"><div class="tt" id="ptitle"></div><div class="by" id="pby"></div></div>
-    <div class="err" id="perr" hidden><span id="perrT"></span><details id="perrD"><summary id="perrS"></summary><pre id="perrP"></pre></details></div>
+    <div class="err" id="perr" hidden><span id="perrT"></span><details id="perrD"><summary id="perrS"></summary><pre id="perrP" dir="ltr"></pre></details></div>
     <div class="cut" id="cut" hidden>
       <div class="head"><span class="t" id="tsT"></span><span class="mid"><span class="sel" id="selLen"></span><button class="full" id="cutFull"></button></span><span class="t" id="teT"></span></div>
       <div class="tl"><div class="track"></div><div class="range" id="tr"></div><div class="head-pos" id="tph" hidden></div><input type="range" id="ts" min="0" max="1000" value="0"><input type="range" id="te" min="0" max="1000" value="1000"></div>

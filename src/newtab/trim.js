@@ -2,10 +2,10 @@
 /* the trimming window of the downloads page (downloads.js) */
 (() => {
   const st = document.createElement('style'); st.textContent = `/* trimming */
-#trim{position:fixed;inset:0;background:var(--shade);display:grid;place-items:center;z-index:10}
-.tbox{width:min(760px,94vw);background:var(--panel);border:1px solid var(--line);border-radius:var(--r3);box-shadow:var(--s3);padding:16px}
-.tbox video{width:100%;max-height:52vh;background:var(--bg);border-radius:var(--r2);display:block}
-.tbox .tl{margin:14px 8px 4px}
+#trim{width:min(760px,94vw);max-width:none;max-height:calc(100vh - 16px);overflow:auto;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:var(--r3);box-shadow:var(--s3);padding:16px;animation:asked var(--t2) var(--ease)}
+#trim::backdrop{background:var(--shade)}
+#trim video{width:100%;max-height:52vh;background:var(--bg);border-radius:var(--r2);display:block}
+#trim .tl{margin:14px 8px 4px}
 .ttm{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:6px}
 .ttm input{width:96px;direction:ltr;text-align:center}
 .ttm .len{color:var(--accent);font-weight:600}
@@ -18,7 +18,7 @@
 .tacts{display:flex;gap:8px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap}
 .gap{flex:1}
 `; document.head.appendChild(st);
-  document.body.insertAdjacentHTML('beforeend', `<div id="trim" hidden><div class="tbox">
+  document.body.insertAdjacentHTML('beforeend', `<dialog id="trim">
   <video id="tv" controls preload="metadata"></video>
   <div class="tl"><div class="track"></div><div class="range" id="tsel"></div><input type="range" id="ts" min="0" max="1000" value="0" step="1"><input type="range" id="te" min="0" max="1000" value="1000" step="1"></div>
   <div class="ttm"><span id="tsL"></span><input type="text" id="tsi"><button id="tsNow"></button><span id="teL"></span><input type="text" id="tei"><button id="teNow"></button><span class="gap"></span><span id="tlenL"></span><span class="len" id="tlen"></span></div>
@@ -28,7 +28,7 @@
   </div>
   <div class="mnote" id="tnote"></div>
   <div class="tacts"><button id="tplay"></button><span class="gap"></span><button id="tcancel"></button><button class="pri" id="tsave"></button></div>
-</div></div>`);
+</dialog>`);
 })();
 /* ================= trimming ================= */
 let T = null;   // { file, listId, dur }
@@ -49,7 +49,7 @@ function tpaint() {
 function openTrim(o) {
   if (!o.file) return;
   T = Object.assign({ dur: 0, s: 0, e: null, busy: false }, o);
-  $('tsL').textContent = L('البداية', 'Start'); $('teL').textContent = L('النهاية', 'End'); $('tlenL').textContent = L('المدة:', 'Length:');
+  $('ts').ariaLabel = $('tsi').ariaLabel = $('tsL').textContent = L('البداية', 'Start'); $('te').ariaLabel = $('tei').ariaLabel = $('teL').textContent = L('النهاية', 'End'); $('tlenL').textContent = L('المدة:', 'Length:');
   $('tsNow').textContent = L('من الوقت الحالي', 'Set to current'); $('teNow').textContent = L('من الوقت الحالي', 'Set to current');
   $('tmF').textContent = L('سريع وبنفس الجودة', 'Fast, same quality');
   $('tmFs').textContent = L('ما يعيد ترميز الفيديو، فالجودة ما تتغير. القص يبدأ من أقرب إطار مفتاحي قبل البداية، يعني ممكن يبدأ قبلها بثواني قليلة.', 'The video is not re-encoded, so quality stays the same. The cut starts at the nearest key frame before your start, so it may begin a few seconds early.');
@@ -61,7 +61,7 @@ function openTrim(o) {
   $('tnote').textContent = ''; $('tnote').className = 'mnote';
   $('ts').value = 0; $('te').value = 1000;
   $('tv').src = fileUrl(T.file);
-  $('trim').hidden = false;
+  $('trim').showModal();
 }
 $('tv').addEventListener('loadedmetadata', () => { if (T) { const d = $('tv').duration; T.dur = isFinite(d) && d > 0 ? d : 0; if (T.e == null || T.e > T.dur) T.e = T.dur; tpaint(); } });
 $('tv').addEventListener('error', () => { if (T) { $('tnote').className = 'mnote bad'; $('tnote').textContent = L('ما قدرت أعرض هذا الفيديو هنا، لكن تقدر تقصه بكتابة الأوقات.', 'This video cannot be previewed here, but you can still type the times.'); } });
@@ -99,11 +99,13 @@ $('tv').addEventListener('seeking', () => {
   const { s, e } = tval(), t = $('tv').currentTime;
   if (t < s - 0.05) $('tv').currentTime = s; else if (t > e + 0.05) $('tv').currentTime = e;
 });
-const closeTrim = () => { $('tv').pause(); $('tv').removeAttribute('src'); $('tv').load(); $('trim').hidden = true; T = null; };
-$('tcancel').onclick = async () => {
-  if (T && T.busy) await tzt.mediaTrimCancel(T.listId);
-  closeTrim(); load();
+const closeTrim = () => $('trim').close();
+$('trim').onclose = async () => {   // (Cancel, Escape, or it is saved)
+  const t = T; T = null; $('tv').pause(); $('tv').removeAttribute('src'); $('tv').load();
+  if (t && t.busy) await tzt.mediaTrimCancel(t.listId);
+  load();
 };
+$('tcancel').onclick = closeTrim;
 $('tsave').onclick = async () => {
   if (!T) return;
   const { s, e } = tval(), exact = document.querySelector('input[name=tm]:checked').value === 'exact';
@@ -114,7 +116,7 @@ $('tsave').onclick = async () => {
   cur.busy = false; $('tsave').disabled = false;
   if (T !== cur) return;   // cancelled meanwhile
   if (r && r.error) { $('tnote').className = 'mnote bad'; $('tnote').textContent = r.error === 'cancelled' ? L('انلغى', 'Cancelled') : r.error; return; }
-  closeTrim(); load();
+  closeTrim();
 };
 tzt.onTrimPct((id, pc) => { if (T && T.listId === id) $('tnote').textContent = L('أقص المقطع… ', 'Trimming… ') + Math.round(pc) + '%'; });
 

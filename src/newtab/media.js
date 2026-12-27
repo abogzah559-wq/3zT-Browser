@@ -41,7 +41,7 @@ function explain(e) {
   if (/HTTP Error (403|429)\b|\brate[- ]?limit|too many requests/i.test(e)) return L('الموقع رفض الطلب مؤقتاً. جرّب بعد شوي، أو حدّث أدوات التحميل.', 'The site refused for now. Try again shortly, or update the download tools.');
   return L('ما قدرت أحمّل هذا المقطع.', 'Could not download this.');
 }
-const isCode = e => /^(bad-url|busy|busy-update|cancelled|expired|no-photos|no-picture|empty|feed)$/.test(String(e || ''));
+const isCode = e => /^(bad-url|busy|busy-update|cancelled|expired|no-photos|no-picture|no-info|empty|feed)$/.test(String(e || ''));
 
 /* ---------- drawing ---------- */
 function setMode(m) {
@@ -59,7 +59,7 @@ function drawTexts() {
   $('m-video').lastElementChild.textContent = L('فيديو', 'Video');
   $('m-audio').lastElementChild.textContent = L('MP3', 'MP3');
   $('m-images').lastElementChild.textContent = L('صور', 'Photos');
-  $('mq').options[0].textContent = L('أعلى جودة', 'Best quality');
+  $('mq').ariaLabel = L('الجودة', 'Quality'); $('mq').options[0].textContent = L('أعلى جودة', 'Best quality');
   $('memptyT').textContent = L('الصق رابط مقطع، أو اضغط زر الثعلب في شريط العنوان وأنت على صفحة المقطع.', 'Paste a video link, or press the fox button in the address bar on the video\'s page.');
   $('cutFull').textContent = L('المقطع كامل', 'Whole video');
   $('cmF').textContent = L('قص سريع', 'Fast cut');
@@ -68,6 +68,7 @@ function drawTexts() {
   $('cmEl').title = L('يعيد ترميز أطراف المقطع عشان يقص بالضبط. أبطأ شوي.', 'Re-encodes the edges to cut exactly. A little slower.');
   $('pmute').title = pv.muted || !vol ? L('تشغيل الصوت', 'Unmute') : L('كتم الصوت', 'Mute');
   $('pmute').innerHTML = pv.muted || !vol ? ICON.mute : ICON.vol;
+  $('ts').ariaLabel = L('البداية', 'Start'); $('te').ariaLabel = L('النهاية', 'End'); $('pvolR').ariaLabel = L('مستوى الصوت', 'Volume'); $('pplay').ariaLabel = L('تشغيل / إيقاف', 'Play / pause');
   $('perrS').textContent = L('التفاصيل', 'Details');
   $('mwhereL').textContent = L('الحفظ في', 'Saving to'); $('mwhere').textContent = M.folder || '';
   $('mchg').textContent = L('تغيير', 'Change'); $('mopen').textContent = L('فتح المجلد', 'Open folder');
@@ -168,8 +169,8 @@ function gallery(j) {
   let h = '<div class="gal">';
   for (const it of j.items) {
     const u = fileUrl(it.file);
-    const inner = it.type === 'image' ? `<img loading="lazy" src="${esc(u)}" alt="">` : it.type === 'video' ? `<video muted preload="metadata" src="${esc(u)}#t=0.1"></video><span class="tag">${L('فيديو', 'video')}</span>` : `<span class="tag">${esc(it.name.split('.').pop())}</span>`;
-    h += `<div class="tile" data-i="${it.i}">${inner}<span class="ck">✓</span></div>`;
+    const inner = it.type === 'image' ? `<img loading="lazy" src="${esc(u)}" alt="">` : it.type === 'video' ? `<video muted preload="metadata" src="${esc(u)}#t=0.1"></video><span class="tag">${L('فيديو', 'Video')}</span>` : `<span class="tag">${esc(it.name.split('.').pop().toUpperCase())}</span>`;
+    h += `<div class="tile" data-i="${it.i}" role="button" tabindex="0">${inner}<span class="ck">✓</span></div>`;
   }
   return h + `</div><div class="galbar"><button data-m="all">${L('تحديد الكل', 'Select all')}</button><button data-m="none">${L('إلغاء التحديد', 'Select none')}</button><span class="sp"></span><button class="pri" data-m="save"></button></div>`;
 }
@@ -205,8 +206,10 @@ async function preview(u) {
   $('ptitle').textContent = 'loading'; $('pby').textContent = 'loading';
   showError('');
   draw();
-  const r = await tzt.mediaInfo(u);
-  if (my !== infoSeq) return;
+  const r = await tzt.mediaInfo(u); if (my === infoSeq) told(u, r);
+}
+/* what is at the link, or why nobody knows */
+function told(u, r) {
   // info.url stays the link you gave: yt-dlp answers with the site's own form of it (YouTube drops &list=, &pp=, &t=...),
   // and the download is matched to this preview by the link in the box. Using its form here lost the chosen part.
   info = Object.assign({}, r || {}, { url: u, loading: false });
