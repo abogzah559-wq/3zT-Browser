@@ -92,7 +92,7 @@ ipcMain.on('disk:opens', (e, url, name, form) => {
   if (e.senderFrame && DISK.test(pageOf(e.senderFrame))) said.push({ wc: e.sender.id, url: cut(String(url), form), name: String(name || ''), form, t });
 });
 const told = (url, wc, name) => said.find(x => x.wc === wc.id && x.url === cut(url, x.form) && (name === undefined || x.name === name) && Date.now() - x.t < 4000);
-const done = (url, wc, name) => { const x = told(url, wc, name); if (x) said.splice(said.indexOf(x), 1); };
+const done = (url, wc, name) => { const x = told(url, wc, name); if (x) said = said.filter(y => y.wc !== x.wc || y.url !== x.url); };   // (a form says it twice)
 function wanted(url, wc) {
   if (!/^ztl:/i.test(url)) return open(url, wc.getURL());
   const from = wc.mainFrame.framesInSubtree.find(f => /^ztl:/i.test(f.url) && host(f.url) === host(url));

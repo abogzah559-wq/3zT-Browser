@@ -151,11 +151,11 @@ if (!internal) {
   // a page from the disk in a frame says what it opens: nobody else knows which frame a window is wanted by (diskpages.js). It waits
   // until that is heard. (A link is asked again after the page's own listeners: they may have changed it). So does a frame written in one
   if (location.protocol === 'ztl:' || SUB && location.protocol === 'about:' && /^file:/.test([...location.ancestorOrigins].at(-1)) && ![...location.ancestorOrigins].some(o => /^http/.test(o))) {
-    const says = (u, name, form) => { try { ipcRenderer.sendSync('disk:opens', new URL(u, document.baseURI).href, name, form); } catch (e) {} };
+    const says = (u, name, form) => { try { ipcRenderer.sendSync('disk:opens', Object.assign(document.createElementNS('http://www.w3.org/1999/xhtml', 'a'), { href: u }).href, name, form); } catch (e) {} };
     const where = n => n.getAttribute('target') || (document.querySelector('base[target]') || {}).target || '';
-    const to = n => (typeof n.href === 'string' ? n.href : n.href.baseVal), press = e => {
+    const to = n => [typeof n.href === 'string' ? n.href : n.href.baseVal, where(n)], press = e => {
       const n = e.composedPath().find(n => /^(a|area)$/i.test(n.localName) && n.href); if (!n) return;
-      const at = to(n); says(at, where(n)); n.addEventListener(e.type, () => { if (to(n) !== at) says(to(n), where(n)); }, { once: true });
+      const at = to(n); says(...at); n.addEventListener(e.type, () => { if (to(n) + '' !== at + '') says(...to(n)); }, { once: true });
     };
     addEventListener('click', press, true); addEventListener('auxclick', press, true);
     const sends = (f, by) => says(by && by.getAttribute('formaction') || f.getAttribute('action') || '', by && by.getAttribute('formtarget') || where(f), true);
