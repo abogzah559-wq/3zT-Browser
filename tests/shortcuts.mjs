@@ -132,9 +132,13 @@ const LINES = async () => {
   await row('Escape held', 'back from the whole screen of F11', async () => { await key1('F11'); await wait(async () => (await windows())[0].full); await sleep(400); await key(page, 'Escape'); await sleep(300); const still = (await windows())[0].full; await key(page, 'Escape', 18); return yes(still && await wait(async () => !(await windows())[0].full, 2000), still ? 'it stays' : 'one short press ends it'); });
   if (WIN) {
     const second = async () => { await bar(`ui.send('tab', 'newWindow'), 1`); const c = await wait(newBar); await c.ev(`ui.send('tab', 'go', { text: '${SITE}/w' }), 1`); await wait(() => at(SITE + '/w')); await wait(async () => { const w = (await windows()).find(w => w.id !== home); return w && w.focused; }); return async () => (await windows()).find(w => w.id !== home); };
+    // Windows' own menu is open over the page. When the main process has something to do in that very moment, the letter can
+    // go to the page instead: 2 of 100 here and in 0.25.1, as many in an empty Electron with a timer, none in one that has
+    // nothing to do. The menu stays open, and the letter is pressed once more, as anybody would
+    const letter = async (k, done) => { for (let i = 0; i < 4; i++) { system('keys', k); if (await wait(done, 4000)) return true; if (system('menu') !== 'yes') break; console.log(`(the letter ${k} did not reach the open menu, once more)`); } return await done(); };
     await row('Alt+F4', 'the window is closed (the real keys)', async () => { const w = await second(); system('keys', 'alt+f4'); return yes(await wait(async () => !(await w()))); });
-    await row('Alt+Space, N', 'the window is put away (the real keys)', async () => { const w = await second(); system('keys', 'alt+space'); if (process.platform === 'win32' && system('menu') !== 'yes') return 'no menu'; await sleep(200); system('keys', 'n'); return yes(await wait(async () => ((await w()) || {}).min), await w()); });
-    await row('Alt+Space, X', 'the window takes all of the screen (the real keys)', async () => { const w = await second(); system('keys', 'alt+space'); if (process.platform === 'win32' && system('menu') !== 'yes') return 'no menu'; await sleep(200); system('keys', 'x'); return yes(await wait(async () => ((await w()) || {}).max), await w()); });
+    await row('Alt+Space, N', 'the window is put away (the real keys)', async () => { const w = await second(); system('keys', 'alt+space'); if (process.platform === 'win32' && system('menu') !== 'yes') return 'no menu'; await sleep(200); return yes(await letter('n', async () => ((await w()) || {}).min), await w()); });
+    await row('Alt+Space, X', 'the window takes all of the screen (the real keys)', async () => { const w = await second(); system('keys', 'alt+space'); if (process.platform === 'win32' && system('menu') !== 'yes') return 'no menu'; await sleep(200); return yes(await letter('x', async () => ((await w()) || {}).max), await w()); });
   }
 
   /* ----- the browser's own places ----- */
