@@ -395,7 +395,7 @@ class DownloadManager {
   async resumeLater(rec, ses, renewed) {
     if (rec.inOrder && rec.part && fs.existsSync(rec.part)) try {
       if (fs.existsSync(rec.path)) { rec.path = this.free(rec.path, rec.id); rec.name = path.basename(rec.path); }
-      fs.renameSync(rec.part, rec.path); rec.part = '';
+      fs.renameSync(rec.part, rec.path); rec.part = ''; rec.born = made(rec.path);
     } catch (e) { return this.ended(rec); }   // (another program holds it: it stays as it is)
     const offset = this.half(rec);
     if (!rec.inOrder || !rec.total || !offset || !rec.urlChain || !rec.urlChain.length) return this.again(rec, ses);
