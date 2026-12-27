@@ -32,7 +32,8 @@ module.exports = ({ bars, unused }) => {
     gone = 0; unused();
     if (!clean) { v8.setFlagsFromString('--expose-gc'); clean = vm.runInNewContext('gc'); v8.setFlagsFromString('--no-expose-gc'); }
     clean(); setTimeout(clean, 1000);   // (what the first one frees lets go of more)
-    for (const wc of bars()) { wc.send('tidy'); await sweep(wc); }
+    for (const wc of bars()) { wc.send('tidy'); if (moved) await sweep(wc); }   // (else it is clean since the last tab went)
+    moved = 0;
     if (bars()[0]) await ask(bars()[0], 'Memory.simulatePressureNotification', { level: 'moderate' });
   }
   app.on('web-contents-created', (e, wc) => { stir(); wc.once('destroyed', () => { stir(); if (!wc.isNote && ++gone >= MANY) soon(); }); });   // (a note leaves nothing behind)
