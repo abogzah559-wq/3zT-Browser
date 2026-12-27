@@ -16,8 +16,14 @@ const AXE = process.env.FACES_TOOLS ? fs.readFileSync(path.join(process.env.FACE
 /* every button of a page held down with the mouse on it, all at once */
 async function pressed(c, behind) {
   for (const d of ['DOM', 'CSS']) await c.send(d + '.enable');
-  const { root } = (await c.send('DOM.getDocument', { depth: 0 })).result, ids = (await c.send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: 'button,select' })).result.nodeIds, hold = forcedPseudoClasses => Promise.all(ids.map(nodeId => c.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses })));
-  await c.val(`(${STILL})()`); await hold(['hover']); await sleep(350); const s = await c.val(`(${STILL})()`); await hold(['hover', 'active']); await sleep(350); const l = await c.val(`(${PRESSED})(${JSON.stringify(behind)})`); await hold([]);
+  // (what a page draws anew in between, like the rows of the task manager, are other buttons: then all of it once more)
+  const all = `document.querySelectorAll('button,select')`; let s, l;
+  for (let i = 0, same = false; i < 10 && !same; i++) {
+    await c.val(`window.these = new Set(${all}), (${STILL})()`);
+    const { root } = (await c.send('DOM.getDocument', { depth: 0 })).result, ids = (await c.send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: 'button,select' })).result.nodeIds, hold = forcedPseudoClasses => Promise.all(ids.map(nodeId => c.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses })));
+    await hold(['hover']); await sleep(350); s = await c.val(`(${STILL})()`); await hold(['hover', 'active']); await sleep(350); l = await c.val(`(${PRESSED})(${JSON.stringify(behind)})`);
+    same = await c.val(`[...${all}].every(e => these.has(e))`); await hold([]);
+  }
   for (const d of ['CSS', 'DOM']) await c.send(d + '.disable'); return Array.isArray(l) && Array.isArray(s) ? [...l, ...s] : null;
 }
 const unseen = async c => { await c.send('Emulation.setFocusEmulationEnabled', { enabled: true }); const l = await c.val(`(${UNSEEN})()`); await c.send('Emulation.setFocusEmulationEnabled', { enabled: false }); return Array.isArray(l) ? l : ['no answer about the keyboard']; };
