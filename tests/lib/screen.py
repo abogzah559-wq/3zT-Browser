@@ -164,7 +164,34 @@ def theme(to=None):
         ctypes.WinDLL('user32').SendMessageTimeoutW(0xFFFF, 0x1A, 0, ctypes.c_wchar_p('ImmersiveColorSet'), 2, 2000, None)
 
 
-if cmd == 'shot':
+def items():
+    u32 = ctypes.WinDLL('user32')
+    u32.FindWindowW.restype = u32.SendMessageW.restype = ctypes.c_void_p
+    w = u32.FindWindowW('#32768', None)
+    if not w or not u32.IsWindowVisible(ctypes.c_void_p(w)):
+        return print('no menu')
+    m, out = ctypes.c_void_p(u32.SendMessageW(ctypes.c_void_p(w), 0x1E1, 0, 0)), []
+    for i in range(u32.GetMenuItemCount(m)):
+        text = ctypes.create_unicode_buffer(80)
+        u32.GetMenuStringW(m, i, text, 80, 0x400)
+        out.append('%s=%x' % (text.value.replace(chr(9), ' '), u32.GetMenuState(m, i, 0x400) & 0xffffffff))
+    print(ascii(' | '.join(out)))
+
+
+def front():
+    u32 = ctypes.WinDLL('user32')
+    u32.GetForegroundWindow.restype = ctypes.c_void_p
+    w = ctypes.c_void_p(u32.GetForegroundWindow())
+    text, cls, pid = ctypes.create_unicode_buffer(120), ctypes.create_unicode_buffer(80), ctypes.c_ulong()
+    u32.GetWindowTextW(w, text, 120), u32.GetClassNameW(w, cls, 80), u32.GetWindowThreadProcessId(w, ctypes.byref(pid))
+    print(ascii('in front: %s %s %d zoomed %d' % (text.value, cls.value, pid.value, u32.IsZoomed(w))))
+
+
+if cmd == 'items':
+    items()
+elif cmd == 'front':
+    front()
+elif cmd == 'shot':
     shot(args[0])
 elif cmd == 'menu':
     menu()
