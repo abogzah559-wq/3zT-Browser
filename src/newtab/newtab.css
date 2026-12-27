@@ -35,7 +35,7 @@ body.plainClock #clock{font-stretch:normal;font-variation-settings:normal;font-w
 #q{display:block;width:100%;height:48px;margin:0;padding-inline:22px 164px;border-radius:var(--round);border:1px solid var(--press);background:var(--glass);color:inherit;font:var(--f3)/1.2 var(--face);backdrop-filter:blur(8px)}
 #q::placeholder{color:var(--dim)}
 #q:focus,#search.ai #q{border-color:var(--accent)}
-#search.hasImg #q{padding-inline-end:204px}
+#search.hasImg #q{padding-inline-end:210px}
 
 /* the AI button, the arrow beside it with the list of where it goes, and the picture pasted for it */
 #aiBox{position:absolute;inset-inline-end:7px;top:7px;z-index:1;display:flex;align-items:center;height:34px;border-radius:var(--round);background:var(--hover);overflow:hidden}
@@ -46,9 +46,15 @@ body.plainClock #clock{font-stretch:normal;font-variation-settings:normal;font-w
 #aiMore[aria-expanded=true] svg{transform:rotate(180deg)}
 #aiBox button:hover{background:var(--hover)}
 #search.ai #aiBox{background:var(--accent);color:var(--bg);font-weight:600}
-#aiMenu,#sug{position:absolute;top:calc(100% + 8px);z-index:20;padding:6px;border-radius:var(--r3);background:var(--panel);border:1px solid var(--line);box-shadow:var(--s3);text-align:start}
-#aiMenu{inset-inline-end:0;min-width:180px}
-#sug{left:0;right:0}
+/* (what opens under the field: over it when the window has too little room there, and never longer than the window) */
+#q{anchor-name:--q}
+#ui:has(>#search>:is(#aiMenu,#sug):not([hidden])){z-index:6}
+#aiMenu,#sug{position:fixed;position-anchor:--q;top:calc(anchor(bottom) + 8px);bottom:calc(8px + var(--shiftY,0px));align-self:start;max-height:stretch;position-try-fallbacks:--over;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--press) transparent;z-index:20;padding:6px;border-radius:var(--r3);background:var(--panel);border:1px solid var(--line);box-shadow:var(--s3);text-align:start}
+#aiMenu,#sug,#panel{animation:open var(--t1) var(--ease)}
+@keyframes open{from{opacity:0}}
+@position-try --over{top:calc(var(--strip,56px) + 8px - var(--shiftY,0px));bottom:calc(anchor(top) + 8px);align-self:end}
+#aiMenu{inset-inline-end:anchor(end);min-width:180px;min-height:166px}
+#sug{left:anchor(left);right:anchor(right);min-height:calc(min(var(--n),4)*38px + 14px)}
 .sg{display:flex;align-items:center;gap:12px;min-height:38px;padding:4px 14px;border-radius:var(--r2);cursor:pointer}
 .sg i{font-style:normal;color:var(--dim);width:18px;text-align:center;flex:none}
 .sg span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -61,7 +67,8 @@ body.plainClock #clock{font-stretch:normal;font-variation-settings:normal;font-w
 #thumb img{width:34px;height:34px;object-fit:cover;border-radius:var(--r1);border:1px solid var(--line);display:block}
 /* a small round ✕ on a corner: 18 points to look at, 28 to press */
 #thumb button,.tile .x{position:absolute;top:-11px;right:-11px;width:28px;height:28px;padding:5px;border:0;border-radius:var(--round);background:var(--panel) content-box;color:inherit;font-size:var(--f1);line-height:18px;text-align:center;cursor:pointer}
-:is(#thumb button,.tile .x):hover{background-color:var(--bad);color:var(--bg)}
+:is(#thumb button,.tile .x):is(:hover,:active){background-color:var(--bad)!important;color:var(--bg)}
+:is(#thumb button,.tile .x):active{filter:brightness(.85)}
 
 /* ---------- the shortcuts, just under the browser's own bar ---------- */
 #tiles{position:fixed;top:0;left:50%;transform:translate(-50%,calc(var(--strip,56px) + 6px));max-width:92vw;z-index:5;display:flex;gap:2px;padding:6px 8px;overflow-x:auto;scrollbar-width:none;background:var(--glass);backdrop-filter:blur(10px);border-radius:var(--r3);transition:transform var(--t3) var(--ease)}
@@ -97,11 +104,13 @@ body.plainClock #clock{font-stretch:normal;font-variation-settings:normal;font-w
 #panel ::-webkit-color-swatch-wrapper{padding:0}
 #panel ::-webkit-color-swatch{border:0;border-radius:var(--r1)}
 #panel input[type=text]{width:150px}
+#panel input[type=text]:focus-visible{border-color:var(--accent)}
 /* (not as wide as the longest name, which changes when the fonts come; long names are smaller) */
 #panel .fontSel{width:190px}
 #panel .wide{font-size:.8em}
+#panel [type=checkbox]{order:1;accent-color:var(--accent)}
 #panel input[type=range]{height:28px;accent-color:var(--accent);cursor:pointer}
-#panel button:not(:disabled):hover,.file:hover{background:var(--hover)}
+#panel :is(button:not(:disabled),select):hover,.file:hover{background-color:var(--hover)}
 #themes,#scOld{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 #themes button.on{border-color:var(--accent);background:var(--soft)}
 #panel .file{justify-content:center;border-style:dashed;cursor:pointer}

@@ -155,7 +155,7 @@ if(!AI[S.aiDest]) S.aiDest=DEF.aiDest;
 let aiMode=false, aiImg=null, aiThumbURL=null;
 function updPh(){
   const to=AI[S.aiDest].name;
-  $('q').placeholder = aiImg ? (en()?`Image ready: press Enter, then Ctrl+V in ${to}`:`الصورة جاهزة: اضغط Enter ثم الصقها (Ctrl+V) في ${to}`)
+  $('q').placeholder = aiImg ? (en()?'Image ready: Enter, then Ctrl+V':'الصورة جاهزة: Enter ثم Ctrl+V')
     : aiMode ? (en()?'Ask ':'اسأل ')+to
     : (en()?'Search Google or type a URL':'ابحث في Google أو اكتب رابط');
 }
@@ -242,7 +242,7 @@ function renderSug(){
     d.onmousedown=e=>{ e.preventDefault(); go(it.t); };
     sug.appendChild(d);
   });
-  sug.hidden=false;
+  sug.style.setProperty('--n',sugItems.length); sug.hidden=false; sug.querySelector('.on')?.scrollIntoView({block:'nearest'});
 }
 async function updateSug(){
   const q=$('q').value.trim(), my=++sugSeq;
@@ -534,7 +534,7 @@ function fillPanel(){
 function setLang(later){
   $('panel').dir=en()?'ltr':'rtl'; updPh();
   const to=AI[S.aiDest].name; $('ai').textContent='✦ '+to; $('ai').title=en()?`Ask ${to} (Ctrl+Enter)`:`اسأل ${to} (Ctrl+Enter)`;
-  $('aiMore').title=en()?'Where the AI button goes':'وجهة زر الـ AI'; $('aiMore').setAttribute('aria-label',$('aiMore').title); showAiMenu(false);
+  $('aiMore').title=en()?'Where the AI button goes':'وجهة زر الـ AI'; $('aiMore').setAttribute('aria-label',$('aiMore').title); $('thumbX').title=en()?'Remove the picture':'إزالة الصورة'; showAiMenu(false);
   $('fontName').placeholder='Segoe UI'; $('gear').title=en()?'Customize':'تخصيص';
   document.title=en()?'New tab':'تبويب جديد';
   document.documentElement.lang=S.lang; document.documentElement.dir=en()?'ltr':'rtl'; tick(later);
