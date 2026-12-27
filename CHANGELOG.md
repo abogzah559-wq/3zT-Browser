@@ -42,6 +42,8 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
   download never lands in the file of the one before it; "Replace" in the save window replaces the old file.
 - Downloads of a private window stay in that window.
 - What a private window asks 3zT's own services for (suggestions, translation, ratings) goes out without your sign-ins.
+- What Chromium keeps for an extension (which of its lists are on, what it was allowed) is no longer lost now and then: the bar
+  and private windows wrote into the same file.
 - Downloader: a video that does not say its length is kept; of a link with several videos the first is taken; a connection
   that is gone for a while is waited for; saving to another disk does not hold the browser up; "Cancel" takes at the first
   press; "Paste" works; a failure is explained by its own reason.
