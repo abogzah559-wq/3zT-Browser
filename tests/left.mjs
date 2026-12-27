@@ -1,65 +1,26 @@
-// What stays in memory when a long session is over, process by process, and what lets go of it (Windows CI).
-//
-//   node tests/left.mjs <3zt | blank | chrome> <folder: see tests/measure.mjs>
-//
-// The session of tests/soak.mjs, TIMES rounds of it (default 3) or MINUTES long, in 3zT, in Electron with nothing of ours or in Chrome.
-// Read at the start and two minutes after everything was closed: each process, what is open, what Chromium itself says it
-// keeps (its memory-infra report) and, of 3zT, all that JavaScript holds in the main process and in the bar.
-// FLUSH: names of the ways to give memory back that are then tried, one after the other (tests/lib/probe/main.js).
-// SWITCHES: for Chromium's start. FEATURES_ON, FEATURES_OFF: names of its features. PROFILE: clean or heavy. Writes tests/out/left-….json
-import fs from 'node:fs';
-import { createRequire } from 'node:module';
-import path from 'node:path';
-import { OUT, sleep, profileDir, connect } from './lib/browser.mjs';
-import { makeProfile } from './lib/profiles.mjs';
-import { startSite } from './lib/site.mjs';
-import { sidesOf, probe } from './lib/sides.mjs';
-import { open3zt, openBlank, openChrome, round } from './lib/session.mjs';
-import { summary, grown } from './lib/heap.mjs';
-import { keeps } from './lib/keeps.mjs';
-
-const [what, folder] = process.argv.slice(2), TIMES = +process.env.TIMES || 3, MINUTES = +process.env.MINUTES || 0, KIND = process.env.PROFILE || 'clean', QUICK = +process.env.QUICK || 1, NAME = process.env.NAME || `${what}-${KIND}`;
-const [side] = sidesOf([folder]), site = await startSite(), dir = path.join(profileDir(), 'left'), args = (process.env.SWITCHES || '').split(' ').filter(Boolean);
-const chrome = process.env.CHROME || [`${process.env.ProgramFiles}/Google/Chrome/Application/chrome.exe`, '/usr/bin/google-chrome'].find(f => fs.existsSync(f));
-await makeProfile(what === 'chrome' ? 'clean' : KIND, { dir, active: KIND === 'heavy' ? site.url + '/p0' : '', settings: { dlAsk: false } });
-// (in the empty Electron the extensions run as well: as 3zT makes them ready, or they stop at the first thing of Chrome's that Electron does not have)
-if (what === 'blank' && KIND === 'heavy') {
-  const at = path.join(side.dir, 'src'), { patch } = createRequire(import.meta.url)(path.join(at, 'ext-import.js')), shim = fs.readFileSync(path.join(at, 'ext-shim.js'), 'utf8'), kept = path.join(dir, 'webstore');
-  for (const id of fs.readdirSync(kept)) for (const v of fs.readdirSync(path.join(kept, id))) patch(path.join(kept, id, v), shim, { store: true });
+// For one run: (MODE=sleep) the slow press in the task manager again and again, and what was under the mouse; (MODE=pages) a page
+// of this computer opened thousands of times, and what is said when it does not open
+import http from 'node:http'; import { launch, sleep, poll, connect, freshProfile } from './lib/browser.mjs'; import { sidesOf } from './lib/sides.mjs';
+const [side] = sidesOf([process.env.OLD ? 'base' : '.']), end = Date.now() + (+process.env.MIN || 11) * 60000, FLAGS = { bookmarksImported: true, favImported: true, ntpImported: true };
+if (process.env.MODE === 'sleep') {
+  const profile = freshProfile({ 'settings.json': { lang: 'ar', memorySaverMin: 0, ...FLAGS } }), b = launch({ ...side.probe, port: 9481, profile, env: { ...side.probe.env, TZT_E2E: '1' } }); await b.firstPage(); await sleep(3000); const bar = await b.toolbar();
+  const mouse = (c, type, x, y) => c.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }), S = async f => JSON.parse(await bar.ev(`JSON.stringify(${f})`)); let all = 0, lost = 0;
+  while (Date.now() < end) {
+    all++; await b.go('data:text/html,<title>quiet</title>quiet'); await sleep(1500); await b.go('3zt://tasks'); const c = await connect(await b.find('tasks.html')); await sleep(1500);
+    const button = `document.querySelector('#rows [data-sleep]')`; await poll(() => c.ev(`!!${button}`), 10000);
+    await c.ev(`window.told = []; for (const t of ['mousedown', 'mouseup', 'click']) addEventListener(t, e => told.push(t + ' ' + (e.target.dataset.sleep ? 'button ' + e.target.dataset.sleep : e.target.tagName + '.' + e.target.className) + ' ' + Math.round(performance.now())), true); new MutationObserver(() => told.push('drawn ' + Math.round(performance.now()) + ' ' + [...document.querySelectorAll('#rows tr')].map(r => (r.querySelector('[data-sleep]') || { dataset: {} }).dataset.sleep || '-').join())).observe(document.getElementById('rows'), { childList: true }); 1`);
+    const before = await S(`S.tabs.map(t => [t.id, t.url.slice(0, 20), t.discarded, t.id === S.activeId])`), [x, y] = await c.ev(`(r => JSON.stringify([r.x + r.width / 2, r.y + r.height / 2]))((e => { e.scrollIntoView({ block: 'center' }); told.push('asked ' + Math.round(performance.now())); return e.getBoundingClientRect(); })(${button}))`).then(JSON.parse);
+    await c.ev(`document.querySelectorAll('#sleep .zz').length`); await mouse(c, 'mouseMoved', x, y); await mouse(c, 'mousePressed', x, y); await sleep(2200); await mouse(c, 'mouseReleased', x, y);
+    const n = await poll(() => bar.ev(`S.tabs.filter(t => t.discarded).length`), 4000, 100); if (!(n > 0)) { lost++; console.log(`RESULT lost ${all}: ${JSON.stringify(before)}; ${await c.ev('told.join("; ")')}; at ${x},${y}; now ${await bar.ev(`JSON.stringify(S.tabs.map(t => [t.id, t.discarded]))`)}`); }
+    c.close(); await bar.ev(`S.tabs.slice(1).forEach(t => ui.send('tab', 'close', t.id)), 1`); await sleep(800); await b.go('about:blank'); await sleep(300);
+  }
+  console.log(`RESULT the slow press: ${lost} of ${all} lost`); process.exit(0);
 }
-const o = { args, first: [site.url + '/p0'], launch: { profile: dir, log: `left-${NAME}.log` }, env: /clear/.test(process.env.FLUSH || '') ? { TZT_PROBE_CLEAR: '1' } : {} }, app = what === '3zt' ? await open3zt(side, o) : what === 'blank' ? await openBlank(side, o) : await openChrome(chrome, o);
-const MB = v => Math.round(v / 104857.6) / 10;
-
-const kinds = l => l.reduce((o, p) => { o[p.kind] = Math.round(10 * ((o[p.kind] || 0) + p.mb)) / 10; return o; }, {}), sum = l => Math.round(l.reduce((a, p) => a + p.mb, 0));
-async function read(name, deep = true) {
-  const l = (await app.memory()).filter(p => p.kind !== 'Tracing'), r =   // (that one is started by the report itself)
-     { name, total: sum(l), kinds: kinds(l), processes: l };
-  if (deep) r.chromium = await keeps().catch(e => ({ error: e.message }));
-  r.open = (await app.ids()).length; if (what === '3zt') r.alive = await probe('alive');
-  console.log(name, r.total + ' MB', r.open + ' open', JSON.stringify(r.kinds), r.alive ? JSON.stringify(r.alive) : ''); return r;
+const srv = http.createServer((q, r) => { r.setHeader('Content-Type', 'text/html'); r.end('<!doctype html><title>there</title><p id="bar">a page</p>'); }); srv.keepAliveTimeout = 200; await new Promise(d => srv.listen(0, '127.0.0.1', d));
+const b = launch({ ...side.probe, port: 9481, profile: freshProfile({ 'settings.json': { lang: 'en', memorySaverMin: 0, ...FLAGS } }), env: { ...side.probe.env, TZT_E2E: '1' }, args: [...side.probe.args, '--no-proxy-server', `--host-resolver-rules=MAP *.test 127.0.0.1:${srv.address().port}`] }); await b.firstPage(); await sleep(3000);
+let all = 0, bad = 0; const bar = await b.toolbar(), go = u => bar.ev(`ui.send('tab', 'go', { text: '${u}' }), 1`); await go('http://a0.first.test/'); await sleep(1500); const c = await connect(await b.find('a0.first.test')); let open = c;
+while (Date.now() < end) {
+  all++; const host = `a${all}.p${all}.test`; await go(`http://${host}/`); const st = await poll(async () => { const v = await open.ev(`location.host === '${host}' && document.readyState === 'complete' ? 'there' : location.protocol === 'chrome-error:' && document.body && document.body.innerText.includes('${host}') ? 'NOT ' + document.body.innerText.replace(/\\s+/g, ' ').slice(0, 300) : ''`).catch(() => ''); return v || null; }, 15000, 15);
+  if (st !== 'there') { bad++; console.log(`RESULT ${new Date().toISOString()} ${all}: ${st}`); if (!st) { open = await connect(await b.find(host)).catch(() => open); } }
 }
-async function bar(file) {   // everything the toolbar's JavaScript holds
-  const f = fs.openSync(file, 'w'), on = m => { if (m.method === 'HeapProfiler.addHeapSnapshotChunk') fs.writeSync(f, m.params.chunk); }; app.bar.on(on);
-  await app.bar.send('HeapProfiler.enable'); await app.bar.send('HeapProfiler.takeHeapSnapshot', { reportProgress: false }, 120000); await sleep(1000); app.bar.off(on); await app.bar.send('HeapProfiler.disable'); fs.closeSync(f); return file;
-}
-const shots = async when => what !== '3zt' ? null : { main: (await probe('heap&file=' + encodeURIComponent(path.join(OUT, `${NAME}-main-${when}.heapsnapshot`)), 120000)).file, bar: await bar(path.join(OUT, `${NAME}-bar-${when}.heapsnapshot`)) };
-
-const all = [], st = { at: 0, round: 0, left: [], still: [], woken: 0 };
-await sleep(70000 / QUICK); all.push(await read('start')); const s0 = process.env.HEAP ? await shots('start') : null; await sleep(5000);
-const begun = Date.now(), over = () => MINUTES > 0 && Date.now() - begun > MINUTES * 60000;
-for (let i = 0; MINUTES ? !over() : i < TIMES; i++) { await round(app, site, st, { over, quick: QUICK }); all.push(await read(`round ${i + 1}`, false)); }
-for (let i = 0; i < 5; i++) { const l = (await app.ids()).slice(1); if (!l.length) break; for (const x of l) await app.close(x); await sleep(3000); }
-await sleep(120000 / QUICK); all.push(await read('closed'));
-for (const how of (process.env.FLUSH || '').split(',').filter(Boolean)) {
-  let r;
-  if (/critical|moderate/.test(how)) { const c = await connect((await app.br.targets()).find(t => t.type === 'page')); r = await c.send('Memory.simulatePressureNotification', { level: how }); c.close(); } else r = await probe('flush&how=' + how);
-  console.log('flush', JSON.stringify(r)); await sleep(30000 / QUICK); all.push(await read('after ' + how));
-}
-if (process.env.LATER) { await sleep(+process.env.LATER * 1000); all.push(await read('later')); }
-if (s0) {
-  const s1 = await shots('end'); for (const k of ['main', 'bar']) { const a = summary(s0[k]), b = summary(s1[k]), g = grown(a, b); all.push({ name: 'heap ' + k, start: a.total, end: b.total, grown: g }); console.log(`JavaScript, ${k}: ${MB(a.total)} -> ${MB(b.total)} MB`); for (const x of g.slice(0, 25)) console.log(`  ${(x.size / 1024).toFixed(0)} KB, ${x.count} more: ${x.name}  <- ${x.held}`); }
-}
-fs.writeFileSync(path.join(OUT, `left-${NAME}.json`), JSON.stringify({ what, KIND, args, still: st.still, woken: st.woken, all }, null, 1));
-const [a, b] = ['start', 'closed'].map(n => all.find(x => x.name === n)), names = [...new Set([...Object.keys(a.kinds), ...Object.keys(b.kinds)])];
-console.log(`\n| ${app.name} (${KIND}) | start | closed | more |\n|---|---|---|---|\n` + [...names.map(n => [n, a.kinds[n] || 0, b.kinds[n] || 0]), ['all', a.total, b.total]].map(([n, x, y]) => `| ${n} | ${x} | ${y} | ${Math.round(10 * (y - x)) / 10} |`).join('\n'));
-if (app.bar) app.bar.close(); await app.br.quit(); site.stop(); process.exit(0);
+console.log(`RESULT pages: ${bad} of ${all} did not open`); process.exit(0);
