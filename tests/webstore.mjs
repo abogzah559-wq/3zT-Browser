@@ -106,6 +106,15 @@ await sleep(1000); ok('every one has its folder and one version in it', list(pat
   const d = await own(many), k = await d.ev(`chrome.storage.sync.set({ k7: 'y'.repeat(9) }).then(() => chrome.storage.sync.get(null)).then(x => Object.keys(x).length + ' ' + x.k7, e => e.message)`); ok('one that saved more than fits keeps all of it, and can save', k === (before ? '30' : '1') + ' yyyyyyyyy', k); d.close();
   if (before) ok('it is still pinned to the bar', (await bar.ev('S.pinned.map(x => x.id).join()')) === K.id);
 }
+/* the settings are not whole at one start: what the extensions saved since is still what they find, then and afterwards */
+{
+  await stop(); const at = path.join(dir, 'settings.json'), whole = fs.readFileSync(at), seen = []; fs.writeFileSync(at, whole.subarray(0, 40));
+  for (const back of [null, whole]) {
+    if (back) { await stop(); fs.writeFileSync(at, back); } await start(app); const c = await own(K), d = await own(many);
+    seen.push(await until(() => c.ev(`chrome.storage.sync.get('colour').then(x => x.colour)`), 8000), await until(() => d.ev(`chrome.storage.sync.get('k7').then(x => x.k7)`), 8000)); c.close(); d.close();
+  }
+  ok('settings.json damaged at one start: `sync` has what was saved last', seen.join() === 'blue,yyyyyyyyy,blue,yyyyyyyyy', seen.join());
+}
 
 /* ---------- the store's page ---------- */
 {

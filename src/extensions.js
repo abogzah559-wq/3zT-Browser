@@ -167,6 +167,7 @@ async function splitStorage() {
   let ids = []; try { ids = fs.readdirSync(local); } catch (e) {}
   for (const id of ids) {
     const from = path.join(local, id), to = path.join(sync, id), all = Object.entries(readExtStorage(from));
+    if (settings.lost && Object.keys(readExtStorage(to)).length) continue;   // (it was done before: only the note of it is gone)
     if (all.length > 400 || Buffer.byteLength(JSON.stringify(all)) > 80000 || Object.keys(readExtStorage(to)).length) { stay.push(id); continue; }
     await EXT.rmDir(to); await EXT.copyDir(from, to, 'LOCK').catch(() => { stay.push(id); return EXT.rmDir(to); });
   }
