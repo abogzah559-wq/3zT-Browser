@@ -183,8 +183,10 @@ async function ai() {
   await click(c, '#aiMore'); await c.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 30, y: 300, button: 'left', clickCount: 1 }); await c.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 30, y: 300, button: 'left', clickCount: 1 }); await sleep(150);
   ok('a click elsewhere closes it', !(await st())[0]);
   for (const lang of LANGS) { await c.ev(`$('lang').value = '${lang}', $('lang').onchange({ target: $('lang') }), 1`); await sleep(500); await click(c, '#aiMore');
-    const r = JSON.parse(await c.ev(`(f => JSON.stringify([f('aiMenu'), f('search'), f('aiBox'), f('q'), $('q').placeholder]))(id => { const r = $(id).getBoundingClientRect(); return [r.left, r.right, r.top, r.bottom]; })`)), side = lang === 'ar' ? 0 : 1;
-    ok(`${lang}: the button and its list are at the end of the box`, Math.abs(r[0][side] - r[1][side]) < 2 && Math.abs(r[2][side] - r[1][side]) < 12 && r[0][2] >= r[1][3], JSON.stringify(r));
+    const r = JSON.parse(await c.ev(`(f => JSON.stringify([f('aiMenu'), f('search'), f('aiBox'), f('q'), innerHeight, $('q').placeholder]))(id => { const r = $(id).getBoundingClientRect(); return [r.left, r.right, r.top, r.bottom]; })`)), side = lang === 'ar' ? 0 : 1;
+    ok(`${lang}: the button and its list are at the end of the box`, Math.abs(r[0][side] - r[1][side]) < 2 && Math.abs(r[2][side] - r[1][side]) < 12, JSON.stringify(r));
+    // (under the box; over it only where the window ends too soon)
+    const [[, , top, end], [, , over, under], , , room] = r; ok('  and all of the list is in the window', top >= 0 && end <= room && (room - under >= end - top + 16 ? top >= under : end <= over), `${top} to ${end}, the box ${over} to ${under}, the window ${room}`);
     if (lang === 'en') await shot(c, 'looks-ai-en'); await press(c, 'Escape'); }
   const text = 'كم عمر الشمس? a&b', q = encodeURIComponent(text), WANT = { chatgpt: ['https://chatgpt.com/', 'https://chatgpt.com/?q=' + q], gemini: ['https://gemini.google.com/app', 'https://gemini.google.com/app'], google: ['https://www.google.com/ai', 'https://www.google.com/search?udm=50&q=' + q], grok: ['https://grok.com/', 'https://grok.com/?q=' + q] };
   for (const [dest, [empty, full]] of Object.entries(WANT)) {

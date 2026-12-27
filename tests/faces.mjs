@@ -31,7 +31,7 @@ for (const lang of LANGS) {
       if (!c) { ok(`${lang}: ${name}`, false, 'it did not open'); continue; }
       if (where.startsWith('toolbar')) await c.send('Emulation.setDefaultBackgroundColorOverride', { color: { r: 70, g: 74, b: 84, a: 1 } });
       const r = await c.send('Page.captureScreenshot', { format: 'png' });
-      if (r.result) fs.writeFileSync(path.join(dir, `${String(n).padStart(2, '0')} ${name} ${lang}.png`), Buffer.from(r.result.data, 'base64'));
+      if (r.result) fs.writeFileSync(path.join(dir, `${String(n).padStart(3, '0')} ${name.replace(/[<>:"/\\|?*]+/g, '')} ${lang}.png`), Buffer.from(r.result.data, 'base64'));
       if (where.startsWith('toolbar')) await c.send('Emulation.setDefaultBackgroundColorOverride', {});
       // the same at every size of the window and every scale of the display; each fault once, with where it was seen first
       const faults = new Map(); if (AXE && !SHOTS) await c.ev(AXE + ';1');
