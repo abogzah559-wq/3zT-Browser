@@ -3,8 +3,9 @@
    the worker, as Chrome's own events do). It follows ext-shim.js in the same file (ext-import.js). */
 (function () {
   var c = globalThis.chrome, KEY = '__tztNav'; if (!c || !c.runtime || !c.runtime.id || globalThis[KEY]) return;
-  // where this frame is among the frames of its page: [2, 0] is the first one in the third one
-  var place = function () { for (var at = [], w = self, i; w !== w.parent; w = w.parent) { for (i = 0; w.parent[i] !== w;) i++; at.unshift(i); } return at; };
+  // where this frame is among the frames of its page: [2, 0] is the first one in the third one (one in a shadow tree is not
+  // among them, and comes after them all)
+  var place = function () { for (var at = [], w = self, i; w !== w.parent; w = w.parent) { for (i = 0; i < w.parent.length && w.parent[i] !== w;) i++; at.unshift(i); } return at; };
   globalThis[KEY] = place;
   if (!c.tabs) {   // in a page
     var tell = function (what) { var m = { url: location.href, at: place() }; m[KEY] = what; try { c.runtime.sendMessage(m).catch(function () {}); } catch (e) {} }, was = location.href;   // (the extension may be gone)

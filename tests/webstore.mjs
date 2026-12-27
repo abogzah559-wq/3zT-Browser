@@ -45,7 +45,7 @@ const srv = await serve((q, r) => {
   const u = new URL(q.url, 'https://' + q.headers.host); let b = ''; q.on('data', d => { b += d; }).on('end', () => {
     if (u.hostname === 'update.googleapis.com') return r.end(")]}'\n" + JSON.stringify({ response: { app: JSON.parse(b).request.app.map(a => (updates[a.appid] ? { appid: a.appid, status: 'ok', updatecheck: updates[a.appid] } : { appid: a.appid, status: 'error-unknownApplication' })) } }));
     const file = files[u.hostname === 'clients2.google.com' ? new URLSearchParams(u.searchParams.get('x')).get('id') : u.pathname.slice(1)]; if (file) return r.end(file);
-    r.setHeader('Content-Type', 'text/html'); if (/^\/follow/.test(u.pathname)) return r.end({ '/follow': '<title>follow</title><iframe src="/follow/in"></iframe><script>onload = () => setTimeout(() => { history.pushState({}, "", "/follow/next"); location.hash = "part"; }, 500)</script>', '/follow/in': '<iframe src="https://deep.site.test/follow/deep"></iframe>' }[u.pathname] || 'deep');
+    r.setHeader('Content-Type', 'text/html'); if (/^\/follow/.test(u.pathname)) return r.end({ '/follow': '<title>follow</title><iframe src="/follow/in"></iframe><script>onload = () => setTimeout(() => { history.pushState({}, "", "/follow/next"); location.hash = "part"; }, 500)</script>', '/follow/in': '<iframe src="https://deep.site.test/follow/deep"></iframe>', '/follow/shadow': '<title>shadow</title><script>onload = () => { const a = document.body.appendChild(document.createElement("div")).attachShadow({ mode: "open" }); for (const x of [{ src: "/follow/leaf" }, {}, { srcdoc: "text" }]) a.append(Object.assign(document.createElement("iframe"), x)); }</script>' }[u.pathname] || 'deep');
     r.end(u.hostname === 'news.test' ? `<title>news</title><iframe src="${STORE}.site.test/?id=${K.id}&alone"></iframe><iframe src="${STORE}/?id=${K.id}&alone"></iframe>` : SHOP);
   });
 });
@@ -144,6 +144,7 @@ await sleep(1000); ok('every one has its folder and one version in it', list(pat
   ok('only of the addresses it asked for, and its own messages have nothing in between', !has1('of another site') && !has1('a message that is not for it') && !l.some(x => /deep/.test(x)), l.join(' | '));
   const all = await o.ev(`chrome.runtime.sendMessage('frames').then(l => l.join(' | '))`); ok('and it can ask for every frame of a page, with the one around it', all === '/follow/deep in /follow/in | /follow/in in /follow/next#part | /follow/next#part in no parent', all);
   await o.ev(`chrome.tabs.create({ url: 'https://news.test/follow/in' }), 1`, true); ok('its page opens another one in a tab', !!await b.find(u => u === 'https://news.test/follow/in', 20)); o.close(); d.close();
+  const s = await visit('https://news.test/follow/shadow', u => u.startsWith('https://news.test/follow/shadow')); await sleep(1500); const alive = await Promise.race([s.ev(`document.querySelector('div').shadowRoot.querySelectorAll('iframe').length`), sleep(8000)]); ok('a page with frames in a shadow tree goes on', alive === 3, String(alive)); s.close();
 }
 /* the ✕ in the bar's list */
 {
