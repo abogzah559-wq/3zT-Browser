@@ -504,8 +504,8 @@ function doors(tab, wc) {
     else if (!webOpen && d.isMainFrame && !isInternal(d.url)) { d.preventDefault(); loadInto(tab, d.url); }
   });
   wc.setWindowOpenHandler(d => {
-    const g = tab.gesture, by = g && Date.now() - g.t < 4000 ? g : null; if (DISK.beside(wc, d, by)) return { action: 'deny' };
-    const url = DISK.open(d.url, wc, by);   // (none: a page of ours opens for nobody else)
+    if (DISK.beside(wc, d)) return { action: 'deny' };
+    const url = DISK.open(d.url, wc);   // (none: a page of ours opens for nobody else)
     if (url !== d.url) { if (url) tab.win.createTab(url, { after: tab.id }); return { action: 'deny' }; }
     if (isExternalUrl(d.url)) { openExternalAsk(tab, d.url); return { action: 'deny' }; }
     const pop = popupCheck(tab, d);
@@ -1638,7 +1638,7 @@ function setupIpc() {
     if (x !== w) { if (x.win.isMinimized()) x.win.restore(); x.win.focus(); }
   });
   // the link a click was on, with what is inside links too (src/preload-newtab.js): pop-up blocking
-  ipcMain.on('pop:gesture', (e, href) => { const t = tabOfWc(e.sender) || SMALL.of(e.sender); if (t) t.gesture = { href: String(href || '').slice(0, 2048), t: Date.now(), frame: e.senderFrame }; });
+  ipcMain.on('pop:gesture', (e, href) => { const t = tabOfWc(e.sender) || SMALL.of(e.sender); if (t) t.gesture = { href: String(href || '').slice(0, 2048), t: Date.now() }; });
   ipcMain.on('pip:back', e => { const w = uiWin(e); const t = w && w.active(); if (t && t.pip && pip) pip.exit({ focus: true }); });
   // the bar's page is there (again, after its process ended): the site's colour, the state, and what waits for an answer
   ipcMain.on('ui:ready', e => {

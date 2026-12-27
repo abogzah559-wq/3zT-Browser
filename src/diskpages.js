@@ -9,7 +9,7 @@
  *   Only 3zT itself opens 3zT's own pages (they are files too).
  * A website's own requests are not looked at here (requests.js), and those for our own files do not even get that far.
  */
-const { app } = require('electron');
+const { app, ipcMain } = require('electron');
 const { createHmac, randomUUID } = require('crypto');
 const fs = require('fs');
 const { fileURLToPath, pathToFileURL } = require('url');
@@ -35,8 +35,10 @@ function real(url) {
 }
 
 const DISK = /^(file|ztl):/i;
-/* the page a frame belongs to: an empty one, and one that its page wrote, are part of the page around them, but for one a website emptied */
-const EMPTY = /^(about:|$)/, pageOf = f => { while (f.parent && EMPTY.test(f.url) && !/^http/.test(f.origin)) f = f.parent; return /^http/.test(f.origin) ? f.origin : f.url; };
+/* the page a frame belongs to: an empty one, and one that its page wrote, are part of the page around them. One that a website emptied is
+   not: it has that website's origin, or none (and then only `srcdoc` is sure to be of the page around it) */
+const EMPTY = /^(about:|$)/, part = f => f.origin === 'null' ? f.url === 'about:srcdoc' : EMPTY.test(f.url) && !/^http/.test(f.origin);
+const pageOf = f => { while (f.parent && part(f)) f = f.parent; return /^http/.test(f.origin) ? f.origin : f.url; };
 /* a request of such a page, or for a file: what becomes of it. (What is to be in a frame is asked for by the page around it: who
    sent the frame there was looked at before, below. A frame with `sandbox` has no origin, and goes by its address) */
 function request({ url, resourceType: type, frame }) {
@@ -79,18 +81,23 @@ const open = (url, from) => {
 const host = x => new URL(x).host, given = url => host(under(real(url))) === host(url);
 /* the same for a window of this page. Which of its frames wants it is not known there, and a file's page asks for the files beside it under
    its own name, which a website in a frame may have learned. So with anything on the page that is not from the disk it is
-   the link that was pressed, and no other (g: what was pressed last, and where; preload-newtab.js) */
+   what such a page has just said itself that it opens (preload-newtab.js), and nothing else */
 const alone = wc => wc.mainFrame.framesInSubtree.every(f => /^(file|ztl|chrome-extension):/i.test(f.origin === 'null' ? f.url : f.origin));
-const pressed = (url, g) => !!g && !!g.frame && !g.frame.isDestroyed() && DISK.test(pageOf(g.frame)) && g.href === url.slice(0, 2048);
-function wanted(url, wc, g) {
+const bare = url => url.replace(/[?#].*/s, '').slice(0, 4096); let said = [];
+ipcMain.on('disk:opens', (e, url) => {
+  const t = Date.now(); e.returnValue = null; said = said.filter(x => t - x.t < 4000).slice(-50);
+  if (e.senderFrame && DISK.test(pageOf(e.senderFrame))) said.push({ wc: e.sender.id, url: bare(String(url)), t });
+});
+const told = (url, wc) => said.some(x => x.wc === wc.id && x.url === bare(url) && Date.now() - x.t < 4000);
+function wanted(url, wc) {
   if (!/^ztl:/i.test(url)) return open(url, wc.getURL());
   const from = wc.mainFrame.framesInSubtree.find(f => /^ztl:/i.test(f.url) && host(f.url) === host(url));
-  return given(url) || from && (alone(wc) || pressed(url, g)) ? open(url, from ? from.url : wc.getURL()) : '';
+  return given(url) || from && (alone(wc) || told(url, wc)) ? open(url, from ? from.url : wc.getURL()) : '';
 }
 /* a link of such a page for the frame beside it, as in a manual with its table of contents. Chromium lets frames that are not
    each other's send each other somewhere for `file:` alone, and asks for a new window: the page around them does it */
-function beside(wc, { url, frameName, postBody }, g) {
-  if (!frameName || postBody || !/^(ztl|https?):/i.test(url) || !DISK.test(wc.getURL()) || !wanted(url, wc, g) || !alone(wc) && !pressed(url, g)) return false;
+function beside(wc, { url, frameName, postBody }) {
+  if (!frameName || postBody || !/^(ztl|https?):/i.test(url) || !DISK.test(wc.getURL()) || !wanted(url, wc) || !alone(wc) && !told(url, wc)) return false;
   const f = wc.mainFrame.framesInSubtree.find(f => f.name === frameName && f.parent && DISK.test(pageOf(f.parent))); if (!f) return false;
   f.parent.executeJavaScript(`self[${f.parent.frames.indexOf(f)}].location.href = ${JSON.stringify(url)}`).catch(() => {}); return true;
 }
