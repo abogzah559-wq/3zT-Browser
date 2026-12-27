@@ -35,6 +35,8 @@ async function judge(o) {
   for (const e of all) { const n = [...e.childNodes].find(n => n.nodeType === 3 && n.data.trim()); if (!n || css(e).webkitLineClamp !== 'none') continue; RANGE.selectNodeContents(n); const r = RANGE.getBoundingClientRect(); for (let p = e; p && p !== document.body; p = p.parentElement) { const s = css(p).overflowY, q = box(p); if (/auto|scroll/.test(s)) break; if (/hidden|clip/.test(s) && (r.bottom > q.bottom + 4 || r.top < q.top - 4)) { faults.push(`cut ${say(e)} by the edge of ${say(p).slice(0, 12)}`); break; } } }
   if (document.documentElement.scrollWidth > W + 1) faults.push(`out the page is ${document.documentElement.scrollWidth} wide in ${W}`);
 
+  for (const e of all) if (/auto|scroll/.test(css(e).overflowY) && css(e).scrollbarWidth !== 'none' && e.offsetWidth - e.clientWidth > 7 && e.scrollHeight <= e.clientHeight) faults.push(`out ${say(e).slice(0, 16)} has a scroll bar and nothing to scroll`);
+
   // what is pressed
   const press = all.filter(e => e.matches('button,a[href],input:not([type=hidden]),select,textarea,[role=button],[role=menuitem],[role=tab],summary') && !(e.disabled && e.matches('input')));
   for (const e of press) if (e.matches('button') && css(e).overflowY === 'visible' && e.scrollHeight > e.clientHeight + 1 && e.textContent.trim()) faults.push(`cut ${say(e)} is ${e.scrollHeight} high in ${e.clientHeight}`);
