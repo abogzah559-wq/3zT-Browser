@@ -133,7 +133,7 @@ electron.shell.openExternal = async url => { asked.push('external ' + url); };
 let cover;
 const ms = v => Math.max(0, v / 1e6 - 10);   // (the timer itself runs every 10 ms)
 const DO = {
-  read: async () => ({ ...c, started: T0, preloadBytes, for: Date.now() - c.at, loop: { p50: ms(loop.percentile(50)), p99: ms(loop.percentile(99)), max: ms(loop.max) }, heap: v8.getHeapStatistics().used_heap_size, processes: app.getAppMetrics().map(p => ({ pid: p.pid, type: p.type, name: p.name || p.serviceName || '', privateKB: p.memory.privateBytes, workingSetKB: p.memory.workingSetSize })), pages: await pages() }),
+  read: async () => ({ ...c, started: T0, preloadBytes, for: Date.now() - c.at, loop: { p50: ms(loop.percentile(50)), p99: ms(loop.percentile(99)), max: ms(loop.max) }, heap: v8.getHeapStatistics().used_heap_size, room: v8.getHeapStatistics().total_physical_size, young: v8.getHeapSpaceStatistics().find(s => s.space_name === 'new_space').physical_space_size, processes: app.getAppMetrics().map(p => ({ pid: p.pid, type: p.type, name: p.name || p.serviceName || '', privateKB: p.memory.privateBytes, workingSetKB: p.memory.workingSetSize })), pages: await pages() }),
   reset: async () => { reset(); await pages(true); return {}; },
   // everything that is listened to for as long as the browser runs, and what is open
   listeners: () => {
