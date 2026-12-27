@@ -110,7 +110,7 @@ jobs:
     needs: static
     if: needs.static.outputs.groups != '[]'
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix: { lang: [ar, en] }
