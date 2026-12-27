@@ -1,17 +1,20 @@
-// For one run: new tabs opened one after the other on a busy computer, while the engine is told every EVERY ms that memory is short.
-// Has each of them the look that was chosen? (EVERY=0: it is not told)
-import { spawn } from 'node:child_process'; import os from 'node:os'; import fs from 'node:fs'; import path from 'node:path';
-import { OUT, sleep, poll, freshProfile, launch, connect } from './lib/browser.mjs'; import { sidesOf } from './lib/sides.mjs';
-const [side] = sidesOf([process.env.OLD ? 'base' : process.argv[3]]), every = +process.env.EVERY || 0, N = +process.env.N || 300;
-freshProfile({ 'settings.json': { restoreTabs: false, lang: 'en' } }); const b = launch({ ...side.plain, port: 9478, log: 'look.log' }); const bar = await connect(await b.find('ui/toolbar.html')); await sleep(4000);
-const S = k => bar.ev(`JSON.stringify(S.${k})`).then(JSON.parse), c = await connect(await b.find('newtab.html')); await c.ev(`S.clock = 123, S.mine = [{ title: 'my own', url: 'http://127.0.0.1:9/mine' }], apply(), S.clock`); if (process.env.MORE) { await bar.ev(`ui.send('tab', 'new'), 1`); await sleep(1500); await bar.ev(`ui.send('tab', 'activate', S.tabs[0].id), 1`); }   // (a second one stays open)
-const busy = Array.from({ length: 2 * os.cpus().length }, () => spawn(process.execPath, ['-e', 'for (;;);'], { stdio: 'ignore' })); if (!process.env.HARD) for (const p of busy) try { os.setPriority(p.pid, 19); } catch (e) {}
-const known = new Set((await b.targets()).map(t => t.id)); let bad = 0, n = 0, last = 0, told = 0; const what = []; await sleep(1000); const sig = await connect(await b.find('ui/toolbar.html'));
-let on = true; const loop = (async () => { while (on && every) { await sig.send('Memory.simulatePressureNotification', { level: 'moderate' }).catch(() => {}); told++; last = Date.now(); await sleep(every); } })();
-for (; n < N; n++) { const began = Date.now(); await bar.ev(`ui.send('tab', 'new'), 1`); const t = await poll(async () => (await b.targets()).find(t => t.url.includes('newtab.html') && !known.has(t.id)), 10000, 30); if (!t) { bad++; what.push([n, 'no page']); continue; } known.add(t.id); const p = await connect(t);
-  const seen = Date.now(), steps = []; const r = await poll(async () => { const v = await p.ev(`JSON.stringify([document.readyState, typeof S === 'undefined' ? 'no S' : S.clock + '/' + S.mine.length])`), at = Date.now() - seen; if (v !== steps.at(-1)?.[1]) steps.push([at, v]); const [s, x] = JSON.parse(v || '[]'); return s === 'complete' && x; }, 8000, 30);
-  if (r !== '123/1') { bad++; const c2 = await connect((await b.targets()).find(x => x.id === t.id)), now = await c2.ev(`JSON.stringify([document.readyState, typeof S === 'undefined' ? 'no S' : S.clock + '/' + S.mine.length, Math.round(performance.now()), [...document.images].filter(i => !i.complete).map(i => i.src.slice(0, 90)), performance.getEntriesByType('navigation').map(e => [e.responseEnd, e.domInteractive, e.domComplete].map(Math.round)), (localStorage.getItem('ntp') || 'NOTHING').slice(0, 40)])`); c2.close();
-    console.log(fs.readFileSync(path.join(OUT, 'look.log'), 'utf8').split('\n').filter(l => /\[stuck\]/.test(l)).slice(-40).filter((l, i, a) => !i || i === a.length - 1 || i % 6 === 0).map(l => 'LOG ' + l.slice(0, 900)).join('\n'));
-    console.log('BAD ' + JSON.stringify([n, r, 'connected after ' + (seen - began), steps, 'a second connection: ', now])); }
-  p.close(); const id = await S('activeId'); await bar.ev(`ui.send('tab', 'close', ${id}), 1`); await sleep(100); }
-on = false; await loop; for (const p of busy) p.kill(); console.log(`told every ${every} ms, ${told} times: ${bad} of ${n} had not the look`); fs.writeFileSync(path.join(OUT, 'left-look.json'), JSON.stringify({ every, told, bad, n }, null, 1)); c.close(); await b.quit(); process.exit(0);
+// For one run: a page opened and closed again and again on a very busy computer. How long until its own script answers?
+//   3zt: our new tab page; blank: Electron with nothing of ours, and a page of one line
+import { spawn } from 'node:child_process'; import os from 'node:os'; import fs from 'node:fs'; import path from 'node:path'; import { pathToFileURL } from 'node:url';
+import { OUT, sleep, poll, freshProfile, launch, connect } from './lib/browser.mjs'; import { sidesOf, probe } from './lib/sides.mjs';
+const blank = !!process.env.BLANK, [side] = sidesOf([process.env.OLD ? 'base' : '.']), N = +process.env.N || 300;
+const profile = freshProfile({ 'settings.json': { restoreTabs: false, lang: 'en' } }), page = path.join(profile, 'one.html'); fs.writeFileSync(page, '<!doctype html><title>one</title><script>S = 1</script>one');
+const b = blank ? launch({ ...side.blank, env: { TZT_PROBE: 9601 }, args: [...side.blank.args, 'about:blank'], port: 9478, log: 'look.log' }) : launch({ ...side.plain, port: 9478, log: 'look.log' }); await sleep(8000);
+const bar = blank ? null : await connect(await b.find('ui/toolbar.html')), S = k => bar.ev(`JSON.stringify(S.${k})`).then(JSON.parse);
+let busy = []; const work = () => { busy = Array.from({ length: 2 * os.cpus().length }, () => spawn(process.execPath, ['-e', 'for (;;);'], { stdio: 'ignore' })); }; work();
+const known = new Set((await b.targets()).map(t => t.id)), times = []; let bad = 0; await sleep(1000); const start = Date.now();
+for (let n = 0; n < N; n++) {
+  const began = Date.now(); let id; if (blank) id = await probe('open&url=' + encodeURIComponent(pathToFileURL(page).href)); else await bar.ev(`ui.send('tab', 'new'), 1`);
+  const t = await poll(async () => (await b.targets()).find(t => t.url.includes(blank ? 'one.html' : 'newtab.html') && !known.has(t.id)), 60000, 30); if (!t) { console.log('BAD no page', n); bad++; continue; } known.add(t.id);
+  // (asked over and over by calls that are not waited for: one that is lost does not cost half a minute)
+  const ws = new WebSocket(t.webSocketDebuggerUrl); await new Promise(r => { ws.onopen = r; ws.onerror = r; }); let k = 0, ok = false; ws.onmessage = m => { try { if (JSON.parse(m.data).result.result.value === 'yes') ok = true; } catch (e) {} };
+  while (!ok && Date.now() - began < 120000) { ws.send(JSON.stringify({ id: ++k, method: 'Runtime.evaluate', params: { expression: `typeof S === 'undefined' ? 'no' : 'yes'` } })); for (let i = 0; i < 10 && !ok; i++) await sleep(25); }
+  const ms = Date.now() - began; times.push(ms); if (ms > 4000) { bad++; console.log(`BAD tab ${n}, ${Math.round((began - start) / 1000)} s after the start: ${ok ? '' : 'never, '}${ms} ms`); if (!blank) console.log(fs.readFileSync(path.join(OUT, 'look.log'), 'utf8').split('\n').filter(l => /\[stuck\]/.test(l)).slice(-Math.ceil(ms / 3000)).filter((l, i, a) => i < 2 || i > a.length - 2).map(l => 'LOG ' + l.slice(0, 1100)).join('\n')); }
+  ws.close(); if (blank) await probe('close&id=' + id); else { const a = await S('activeId'); await bar.ev(`ui.send('tab', 'close', ${a}), 1`); } await sleep(100);
+}
+for (const p of busy) p.kill(); times.sort((x, y) => x - y); console.log(`RESULT ${blank ? 'Electron alone' : process.env.OLD ? 'before' : 'now'}: ${bad} of ${N} took more than 4 s; half ${times[N >> 1]} ms, 95 of 100 ${times[Math.floor(N * .95)]} ms, longest ${times.at(-1)} ms`); await b.quit(); process.exit(0);
