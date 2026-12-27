@@ -24,7 +24,7 @@ h2{margin:0 4px 10px}
 .t{font-weight:500}
 .d{color:var(--dim);font-size:var(--f1);margin-top:2px;line-height:1.6}
 .row.sub{padding-block:6px;padding-inline-start:52px;min-height:44px}
-.row.dis{opacity:.45;pointer-events:none}
+.row[inert]{opacity:.45}
 input[type=range]{width:170px;height:28px;accent-color:var(--accent);cursor:pointer}
 /* a switch: 22 points high to look at, 28 to press */
 .sw,.sw:not(:disabled):hover{flex:none;position:relative;width:38px;min-height:28px;height:28px;padding:3px 0;border:0;background:var(--press) content-box}
@@ -52,7 +52,7 @@ html[dir=rtl] .arr{transform:rotate(180deg)}
 .gb{display:none}
 .grp.open .gb{display:block}
 .cnt{font-weight:400;color:var(--dim);background:var(--fill);padding:1px 8px;border-radius:var(--round);margin-inline-start:6px}
-.chip.allow .pflip{color:var(--good)}.chip.block .pflip{color:var(--bad)}
+.chip.allow .pflip{color:var(--good)}.chip.block .pflip:not(:active){color:var(--bad)}
 @media (max-width:760px){nav{width:62px;padding-inline:8px}nav h1{display:none}nav button{justify-content:center}nav button span{display:none}.modes{grid-template-columns:1fr}}
 </style>
 </head>

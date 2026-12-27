@@ -19,7 +19,7 @@ const SECTIONS = () => [
 ];
 
 const sw = (on, attrs) => `<button class="sw${on ? ' on' : ''}" ${attrs} role="switch" aria-checked="${!!on}"></button>`;
-const row = (t, d, ctl, cls = '') => `<div class="row ${cls}"><div class="tx"><div class="t">${t}</div>${d ? `<div class="d">${d}</div>` : ''}</div>${ctl || ''}</div>`;
+const row = (t, d, ctl, cls = '') => `<div class="row ${cls}"${cls.endsWith('dis') ? ' inert' : ''}><div class="tx"><div class="t">${t}</div>${d ? `<div class="d">${d}</div>` : ''}</div>${ctl || ''}</div>`;
 // a group that opens with an arrow: header row (with its own switch if given) + hidden sub-options
 const open = new Set((() => { try { return JSON.parse(localStorage.getItem('tztSetOpen') || '[]'); } catch (e) { return []; } })());
 const group = (id, t, d, ctl, body, count) => `<div class="grp${open.has(id) ? ' open' : ''}">
@@ -137,6 +137,7 @@ function render() {
     row(L('التحقق من وجود تحديث', 'Check for updates'), upd ? esc(upd.text) : L('المتصفح يتحدث لحاله بصمت، وهنا تدوّر على تحديث الحين بدون انتظار.', 'The browser updates itself quietly; this looks for one right now.'),
       upd && upd.state === 'ready' ? `<button class="pri" data-act="installUpdate">${L('أعد التشغيل للتحديث', 'Restart to update')}</button>` : `<button data-act="checkUpdate"${upd && upd.state === 'checking' ? ' disabled' : ''}>${upd && upd.state === 'checking' ? L('جاري البحث…', 'Checking…') : L('تحقق الحين', 'Check now')}</button>`));
   $('main').innerHTML = sec[cur] || sec.general;
+  for (const s of document.querySelectorAll('.sw')) s.ariaLabel = s.closest('.row').querySelector('.t').textContent;   // (a switch is named by its row)
   const to = at !== '{}' && [...document.querySelectorAll('button, [data-grp]')].find(e => same(e) === at); if (to) to.focus({ preventScroll: true });
 }
 
@@ -181,7 +182,6 @@ document.addEventListener('click', async e => {
   if (act === 'clearData' && r) tzt.note(L('تم المسح', 'Cleared'));
   load();
 });
-document.addEventListener('keydown', e => { if (e.target.dataset && e.target.dataset.grp && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.target.click(); } });
 document.addEventListener('input', e => { const k = e.target.dataset.range; if (k) tzt.set(k, +e.target.value); });
 tzt.onSettings(load);
 tzt.onLang(() => load());

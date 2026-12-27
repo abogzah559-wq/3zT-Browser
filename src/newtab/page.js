@@ -12,5 +12,7 @@ const fileUrl = p => 'file:///' + String(p).replace(/\\/g, '/').split('/').map((
 const fmt = s => { s = Math.round(Math.max(0, +s || 0) * 10) / 10; const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + x.toFixed(1).padStart(4, '0'); };
 // a question before something that cannot be taken back (ui/ask.js)
 const sure = async (title, ok) => (await ask({ title, ok, cancel: L('إلغاء', 'Cancel'), risky: true })).ok;
+// (what is pressed like a button and is none, with the keyboard)
+document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[role=button]')) { e.preventDefault(); e.target.click(); } });
 /* `draw` in the browser's language, now and when it changes */
 function speak(draw) { for (const on of [f => tzt.getLang().then(f), tzt.onLang]) on(l => { setLang(l); draw(); }); }
