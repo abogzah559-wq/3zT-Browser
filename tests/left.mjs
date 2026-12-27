@@ -21,6 +21,7 @@ const [what, folder] = process.argv.slice(2), TIMES = +process.env.TIMES || 3, M
 const [side] = sidesOf([folder]), site = await startSite(), dir = path.join(profileDir(), 'left'), args = (process.env.SWITCHES || '').split(' ').filter(Boolean);
 const chrome = process.env.CHROME || [`${process.env.ProgramFiles}/Google/Chrome/Application/chrome.exe`, '/usr/bin/google-chrome'].find(f => fs.existsSync(f));
 await makeProfile(what === 'chrome' ? 'clean' : KIND, { dir, active: KIND === 'heavy' ? site.url + '/p0' : '', settings: { dlAsk: false } });
+if (process.env.NOEXT) fs.rmSync(path.join(dir, 'webstore'), { recursive: true, force: true });
 // (in the empty Electron the extensions run as well: as 3zT makes them ready, or they stop at the first thing of Chrome's that Electron does not have)
 if (what === 'blank' && KIND === 'heavy') {
   const at = path.join(side.dir, 'src'), { patch } = createRequire(import.meta.url)(path.join(at, 'ext-import.js')), shim = fs.readFileSync(path.join(at, 'ext-shim.js'), 'utf8'), kept = path.join(dir, 'webstore');
@@ -61,7 +62,7 @@ const shots = async when => what !== '3zt' ? null : { main: (await probe('heap&f
 const all = [], st = { at: 0, round: 0, left: [], still: [], woken: 0 };
 await sleep(70000 / QUICK); all.push(await read('start')); const s0 = process.env.HEAP ? await shots('start') : null; await sleep(5000);
 const begun = Date.now(), over = () => MINUTES > 0 && Date.now() - begun > MINUTES * 60000;
-for (let i = 0; MINUTES ? !over() : i < TIMES; i++) { await round(app, site, st, { over, quick: QUICK }); all.push(await read(`round ${i + 1}`, false)); }
+for (let i = 0; MINUTES ? !over() : i < TIMES; i++) { await round(app, site, st, { over, quick: QUICK }); all.push(await read(`round ${i + 1}`, !!process.env.DEEP && i % +process.env.DEEP === 0)); }
 for (let i = 0; i < 5; i++) { const l = (await app.ids()).slice(1); if (!l.length) break; for (const x of l) await app.close(x); await sleep(3000); }
 await sleep(120000 / QUICK); all.push(await read('closed'));
 for (const how of (process.env.FLUSH || '').split(',').filter(Boolean)) {
