@@ -101,13 +101,19 @@ ok('Escape is a no, and the page has the keyboard again', !(await asked()) && aw
 await click(c, '#prog'); await poll(() => asked(), 5000, 80); await click(tb, '.ask input'); await click(tb, '.ask .main'); await sleep(1500);
 const kept = () => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8')).extProto || []; } catch (e) { return []; } };
 ok('"Always allow" is remembered', await poll(() => kept().some(k => k.endsWith('|tztnothing')), 5000), JSON.stringify(kept()));
-const asking = Date.now(); await b.go('3zt://history', false); await sleep(1500); let h = await poll(() => shown('history.html'), 10000, 100); const rows = () => h.ev(`document.querySelectorAll('#list .it').length`);
-// (its button works once it has its rows. A machine that stood still for some seconds has it later: then this says where the time went)
-const before = await poll(rows, 10000, 100) || 0; if (Date.now() - asking > 2500) console.log(`      the history page took ${Date.now() - asking} ms; in the page: ${await h.ev(`(e => JSON.stringify([e.responseStart, e.responseEnd, e.domInteractive, e.loadEventEnd].map(Math.round)) + ' of ' + Math.round(performance.now()))(performance.getEntriesByType('navigation')[0])`)}`);
+/* a page of 3zT, once `ready` is true in it (10 s at most). Once, on a fresh machine, the history page took seconds, and why is
+   not known: one that is late is a warning on the run's page, with where the time went, so that it is seen when it comes again */
+const own = async (name, ready) => {
+  const asking = Date.now(); await b.go('3zt://' + name, false); await sleep(1200); const p = await poll(() => shown(name + '.html'), 10000, 100); if (!p) throw new Error(`3zt://${name} did not open in 10 seconds`);
+  await poll(() => p.ev(ready), 10000, 100); const took = Date.now() - asking;
+  if (took > 2500) console.log(`::warning::3zt://${name} took ${took} ms; in the page: ${await p.ev(`(e => JSON.stringify([e.responseStart, e.responseEnd, e.domInteractive, e.loadEventEnd].map(Math.round)) + ' of ' + Math.round(performance.now()))(performance.getEntriesByType('navigation')[0])`)}`);
+  await sleep(300); return p;
+};
+const ROWS = `document.querySelectorAll('#list .it').length`; let h = await own('history', ROWS); const rows = () => h.ev(ROWS), before = await rows();
 await h.ev(`document.getElementById('clear').click(), 1`); q = await poll(() => asked(h), 4000, 80); await shot(h, 'menus-question-page');
 ok('clearing the history asks in the page, and starts on "Cancel"', q && q.title === 'Clear all history?' && q.on === 'Cancel', JSON.stringify(q)); await press(h, 'Enter'); await sleep(500); ok('so Enter clears nothing', !(await asked(h)) && before > 0 && await rows() === before, `${before} rows`);
 await h.ev(`document.getElementById('clear').click(), 1`); await poll(() => asked(h), 4000, 80); await click(h, '.ask .risky'); await sleep(900); ok('"Clear" clears it', await rows() === 0, `${await rows()} rows`); h.close();
-await b.go('3zt://settings', false); await sleep(1500); h = await shown('settings.html'); h.ev(`tzt.act('clearData'), 1`); q = await poll(() => asked(), 5000, 80);
+h = await own('settings', `document.readyState === 'complete' && !!window.tzt`); h.ev(`tzt.act('clearData'), 1`); q = await poll(() => asked(), 5000, 80);
 ok('clearing everything asks over the window, and starts on "Cancel"', q && /cookies/.test(q.title) && q.on === 'Cancel', JSON.stringify(q)); await press(tb, 'Escape'); await sleep(300); ok('and goes away', !(await asked()) && await bar(`openKind`) == null); h.close();
 
 /* a page that did not open */
@@ -129,10 +135,10 @@ const file = path.join(dir, 'missing page.html'), there = String(new URL('file:/
 await b.go(there, false); h = await said2(); fs.writeFileSync(file, '<title>found</title>found'); if (h) { await click(h, 'main button'); h.close(); } ok('a file that was not there: the button opens it when it is', !!h && !!await poll(async () => (await S('tabs')).some(t => t.title === 'found'), 6000), await S('url'));
 
 /* less movement, when Windows is set to it */
-await b.go('3zt://history', false); await sleep(1200); h = await shown('history.html'); await h.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }); const time = name => h.ev(`document.body.classList.add('${name}'), (x => (document.body.classList.remove('${name}'), x))(parseFloat(getComputedStyle(document.body).animationDuration))`);
+h = await own('history', `document.readyState === 'complete'`); await h.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }); const time = name => h.ev(`document.body.classList.add('${name}'), (x => (document.body.classList.remove('${name}'), x))(parseFloat(getComputedStyle(document.body).animationDuration))`);
 ok('a page of 3zT does not slide in, where less movement is asked for', await h.ev(`getComputedStyle(document.body).animationName`) !== 'none' && await time('x') <= .001, String(await time('x'))); h.close();
 
 /* the bar goes away with a question on it (last: this window has none after it) */
-await b.go('3zt://settings', false); await sleep(1500); h = await shown('settings.html'); h.ev(`tzt.act('clearData'), 1`); q = await poll(() => asked(), 5000, 80); const pages = async () => (await b.targets()).filter(t => t.type === 'page' && !t.url.includes('ui/toolbar.html')).length, had = await pages(); tb.send('Page.crash').catch(() => {}); await sleep(1500);
+h = await own('settings', `document.readyState === 'complete' && !!window.tzt`); h.ev(`tzt.act('clearData'), 1`); q = await poll(() => asked(), 5000, 80); const pages = async () => (await b.targets()).filter(t => t.type === 'page' && !t.url.includes('ui/toolbar.html')).length, had = await pages(); tb.send('Page.crash').catch(() => {}); await sleep(1500);
 await h.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', modifiers: 2, key: 't', code: 'KeyT', windowsVirtualKeyCode: 84, nativeVirtualKeyCode: 84 }); ok('the bar crashed with a question open: that is a no, and the keyboard works', !!q && !!await poll(async () => await pages() === had + 1, 5000), `${had} pages, ${await pages()} after Ctrl+T`);
 c.close(); tb.close(); await b.stop(); srv.close(); process.exit(report('menus'));

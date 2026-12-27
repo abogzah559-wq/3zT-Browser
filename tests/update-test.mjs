@@ -148,7 +148,7 @@ async function open() {
   // (its line in the log comes before the question itself: a press in between meets a window that has nothing on it yet, and is lost)
   const legible = await poll(() => press('?').seen.some(w => w.parts.some(p => p.startsWith('3zT is open'))), 15000, 100);
   press('OK'); await poll(() => asked() === 2, 30000);   // (after 25 looks, 200 ms apart: a slow computer takes longer over each of them)
-  ok('by hand: OK while it is still open asks again, and nothing was changed', asked() === 2 && version() === was && !!await opened(9340, 5000), `asked ${asked()} times${legible ? '' : ', the question could not be read'}`);
+  ok('by hand: OK while it is still open asks again, and nothing was changed', legible && asked() === 2 && version() === was && !!await opened(9340, 5000), `asked ${asked()} times${legible ? '' : ', the question could not be read'}`);
   await close(); press('OK');   // (at once: its helper programs may still be ending)
   ok('by hand: the browser closed, it goes on', await poll(() => version() === nextVer && /Installation process succeeded/.test(said()), 120000), version());
   await poll(() => press('Finish').pressed, 20000, 1000);
