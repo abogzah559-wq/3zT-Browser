@@ -10,7 +10,6 @@ a[href]:hover,.it a:hover{text-decoration:underline}
 input:is([type=text],[type=search],:not([type])),select{min-height:34px;padding:5px 14px;border-radius:var(--round);border:1px solid var(--line);background-color:var(--fill);color:inherit;font:inherit}
 select{padding-inline-end:32px;background-color:var(--panel)}
 select:not(:disabled):hover{background-color:var(--hover)}
-::placeholder{color:var(--dim)}
 #q{width:260px;max-width:50vw}
 button{min-height:32px;padding:4px 14px;border-radius:var(--round);border:1px solid var(--line);background:transparent;white-space:nowrap}
 button:not(:disabled):hover{background:var(--hover)}

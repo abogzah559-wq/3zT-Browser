@@ -38,6 +38,7 @@ input:is([type=text],[type=search],:not([type])):focus-visible{outline:0;border-
 ::selection{background:color-mix(in srgb,var(--panel),var(--accent) 45%);color:var(--text)}
 /* words that do not fit end in "…" */
 input,::placeholder{text-overflow:ellipsis}
+::placeholder{color:var(--dim)}
 /* a list: the system's own arrow stands on the edge, whatever room the field has */
 select{appearance:none;background:var(--arrow) no-repeat right 12px center/12px}
 select:dir(rtl){background-position:left 12px center}

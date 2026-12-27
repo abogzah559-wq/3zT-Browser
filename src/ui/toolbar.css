@@ -110,7 +110,6 @@ body:not(.isweb) #act{pointer-events:none;opacity:.6}
 [dir=rtl] #drop :is(.mi .t,.song div){text-align:right}
 #findq{padding-inline-start:12px}
 #addr:placeholder-shown{direction:inherit;text-align:start}
-#addr::placeholder,#findq::placeholder{color:var(--dim)}
 #findq,#findCount,.fbtn{display:none}
 #omni.finding :is(#addr,#star,#act,#mediaBtn,#readerBtn){display:none}
 #omni.finding #findq{display:block}
