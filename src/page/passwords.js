@@ -40,7 +40,7 @@
       .i{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:var(--r2);cursor:pointer}
       .i:hover{background:var(--hover)}.i:active{background:var(--press)}
       .k{width:28px;height:28px;border-radius:var(--round);background:var(--soft);display:grid;place-items:center;font-size:var(--f1);flex:none}
-      .t{min-width:0;text-align:match-parent}.u{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.d{font-size:var(--f1);color:var(--dim)}`);
+      .t{min-width:0}[dir=rtl] .t{text-align:right}.u{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.d{font-size:var(--f1);color:var(--dim)}`);
     shadow.adoptedStyleSheets = [sheet];
     const add = (to, cls, text) => { const e = to.appendChild(document.createElement('div')); e.className = cls; e.textContent = text || ''; return e; };
     const rtl = getComputedStyle(field).direction === 'rtl', box = add(shadow, 'm'), from = Date.now(); let since = 0, was = ''; box.dir = en ? 'ltr' : 'rtl';
