@@ -17,6 +17,12 @@ if (process.env.MODE === 'sleep') {
   console.log(`RESULT the slow press: ${lost} of ${all} lost`); process.exit(0);
 }
 const srv = http.createServer((q, r) => { r.setHeader('Content-Type', 'text/html'); r.end('<!doctype html><title>there</title><p id="bar">a page</p>'); }); srv.keepAliveTimeout = 200; await new Promise(d => srv.listen(0, '127.0.0.1', d));
+if (process.env.BLANK) {   // an Electron with nothing of ours: one window, the same pages
+  const { spawn } = await import('node:child_process'), fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pages-')); fs.writeFileSync(path.join(dir, 'package.json'), '{"name":"pages","main":"main.js"}');
+  fs.writeFileSync(path.join(dir, 'main.js'), `const { app, BrowserWindow } = require('electron'); app.commandLine.appendSwitch('no-proxy-server'); app.commandLine.appendSwitch('host-resolver-rules', 'MAP *.test 127.0.0.1:${srv.address().port}');
+    app.whenReady().then(async () => { const w = new BrowserWindow({ width: 1200, height: 760 }); let all = 0, bad = 0; while (Date.now() < ${end}) { all++; try { await w.loadURL('http://a' + all + '.p' + all + '.test/'); } catch (e) { bad++; console.log('RESULT ' + new Date().toISOString() + ' ' + all + ': ' + e.code); } } console.log('RESULT an empty Electron: ' + bad + ' of ' + all + ' did not open'); app.exit(0); });`);
+  const p = spawn(side.blank.exe, [...side.blank.args, dir], { stdio: 'inherit' }); await new Promise(d => p.on('exit', d)); process.exit(0);
+}
 const b = launch({ ...side.probe, port: 9481, profile: freshProfile({ 'settings.json': { lang: 'en', memorySaverMin: 0, ...FLAGS } }), env: { ...side.probe.env, TZT_E2E: '1' }, args: [...side.probe.args, '--no-proxy-server', `--host-resolver-rules=MAP *.test 127.0.0.1:${srv.address().port}`] }); await b.firstPage(); await sleep(3000);
 let all = 0, bad = 0; const bar = await b.toolbar(), go = u => bar.ev(`ui.send('tab', 'go', { text: '${u}' }), 1`); await go('http://a0.first.test/'); await sleep(1500); const c = await connect(await b.find('a0.first.test')); let open = c;
 while (Date.now() < end) {
