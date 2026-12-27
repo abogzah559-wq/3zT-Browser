@@ -48,7 +48,7 @@
       if (t >= s.s && t < s.e - 0.25) {
         if (s.a === 'mute') { inMute = true; continue; }
         v.currentTime = s.e;
-        const n = NAMES[s.c] || [s.c, s.c]; say(cfg.lang === 'en' ? `Skipped: ${n[1]}` : `⏭ تخطّيت: ${n[0]}`);
+        const n = NAMES[s.c] || [s.c, s.c]; say(cfg.lang === 'en' ? `Skipped: ${n[1]}` : `تخطّيت: ${n[0]}`);
         return;
       }
     }

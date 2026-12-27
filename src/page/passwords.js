@@ -40,10 +40,10 @@
       .i{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:var(--r2);cursor:pointer}
       .i:hover{background:var(--hover)}.i:active{background:var(--press)}
       .k{width:28px;height:28px;border-radius:var(--round);background:var(--soft);display:grid;place-items:center;font-size:var(--f1);flex:none}
-      .u{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.d{font-size:var(--f1);color:var(--dim)}`);
+      .t{min-width:0;text-align:match-parent}.u{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.d{font-size:var(--f1);color:var(--dim)}`);
     shadow.adoptedStyleSheets = [sheet];
     const add = (to, cls, text) => { const e = to.appendChild(document.createElement('div')); e.className = cls; e.textContent = text || ''; return e; };
-    const rtl = getComputedStyle(field).direction === 'rtl', box = add(shadow, 'm'), from = Date.now(); let since = 0, was = ''; box.dir = 'auto';
+    const rtl = getComputedStyle(field).direction === 'rtl', box = add(shadow, 'm'), from = Date.now(); let since = 0, was = ''; box.dir = en ? 'ltr' : 'rtl';
     /* under its field, and where that goes (a form that slides in, a line that comes over it): all of it in the page, and it does not take a press while it moves */
     const place = () => {
       if (host !== mine) return; setTimeout(place, Date.now() - from < 1000 ? 16 : 300);
@@ -55,8 +55,8 @@
     add(box, 'h', '3zT · ' + (en ? 'Saved passwords' : 'كلمات السر المحفوظة'));
     box.addEventListener('mousedown', e => { e.preventDefault(); e.stopPropagation(); });   // (the box you are in keeps the keyboard)
     for (const a of list) {
-      const row = add(box, 'i'); add(row, 'k', '🔑'); const two = add(row, ''); two.style.minWidth = 0;
-      add(two, 'u', a.username || (en ? '(no user name)' : '(بدون اسم مستخدم)')); add(two, 'd', a.host + ' · ••••••••');
+      const row = add(box, 'i'); add(row, 'k', '🔑'); const two = add(row, 't'); two.dir = 'ltr';
+      add(two, 'u', a.username || (en ? '(no username)' : '(بدون اسم مستخدم)')); add(two, 'd', a.host + ' · ••••••••');
       row.addEventListener('mousedown', async ev => {
         if (!ev.isTrusted || !since || performance.now() - since < 300) return;
         const c = await ipcRenderer.invoke('pw:get', a.id);
