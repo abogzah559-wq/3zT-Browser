@@ -61,10 +61,11 @@ const until = (f, ms = 15000) => poll(f, ms, 200);
 const visit = async (url, find = url) => { await b.go(url); return connect(await b.find(find, 40)); };
 const own = async m => { const c = await visit(`chrome-extension://${m.id}/own.html`); await until(() => c.ev('document.readyState === "complete"')); return c; };
 const shop = async (m, name, manifest, more = '') => { const c = await visit(`${STORE}/?${new URLSearchParams({ id: m.id, n: name, m: JSON.stringify({ manifest_version: 3, ...manifest }), t: String(Date.now()) })}${more}`, u => u.startsWith(STORE + '/?id=' + m.id)); await until(() => c.ev('typeof said === "object"')); return c; };
-/* a real click (Chromium drops one that comes before the page is painted, or its first half alone: then once more), and the question it leads to */
+/* a real click (Chromium drops one that comes before the page is painted, or its first half alone: then once more; one that the page
+   got whole is never made again, whatever came of it), and the question it leads to */
 const click = async (c, what) => {
   const at = JSON.parse(await c.ev(`(r => JSON.stringify({ x: r.x + r.width / 2, y: r.y + r.height / 2 }))(document.getElementById('${what}').getBoundingClientRect())`));
-  await c.ev(`got = 0; addEventListener('click', () => { got = 1; }, true); 1`);
+  await c.ev(`got = 0; halves = new Set(); if (!window.hears) { hears = 1; for (const t of ['pointerdown', 'pointerup', 'click']) addEventListener(t, () => { halves.add(t); got = +(halves.has('click') || halves.size > 1); }, true); } 1`);
   for (let i = 0; i < 5 && !await c.ev('got'); i++) { for (const type of ['mousePressed', 'mouseReleased']) await c.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 }); await until(() => c.ev('got'), 1000); }
 };
 const question = () => bar.ev(`(document.querySelector('dialog.ask') || {}).innerText || ''`);

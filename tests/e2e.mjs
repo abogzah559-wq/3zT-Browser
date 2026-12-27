@@ -546,9 +546,10 @@ async function mediaTest() {
       const at = path.join(PROFILE, 'media', 'tools'), newer = () => fs.readdirSync(at).filter(f => /^yt-dlp-[0-9a-f]{8}\.exe$/.test(f));
       fs.appendFileSync(path.join(at, 'yt-dlp.exe'), 'x');
       const look = async () => { await mp.ev('window.said = null, tzt.mediaUpdate().then(r => { said = r; }, e => { said = { ytdlp: e.message, gallerydl: e.message }; }), 1', true); return await poll(() => mp.ev('said'), 120000, 500) || {}; };
-      // (the site of the photo tool is in trouble now and then, which says nothing about us: it is asked again, for some minutes)
-      const trouble = r => /due to timeout|went quiet|HTTP (429|5\d\d)|ERR_/.test(r.gallerydl); let up = await look();
-      for (let i = 0; i < 6 && trouble(up); i++) { await sleep(45000); const r = await look(); up = { ...r, ytdlp: up.ytdlp === 'new' && r.ytdlp === 'same' ? 'new' : r.ytdlp }; } const again = await look();
+      // (the site of the photo tool is in trouble now and then, which says nothing about us: that tool is asked for again, for four
+      // minutes; what was said of yt-dlp the first time stands)
+      const up = await look(), end = Date.now() + 4 * 60000;
+      while (/due to timeout|went quiet|HTTP (429|5\d\d)|ERR_/.test(up.gallerydl) && Date.now() < end) { await sleep(45000); up.gallerydl = (await look()).gallerydl; } const again = await look();
       ok('an old download tool is replaced by the newest one, checked', !!up && up.ytdlp === 'new' && up.gallerydl === 'same' && newer().length === 1 && again.ytdlp === 'same', JSON.stringify([up, again, newer()]));
     }
     const yt = await job({ url: 'https://www.youtube.com/watch?v=jNQXAC9IVRw', mode: 'video', q: '360' });
