@@ -25,7 +25,7 @@ module.exports = host => {
     all.set(wc, x); wc.once('destroyed', () => all.delete(wc));
     host.commands.small(w); host.doors(tab, wc); host.asks.watch(wc);
     wc.on('did-create-window', y => add(y, tab));
-    wc.on('context-menu', (e, p) => { for (const k of ['linkURL', 'srcURL']) p[k] = DISK.open(p[k], wc.getURL()); host.menus.page(tab, p); });
+    wc.on('context-menu', (e, p) => { for (const k of ['linkURL', 'srcURL']) p[k] = DISK.open(p[k], wc); host.menus.page(tab, p); });
     wc.on('did-fail-load', (e, code, desc, url, isMain) => { if (isMain && code !== -3 && desc) require('./failed')(wc, code, desc, url); });
     win.on('close', e => { if (host.quitting() || !tabIn(x)) return; e.preventDefault(); host.asks.leave([tab]).then(yes => { if (yes && !wc.isDestroyed()) wc.close(); }); });
   }

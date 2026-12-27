@@ -503,7 +503,8 @@ function doors(tab, wc) {
     else if (!webOpen && d.isMainFrame && !isInternal(d.url)) { d.preventDefault(); loadInto(tab, d.url); }
   });
   wc.setWindowOpenHandler(d => {
-    const url = DISK.open(d.url, wc.getURL());   // (none: a page of ours opens for nobody else)
+    if (DISK.beside(wc, d)) return { action: 'deny' };
+    const url = DISK.open(d.url, wc);   // (none: a page of ours opens for nobody else)
     if (url !== d.url) { if (url) tab.win.createTab(url, { after: tab.id }); return { action: 'deny' }; }
     if (isExternalUrl(d.url)) { openExternalAsk(tab, d.url); return { action: 'deny' }; }
     const pop = popupCheck(tab, d);
@@ -603,7 +604,7 @@ function makeView(tab, fromOpener) {
   });
   wc.on('did-navigate-in-page', (e, url, isMain) => { if (isMain) nav(e, url, true); });
   wc.on('audio-state-changed', upd);
-  wc.on('context-menu', (e, p) => { for (const k of ['linkURL', 'srcURL']) p[k] = DISK.open(p[k], wc.getURL()); MENUS.page(tab, p); });
+  wc.on('context-menu', (e, p) => { for (const k of ['linkURL', 'srcURL']) p[k] = DISK.open(p[k], wc); MENUS.page(tab, p); });
   let over = '';   // the link under the mouse, or the one the keyboard is on
   wc.on('update-target-url', (e, url) => { over = url; });
   wc.on('input-event', (e, i) => {

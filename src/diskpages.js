@@ -26,7 +26,7 @@ const place = s => createHmac('sha256', SECRET).update(s).digest('hex').slice(0,
 function under(url, ask = '') {
   if (!/^file:/i.test(url)) return `ztl://${place(ask + url)}/${ask}?${encodeURIComponent(url)}`;
   const u = new URL(url), at = (u.host && '//' + u.host) + u.pathname;
-  return `ztl://${place(at)}${at}${u.search}`;
+  return `ztl://${place(at)}${at}${u.search}${u.hash}`;
 }
 function real(url) {
   if (!/^ztl:/i.test(url)) return url;
@@ -34,13 +34,17 @@ function real(url) {
   return web ? decodeURIComponent(web) : (at.startsWith('//') ? 'file:' : 'file://') + at + search + hash;
 }
 
-/* a request of such a page, or for a file: what becomes of it */
+const DISK = /^(file|ztl):/i;
+/* the page a frame belongs to: an empty one, and one that its page wrote, are part of the page around them */
+const pageOf = f => { while (f.parent && /^(about:|$)/.test(f.url)) f = f.parent; return f.url; };
+/* a request of such a page, or for a file: what becomes of it. (What is to be in a frame is asked for by the page around it: who
+   sent the frame there was looked at before, below. A frame with `sandbox` has no origin, and goes by its address) */
 function request({ url, resourceType: type, frame }) {
-  let from = '', page = ''; try { from = frame.origin; page = frame.url; } catch (e) {}
+  let from = '', page = ''; try { page = frame.url; const f = type === 'subFrame' && frame.parent || frame; from = f.origin === 'null' ? pageOf(f) : f.origin; } catch (e) {}
   if (type === 'mainFrame' || own(page) || url.endsWith('?' + SECRET)) return {};
   const it = real(url), file = it === url, script = type === 'xhr';
   if (!/^file:/i.test(it)) return file && /^file:/.test(from) && /^(image|media|xhr)$/.test(type) ? { redirectURL: under(url, script ? 'ask' : '') } : {};
-  if (script || !/^(file|ztl):/.test(from)) return { cancel: true };   // (a worker, too)
+  if (script || !DISK.test(from)) return { cancel: true };   // (a worker, too)
   // (a film's own page asks for the film)
   if (file && (url.split('#')[0] === page.split('#')[0] || type === 'font' || type === 'stylesheet' && /\.css$/i.test(new URL(url).pathname))) return {};
   const at = under(it); return new URL(at).host === new URL(url).host ? {} : { redirectURL: at };   // (what a page in a frame asks for is not at its own address)
@@ -65,19 +69,40 @@ async function serve(ses, q) {
   } catch (e) { return Response.error(); }
 }
 
-/* an address a page asks to be opened: as it is really called; none when it is one of ours and that page is not */
-const open = (url, from) => { const u = real(url); return own(u) && !(own(from) && !/newtab\/reader\.html/i.test(from)) ? '' : u; };
+const server = u => (/^(?:file:|ztl:\/\/[^/]*)\/\/([^/]+)/i.exec(u) || [])[1];
+/* an address a page asks to be opened: as it is really called; none when it is one of ours and that page is not, or a file and
+   that page is a website's (or, on another computer, not from there) */
+const open = (url, from) => {
+  const u = real(url); if (u !== url && !(DISK.test(from) && [undefined, server(from)].includes(server(u)))) return '';
+  return own(u) && !(own(from) && !/newtab\/reader\.html/i.test(from)) ? '' : u;
+};
+const host = x => new URL(x).host, given = url => host(under(real(url))) === host(url);
+/* the same for a window or a menu of this page: which of its frames wants it is not known there, but the website in one of them does
+   not know the address that a file has */
+function wanted(url, wc) {
+  const u = open(url, wc.getURL());
+  return u === url || !/^ztl:/i.test(url) || given(url) || wc.mainFrame.framesInSubtree.some(f => /^ztl:/i.test(f.url) && host(f.url) === host(url)) ? u : '';
+}
+/* a link of such a page for the frame beside it, as in a manual with its table of contents. Chromium lets frames that are not
+   each other's send each other somewhere for `file:` alone, and asks for a new window: the page around them does it */
+function beside(wc, { url, frameName, postBody }) {
+  if (!frameName || postBody || !/^(ztl|https?):/i.test(url) || !DISK.test(wc.getURL()) || !wanted(url, wc)) return false;
+  const f = wc.mainFrame.framesInSubtree.find(f => f.name === frameName && f.parent && DISK.test(pageOf(f.parent))); if (!f) return false;
+  f.parent.executeJavaScript(`self[${f.parent.frames.indexOf(f)}].location.href = ${JSON.stringify(url)}`).catch(() => {}); return true;
+}
 app.on('web-contents-created', (e, wc) => {
   wc.on('will-frame-navigate', d => {
-    const to = open(d.url, d.initiator ? d.initiator.url : '');
+    const to = open(d.url, d.initiator ? pageOf(d.initiator) : '');
     if (to === d.url || (to ? !d.isMainFrame : d.isMainFrame && wc.navigationHistory.getAllEntries().some(x => x.url === d.url))) return;   // (it goes back to it)
     d.preventDefault(); if (to) wc.loadURL(to).catch(() => {});
   });
-  wc.on('did-create-window', w => w.webContents.setWindowOpenHandler(d => ({ action: open(d.url, w.webContents.getURL()) === d.url ? 'allow' : 'deny' })));
+  // (a website's answer can lead on to another website, not to a file)
+  wc.on('will-redirect', d => { if (/^ztl:/i.test(d.url) && !given(d.url)) d.preventDefault(); });
+  wc.on('did-create-window', w => w.webContents.setWindowOpenHandler(d => ({ action: wanted(d.url, w.webContents) === d.url ? 'allow' : 'deny' })));
 });
 
 module.exports = {
-  ours: OURS, open, request,
+  ours: OURS, open: wanted, beside, request,
   /* a page of this address is watched, and so is one that is not known yet */
   watched: url => !/^(https?|chrome-extension|devtools):/i.test(url) && !own(url),
   watch(ses) {

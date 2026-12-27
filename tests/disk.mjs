@@ -17,7 +17,9 @@ const part = (name, data) => { const b = Buffer.concat([Buffer.alloc(4), Buffer.
 const PNG = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), part('IHDR', Buffer.from([0, 0, 0, 8, 0, 0, 0, 8, 8, 2, 0, 0, 0])), part('IDAT', zlib.deflateSync(Buffer.concat(Array(8).fill(Buffer.from([0, ...Array(8).fill([255, 128, 0]).flat()]))))), part('IEND', Buffer.alloc(0))]);
 /* a website: /open says that everybody may read it, /closed does not */
 const asked = [], srv = http.createServer((q, r) => {
-  asked.push(q.url); const h = /open/.test(q.url) ? { 'access-control-allow-origin': '*' } : {};
+  asked.push(q.url); const mine = `ztl://x.a.disk${new URL(url('mine.html')).pathname}`; if (/lead/.test(q.url)) return r.writeHead(302, { location: mine }).end();
+  if (/tries/.test(q.url)) return r.writeHead(200, { 'content-type': 'text/html' }).end(`<title>tries</title><body>${{ self: `<script>location.href = '${mine}'</script>`, frame: `<iframe src="${mine}"></iframe>`, link: `<a target="_blank" href="${mine}">x</a><script>onload = () => document.links[0].click()</script>`, beside: `<a target="text" href="${mine}">x</a><script>onload = () => document.links[0].click()</script>` }[q.url.split('?')[1]] || ''}`);
+  const h = /open/.test(q.url) ? { 'access-control-allow-origin': '*' } : {};
   const [type, body] = /png/.test(q.url) ? ['image/png', PNG] : /mp4/.test(q.url) ? ['video/mp4', fs.readFileSync(path.join(LIB, 'video.mp4'))] : /json/.test(q.url) ? ['application/json', '{"a":1}'] : /js/.test(q.url) ? ['text/javascript', 'window.siteScript = 1; export default 1'.replace(/;.*/, /mod/.test(q.url) ? '; export default 1' : '')] : ['text/html', '<title>site</title>ANSWER'];
   r.writeHead(200, { 'content-type': type, 'set-cookie': 'a=1; SameSite=None; Secure', ...h }); r.end(body);
 });
@@ -97,6 +99,22 @@ const before = await tabs();
   await click('blank'); const count = l => l.filter(u => u === url('next.html')).length, one = await poll(async () => { const l = await tabs(); return l.length === before.length + 1 && count(l) === count(before) + 1; }, 8000);
   ok('a link in a frame opens its file in a new tab, under its own address', !!one, (await tabs()).map(u => u.split('/').pop()).join());
   await click('out'); ok('or in this tab', !!await poll(() => c.ev(`document.title === 'next page' && location.href === ${JSON.stringify(url('next.html'))}`), 8000)); if (f) f.close();
+}
+
+/* ---------- pages made of frames: a table of contents beside the text ---------- */
+{
+  put('manual.html', `<!doctype html><title>manual</title><script>heard = []; onmessage = e => heard.push(e.data);</script><iframe name="menu" src="menu.html"></iframe><iframe name="text" src="part.html?1"></iframe><iframe sandbox="allow-scripts" src="part.html?box"></iframe><iframe src="part.html?low#low"></iframe>`);
+  put('menu.html', `<!doctype html><a id="link" href="part.html?2#low" target="text">2</a><a id="script" href="javascript:void open('part.html?3', 'text')">3</a><a id="site" href="${SITE}site" target="text">4</a>`);
+  put('part.html', `<!doctype html><p style="height:3000px">text</p><p id="low">low</p><script>onload = () => setTimeout(() => top.postMessage(location.search + location.hash + (scrollY > 100 ? ' there' : ''), '*'), 300)</script>`); put('mine.html', '<!doctype html><title>mine</title>mine');
+  const m = await visit(url('manual.html')), heard = async (...want) => !!await poll(async () => { const l = await m.val('heard'); return want.every(w => l.includes(w)); }, 8000), said2 = () => m.ev('heard.join(" | ")'), n0 = (await tabs()).length;
+  ok('every frame shows its page, one with `sandbox` too, and stands at the part it was given', await heard('?1', '?box', '?low#low there'), await said2());
+  const frame = async re => { const t = await poll(async () => (await b.targets()).find(t => t.type === 'iframe' && re.test(t.url)), 5000); return t && connect(t); }, menu = await frame(/menu\.html/), press = id => menu ? menu.ev(`document.getElementById('${id}').click(), 1`, true) : m.ev(`frames[0].document.getElementById('${id}').click(), 1`, true);
+  await press('link'); const one = await heard('?2#low there'); await press('script'); const two = await heard('?3'); await press('site'); const three = !!await poll(async () => asked.includes('/site'), 8000); await sleep(1000);
+  ok('a link of one opens in the frame beside it, by itself and by a script, a website too', one && two && three && (await tabs()).length === n0, `${await said2()}; ${(await tabs()).length - n0} more tabs`); if (menu) menu.close(); m.close();
+  // a website opens no file: in a frame of such a page, and by itself
+  put('guests.html', `<!doctype html><title>guests</title><iframe name="text" src="next.html"></iframe>${['lead', 'tries?self', 'tries?frame', 'tries?link', 'tries?beside'].map(x => `<iframe src="${SITE}${x}"></iframe>`).join('')}`);
+  const mine = async () => [...(await b.targets()).map(t => t.url), ...await tabs()].filter(u => /mine\.html/.test(u)).map(u => u.slice(0, 12)), g = await visit(url('guests.html')); await sleep(3000); const got = await mine(), kept = await g.ev(`document.title + frames.length`); g.close();
+  for (const x of ['lead', 'tries?self', 'tries?frame', 'tries?link']) { await b.go(SITE + x, true); await sleep(1500); } const got2 = await mine(); ok('a website opens no file of the computer', !got.length && !got2.length && kept === 'guests6', `${kept}; in a page from the disk: ${got.join()}; by itself: ${got2.join()}`);
 }
 
 /* ---------- 3zT's own pages ---------- */
