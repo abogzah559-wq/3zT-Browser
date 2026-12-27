@@ -222,7 +222,7 @@ ui.on('drop-hint', x => {
 });
 
 /* click / middle click / right click / drag */
-let dragging = null, woke = 0, pulled = false;   // woke: the tab that a press went to last. pulled: this press moved its tab
+let dragging = null, woke = 0, wokeT = 0, pulled = false;   // woke: the tab that a press went to just now. pulled: this press moved its tab
 // cover the whole window while the tab is held, so the drag keeps going outside the strip
 const hold = d => { ui.send('ui:expand', true); d.el.setPointerCapture(d.pointerId); };
 list.addEventListener('pointerdown', e => {
@@ -233,7 +233,7 @@ list.addEventListener('pointerdown', e => {
   if (e.button !== 0 || button && !tabEl.classList.contains('narrow')) return;
   dragging = { id, el: tabEl, x0: e.clientX, y0: e.clientY, moved: false, out: false, pointerId: e.pointerId };
   if (button) { dragging.free = true; return; }   // (all there is of a narrow tab is its ✕: it is pulled by that, too)
-  if (id !== S.activeId) woke = id;
+  if (id !== S.activeId) { woke = id; clearTimeout(wokeT); wokeT = setTimeout(() => { woke = 0; }, 500); }
   ui.send('tab', 'activate', id); hold(dragging);
 });
 window.addEventListener('pointermove', e => {
@@ -679,14 +679,14 @@ $('drop').addEventListener('click', async e => {
 
 /* ---------- address bar + suggestions (history + Google) ---------- */
 const addr = $('addr');
-let sugItems = [], sugSel = -1, sugSeq = 0, sugT = 0, own = '', google = [];   // own: what was typed, not a suggestion; google: what it said last
+let sugItems = [], sugSel = -1, sugSeq = 0, sugT = 0, sugFor = '', own = '', google = [];   // sugFor: what the list was drawn for; own: what was typed, not a suggestion; google: what it said last
 // (selecting would take the keyboard back; and what you have typed is gone on with, not written over)
 addr.addEventListener('focus', () => { if (addrDirty) return; address(); setTimeout(() => document.activeElement === addr && addr.select(), 0); });
 // your searches show only when you click the empty bar yourself (not when a new tab puts the cursor there)
 addr.addEventListener('mousedown', () => { if (!addr.value.trim() && openKind !== 'sug') setTimeout(updateSug, 0); });
 addr.addEventListener('input', () => { clearTimeout(sugT); sugT = setTimeout(updateSug, 60); });
 addr.addEventListener('blur', () => { if (openKind === 'sug') closeDrop(); if (!addrDirty) address(); });
-addr.addEventListener('input', () => { addrDirty = true; own = addr.value; });
+addr.addEventListener('input', () => { addrDirty = true; own = addr.value; if (sugSel >= 0) { sugSel = -1; drawSug(); } });   // (typed on: none is chosen any more)
 addr.addEventListener('keydown', e => {
   if (e.key === 'Escape') { e.preventDefault(); closeDrop(); addrDirty = false; addr.blur(); ui.send('tab', 'focusPage'); return; }
   const s = openKind === 'sug' && sugItems[sugSel], n = sugItems.length;
@@ -726,12 +726,12 @@ async function updateSug() {
   }
   /* `list` and what Google says that is not in it, nine at most */
   const and = (list, words) => { list = list.slice(); for (const s of words) if (list.length < 9 && !list.some(x => x.v.toLowerCase() === s.toLowerCase())) list.push({ v: s, label: s, ico: ICO.search }); return list; };
-  const show = list => { if (showSug(list)) warmFor(q, list[0].v); };
+  const show = list => { sugFor = q; if (showSug(list)) warmFor(q, list[0].v); };
   // Google has a moment, so that the list is drawn once. After that yours do not wait for it, nor what it said before and still fits
   const said = await Promise.race([asked, new Promise(r => setTimeout(r, 100))]); if (late()) return;
   const now = and(yours, said || google.filter(s => s.toLowerCase().includes(q.toLowerCase()))); if (said || now.length) show(now);
   google = said || await asked || []; if (said || late()) return;
-  if (openKind !== 'sug' || sugSel < 0 && !$('drop').matches(':hover')) return show(and(yours, google));
+  if (openKind !== 'sug' || sugFor !== q || sugSel < 0 && !$('drop').matches(':hover')) return show(and(yours, google));
   const n = sugItems.length; sugItems = and(sugItems, google);   // (one of them is chosen, or under the mouse: they stay as they are)
   $('drop').insertAdjacentHTML('beforeend', sugItems.slice(n).map(sugRow).join('')); $('drop').html = '';
 }
