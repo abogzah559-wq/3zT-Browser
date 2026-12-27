@@ -49,6 +49,7 @@ async function judge(o) {
     const big = [e, ...(e.closest('label') ? [e.closest('label')] : []), ...(e.id ? document.querySelectorAll(`label[for="${CSS.escape(e.id)}"]`) : [])].map(box);
     if (!big.some(b => b.width >= 27.5 && b.height >= 27.5) && !(e.matches('a') && css(e).display === 'inline' && e.parentElement.textContent.trim() !== e.textContent.trim())) faults.push(`small ${say(e)} ${r.width.toFixed(0)}x${r.height.toFixed(0)}`);
   }
+  const clock = document.getElementById('clock'), above = document.getElementById('tiles'); if (clock && above && seen(clock) && seen(above) && box(clock).top < box(above).bottom) faults.push(`over #clock and #tiles ${Math.round(box(above).bottom - box(clock).top)}`);
   // fields: what is typed ends in "…" where it does not fit, what we ask for fits; both begin inside the round edge, and nothing of the system's drawing is left
   for (const { e, r } of spots) if (e.matches('select,input[type=color],input[type=text],input[type=search],input:not([type])')) {
     const s = css(e), rtl = s.direction === 'rtl', words = !e.matches('select,[type=color]');

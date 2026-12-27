@@ -289,7 +289,9 @@ function measure(el){
 }
 function place(){
   const px=devicePixelRatio; let above=null; R.setProperty('--snap','0px');
-  for(const [id,name,size] of [['clock','--clock',S.clock],['date','--date',S.dateSize]]){
+  // (a low window: a smaller clock, so that all of it has its place between the shortcuts and the gear)
+  const low=(innerHeight-(parseFloat(R.getPropertyValue('--strip'))||56)-S.tileSize-(S.names?148:134)-S.dateSize*.8)/1.16;
+  for(const [id,name,size] of [['clock','--clock',Math.min(S.clock,Math.max(40,Math.floor(low)))],['date','--date',S.dateSize]]){
     const el=$(id); R.setProperty(name,size+'px'); if(el.style.display==='none') continue;
     let m=measure(el);
     const room=innerWidth-32, wide=m.left+m.right;   // (a very wide font at a very large size: smaller, so that it is not cut off)
@@ -614,7 +616,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden) rest(); e
 for(const ev of ['pointermove','keydown','pointerdown','wheel']) addEventListener(ev,e=>{ if(away&&(ev!=='pointermove'||e.movementX||e.movementY)) goOn(true); },{capture:true,passive:true});
 if(document.hidden) rest(); else present();
 /* the toolbar grows when the tabs row shows: keep the shortcuts bar just under it */
-try{ tzt.onStrip(h=>document.documentElement.style.setProperty('--strip',h+'px')); }catch(e){}
+try{ tzt.onStrip(h=>{R.setProperty('--strip',h+'px'); place();}); }catch(e){}
 try{ tzt.onImportReady(takeImport); }catch(e){}
 try{ tzt.getLang().then(l=>{ if(l&&l!==S.lang){ S.lang=l; apply(); } }); }catch(e){}
 /* the new tab gets a fresh page each time; refresh shortcuts when you come back to it */
