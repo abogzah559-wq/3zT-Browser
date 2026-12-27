@@ -22,7 +22,7 @@ function status(r) {
   return [dlWhy(r) + (r.state === 'interrupted' && r.received ? ' · ' + dlPart(r) : ''), 'bad'];
 }
 function buttons(r) {
-  const b = (cmd, t, cls = '') => `<button data-c="${cmd}" class="${cls}">${t}</button>`;
+  const b = (cmd, t, cls = '') => `<button data-c="${cmd}" class="${cls}"${t === '✕' ? ` title="${L('إزالة من القائمة', 'Remove from list')}"` : ''}>${t}</button>`;
   if (r.state === 'progressing') return (r.paused ? b('resume', L('استئناف', 'Resume')) : b('pause', L('إيقاف مؤقت', 'Pause'))) + b('cancel', L('إلغاء', 'Cancel'));
   if (r.state === 'completed') return (r.exists === false ? '' : (/\.(mp4|webm|mov|m4v|mkv)$/i.test(r.name || '') ? b('trim', L('قص', 'Trim')) : '') + b('show', L('عرض في المجلد', 'Show in folder'))) + b('remove', '✕', 'bare');
   const next = dlNext(r), cmds = next === 'resume' ? ['resume', 'retry'] : next ? [next] : [];
@@ -34,7 +34,7 @@ function draw() {
   $('clear').textContent = L('مسح القائمة', 'Clear list');
   $('open').textContent = L('فتح مجلد التنزيلات', 'Open downloads folder');
   $('mediaHint').textContent = L('تحميل فيديو أو صوت أو صور من رابط (يوتيوب، تيك توك…)', 'Download a video, audio or photos from a link (YouTube, TikTok…)');
-  $('openMedia').textContent = L('فتح محمّل الفيديو', 'Open the video downloader');
+  $('openMedia').textContent = L('فتح محمّل 3zT', 'Open the 3zT downloader');
   $('whereL').textContent = D.ask ? L('يبدأ من:', 'Starts in:') : L('يحفظ في:', 'Saving to:'); $('where').textContent = D.folder;
   $('ask').textContent = D.ask ? L('✓ يسألني وين أحفظ كل ملف', '✓ Asks where to save each file') : L('يحفظ مباشرة بدون سؤال', 'Saves without asking');
   const q = $('q').value.trim().toLowerCase();
@@ -48,7 +48,7 @@ function draw() {
     const ext = ((r.name || '').split('.').pop() || '').slice(0, 4).toUpperCase();
     h += `<div class="it box${r.state === 'completed' && r.exists === false ? ' gone' : ''}" data-id="${esc(r.id)}"${r.state === 'completed' && r.exists !== false ? ` draggable="true" title="${esc(L('اسحبه إلى موقع أو مجلد', 'Drag it onto a website or a folder'))}"` : ''}>
       <div class="ic">${icons.get(r.id) ? `<img src="${icons.get(r.id)}" alt="">` : `<span class="ph">${esc(ext)}</span>`}</div>
-      <div class="tx"><div class="nm">${r.state === 'completed' ? `<a data-c="open">${esc(r.name)}</a>` : esc(r.name)}</div>
+      <div class="tx"><div class="nm">${r.state === 'completed' && r.exists !== false ? `<a data-c="open" role="button" tabindex="0">${esc(r.name)}</a>` : esc(r.name)}</div>
         <div class="src" title="${esc(r.url)}">${esc(r.url)}</div>
         <div class="st ${cls}" data-now></div>
         ${r.state === 'progressing' ? `<div class="pb${r.paused ? ' paused' : ''}${r.total ? '' : ' ind'}"><i></i></div>` : ''}</div>

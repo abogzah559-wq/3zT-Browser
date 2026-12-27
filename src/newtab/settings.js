@@ -41,10 +41,10 @@ const YT_CLEAN = [
   ['gray', 'يوتيوب بالأبيض والأسود', 'Black & white YouTube'], ['clean', 'الوضع النظيف (الفيديو بس)', 'Clean mode (video only)']
 ];
 const PNAME = {
-  camera: ['الكاميرا', 'Camera'], microphone: ['المايك', 'Microphone'], geolocation: ['الموقع', 'Location'], notifications: ['الإشعارات', 'Notifications'],
-  'clipboard-read': ['قراءة الحافظة', 'Clipboard'], midi: ['MIDI', 'MIDI'], 'window-management': ['أماكن النوافذ', 'Window placement'],
-  'idle-detection': ['الخمول', 'Idle detection'], usb: ['USB', 'USB'], hid: ['HID', 'HID'], serial: ['المنافذ التسلسلية', 'Serial'], screen: ['مشاركة الشاشة', 'Screen sharing'],
-  'local-fonts': ['خطوط الجهاز', 'Fonts'], files: ['تعديل الملفات', 'Changing files']
+  camera: ['الكاميرا', 'Camera'], microphone: ['المايك', 'Microphone'], geolocation: ['موقعك', 'Location'], notifications: ['الإشعارات', 'Notifications'],
+  'clipboard-read': ['قراءة الحافظة', 'Read the clipboard'], midi: ['أجهزة MIDI', 'MIDI devices'], 'window-management': ['أماكن النوافذ والشاشات', 'Window placement'],
+  'idle-detection': ['معرفة إذا كنت بعيد عن الجهاز', 'Know when you are away'], usb: ['جهاز USB', 'USB device'], hid: ['جهاز HID', 'HID device'], serial: ['منفذ تسلسلي', 'Serial port'], screen: ['مشاركة الشاشة', 'Share your screen'],
+  'local-fonts': ['الخطوط اللي في جهازك', 'The fonts of your computer'], files: ['تعديل ملفات عندك', 'Change files of yours']
 };
 const SB = [
   ['sponsor', 'إعلانات داخل الفيديو (رعاية)', 'Sponsors'], ['selfpromo', 'ترويج صاحب القناة لنفسه', 'Self-promotion'],
@@ -97,7 +97,7 @@ function render() {
     row(L('مواقع مستثناة من المانع', 'Sites allowed to show ads'), S.adAllow.length ? '' : L('ما فيه. تقدر تطفي المانع لموقع معيّن من «مانع الإعلانات» في قائمة النقاط الثلاث.', 'None. Turn the blocker off for a site from "Ad blocker" in the ⋮ menu.'), '') +
     (S.adAllow.length ? `<div class="chips">${S.adAllow.map(x => `<span class="chip">${esc(x)}<button data-act="unallow" data-arg="${esc(x)}" title="${L('إزالة', 'Remove')}">✕</button></span>`).join('')}</div>` : '') +
     group('perms', L('صلاحيات المواقع', 'Site permissions'), L('الكاميرا والمايك والموقع والإشعارات وغيرها: وش سمحت ووش رفضت لكل موقع. اضغط على الصلاحية عشان تقلبها، و⟲ عشان يرجع يسألك.', 'Camera, microphone, location, notifications and more: what you allowed or blocked for each site. Click a permission to flip it, ⟲ to be asked again.'), '',
-      (S.perms && S.perms.length ? S.perms.map(p => `<div class="row sub"><div class="tx"><div class="t ltr">${esc(p.origin.replace(/^https:\/\//, ''))}</div>
+      (S.perms && S.perms.length ? S.perms.map(p => `<div class="row sub"><div class="tx"><div class="t"><bdi>${esc(p.origin.replace(/^https:\/\//, ''))}</bdi></div>
         <div class="chips">${Object.entries(p.kinds).map(([k, v]) => `<span class="chip ${v}"><button class="pflip" data-act="permSet" data-arg="${esc(JSON.stringify({ origin: p.origin, kind: k, value: v === 'allow' ? 'block' : 'allow' }))}" title="${L('اضغط عشان تقلبها', 'Click to flip')}">${v === 'allow' ? '✓' : '✕'} ${esc(PNAME[k] ? L(PNAME[k][0], PNAME[k][1]) : k)}</button><button data-act="permSet" data-arg="${esc(JSON.stringify({ origin: p.origin, kind: k, value: '' }))}" title="${L('يسألك مرة ثانية', 'Ask again')}">⟲</button></span>`).join('')}</div></div>
         <button data-act="permClear" data-arg="${esc(p.origin)}">${L('إعادة ضبط', 'Reset')}</button></div>`).join('')
         : row(L('ما فيه قرارات محفوظة', 'Nothing saved yet'), L('أول ما موقع يطلب صلاحية وتختار سماح أو رفض، يطلع هنا.', 'When a site asks and you choose Allow or Block, it shows up here.'), '', 'sub')),
@@ -128,7 +128,7 @@ function render() {
   sec.downloads = card('downloads', L('التنزيلات', 'Downloads'),
     row(L('اسألني وين أحفظ كل ملف', 'Ask where to save each file'), L('تطلع لك نافذة ويندوز تختار فيها المكان واسم الملف.', 'A Windows window lets you pick the folder and file name.'), sw(S.dlAsk, 'data-tog="dlAsk"')) +
     row(S.dlAsk ? L('المجلد اللي تبدأ منه النافذة', 'Folder the window starts in') : L('مجلد التنزيلات', 'Downloads folder'), `<span style="direction:ltr;unicode-bidi:plaintext">${esc(S.dlDir)}</span>`, `<button data-act="dlFolder">${L('تغيير', 'Change')}</button>`) +
-    row(L('مدير التنزيلات', 'Download manager'), L('كل التنزيلات: إيقاف مؤقت واستئناف وإعادة محاولة. كل ملف يتحمل بأكثر من اتصال عشان يكون أسرع.', 'All downloads: pause, resume, retry. Every file downloads over several connections for speed.'), `<button data-act="downloads">${L('فتح', 'Open')}</button>`));
+    row(L('صفحة التنزيلات', 'Downloads page'), L('كل التنزيلات: إيقاف مؤقت واستئناف وإعادة محاولة. كل ملف يتحمل بأكثر من اتصال عشان يكون أسرع.', 'All downloads: pause, resume, retry. Every file downloads over several connections for speed.'), `<button data-act="downloads">${L('فتح', 'Open')}</button>`));
   sec.import = card('import', L('الاستيراد من كروم', 'Import from Chrome'),
     row(L('المفضلة والأيقونات', 'Bookmarks and icons'), '', `<button data-act="importBookmarks">${L('استيراد', 'Import')}</button>`) +
     row(L('شكل بلاك كروم (الخلفية والخط والإعدادات)', 'Black Chrome look (background, font, settings)'), '', `<button data-act="importLook">${L('استيراد', 'Import')}</button>`));
@@ -160,7 +160,7 @@ document.addEventListener('click', async e => {
   if (b.dataset.sb) { const c = new Set(S.sbCats); c.has(b.dataset.sb) ? c.delete(b.dataset.sb) : c.add(b.dataset.sb); tzt.set('sbCats', [...c]); return; }
   if (b.dataset.open) { tzt.act('open', b.dataset.open); return; }
   const act = b.dataset.act; if (!act) return;
-  if (act === 'extRemove' && !await sure(L('إزالة الإضافة؟', 'Remove this extension?'), L('إزالة', 'Remove'))) return;
+  if (act === 'extRemove') { const n = b.closest('.row').querySelector('.t').textContent; if (!await sure(L(`إزالة "${n}"؟`, `Remove "${n}"?`), L('إزالة', 'Remove'))) return; }
   b.disabled = true;
   if (act === 'checkUpdate') { upd = { state: 'checking', text: L('أدوّر على تحديث وأنزّله إذا لقيت…', 'Looking for an update and downloading it if there is one…') }; render(); }
   const r = await tzt.act(act, b.dataset.arg);

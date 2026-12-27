@@ -57,6 +57,10 @@ for (const f of said) fs.readFileSync(f, 'utf8').split('\n').forEach((l, i) => {
   for (const [re, good] of NOT) if (re.test(l)) word.push(`${f}:${i + 1} ${good}`);
   for (const m of l.matchAll(/\b[LT]\((['`])(?:\\.|(?!\1).)*\1, (['"`])((?:\\.|(?!\2).)*)\2\)/g)) if (/[\u0600-\u06ff]|\.\.\./.test(m[3])) word.push(`${f}:${i + 1} ${m[3].slice(0, 60)}`); });
 ok('one spelling and one name for one thing, in both languages', said.length > 40 && !word.length, `${said.length} files ${word.slice(0, 12).join(' | ')}`);
+// a permission has one name: in the bar's list and in the settings
+const part = (f, from, to) => { const s = fs.readFileSync(f, 'utf8'), i = s.indexOf(from); return s.slice(i, s.indexOf(to, i)); }, IN = 'const en = () => lang === \'en\', L = (a, e) => (en() ? e : a);';
+const [listed, set] = [`${part('src/ui/toolbar.js', 'const PK = ', 'const pIco')} return Object.keys(PK).map(k => k + ' ' + pTitle(k))`, `${part('src/newtab/settings.js', 'const PNAME', 'const SB')} return Object.keys(PNAME).map(k => k + ' ' + L(...PNAME[k]))`].map(code => ['ar', 'en'].flatMap(l => new Function('lang', IN + code)(l)));
+const other = listed.filter(x => !set.includes(x)); ok('a permission has one name, in the list of the bar and in the settings', listed.length > 20 && !other.length, other.join(' | '));
 // the checker itself: each of these is a fault
 const wrong = ['a{color:#fff}', 'a{color:red}', 'a{background:rgba(0,0,0,.5)}', 'a{border-radius:12px}', 'a{transition:width var(--t1) var(--ease)}', 'a{transition:opacity .5s ease}', 'a{box-shadow:0 0 9px var(--shade)}', 'a{font-size:14px}', 'a{animation:x 2s ease}'];
 const seen = []; for (const w of wrong) seen.push((await lint(w, '')).length);

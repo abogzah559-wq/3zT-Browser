@@ -588,7 +588,7 @@ async function fillMenu(kind, d) {
     for (const x of items) {
       h += `<div class="mi" tabindex="-1" data-ext="${esc(x.id)}" title="${esc(x.name)} ${esc(x.version)}">
         ${x.icon ? `<img src="${esc(x.icon)}" alt="">` : '<span class="ph"></span>'}<span class="t">${esc(x.name)}</span>
-        ${x.options ? `<button class="sub" data-opt="${esc(x.options)}" title="${L('الإعدادات', 'Options')}">⚙</button>` : ''}
+        ${x.options ? `<button class="sub" data-opt="${esc(x.options)}" title="${L('إعداداتها', 'Options')}">⚙</button>` : ''}
         <button class="pin${x.pinned ? ' on' : ''}" data-pinx="${esc(x.id)}" title="${x.pinned ? L('إلغاء التثبيت من الشريط', 'Unpin from the bar') : L('تثبيت في الشريط', 'Pin to the bar')}">${ICO.pin}</button>
         <button class="x" data-rm="${esc(x.id)}" title="${L('إزالة', 'Remove')}">${ICO.x}</button></div>`;
     }
