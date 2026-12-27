@@ -43,9 +43,10 @@ module.exports = ({ perms, at, own, tabOf, quitting }) => {
   async function leave(tabs) {
     const open = [];
     for (const t of tabs.filter(can)) {
-      const wc = t.view.webContents, on = tabOf(wc); if (queued.has(wc)) return false;
+      const wc = t.view.webContents, on = tabOf(wc);
       // (somebody is at another page now: the question that stands for the one before holds nothing up)
       if (on) { const { id } = lineOf(on.win), y = id && standing(id); if (y && !tabs.some(t => t.view && t.view.webContents.id === id)) perms().finish(y, 'other'); }
+      if (queued.has(wc)) return false;   // (its turn comes, now if it was that one's)
       const x = standing(wc.id), up = x && on && on.win.permUp === x;
       if (up && Date.now() - x.q.since < TWICE) return false;
       if (up) agreed.add(wc);   // (pressed again while its question stands: that is a yes)
