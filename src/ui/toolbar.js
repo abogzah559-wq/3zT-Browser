@@ -866,7 +866,7 @@ function askPerm(q) {
       <i class="pbar"></i>`;
     armPerm(PERM_MS);
   } else if (q.type === 'device') {
-    el.innerHTML = `<div class="ph">${pIco(q.kind)}<span><b>${esc(q.host)}</b> ${L('يبي يتصل بـ', 'wants to connect to')} ${esc(pName(q.kind))}</span></div>
+    el.innerHTML = `<div class="ph">${pIco(q.kind)}<span><b>${esc(q.host)}</b> ${L('يبي يتصل ب', 'wants to connect to ')}${esc(pName(q.kind))}</span></div>
       <div class="pl">${q.devices.length ? q.devices.map(d => `<button class="pd" data-pick="${esc(d.id)}">${esc(d.name || d.id)}</button>`).join('') : `<div class="pn">${L('ما فيه أجهزة متصلة.', 'No devices found.')}</div>`}</div>
       <div class="pf"><button data-pc="ignore">${L('إلغاء', 'Cancel')}</button></div>`;
   } else if (q.type === 'screen') {

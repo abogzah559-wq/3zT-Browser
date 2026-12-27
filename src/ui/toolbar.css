@@ -28,7 +28,7 @@ body.full #tabs{opacity:1;transform:none}
 .tab{position:relative;flex:0 1 auto;width:190px;min-width:36px;height:28px;display:flex;align-items:center;gap:7px;padding-inline:9px 1px;border-radius:var(--round);cursor:default;color:var(--dim)}
 .tab:hover{background:var(--fill);color:var(--text)}
 .tab.on{background:var(--press);color:var(--text)}
-.tab.zz .fi{opacity:.55}
+.tab.zz .fi{opacity:.6}
 .tab.drag{background:var(--soft);z-index:2}
 .tab .fi{flex:none;width:16px;height:16px;display:grid;place-items:center}
 .tab .fi img{width:16px;height:16px;object-fit:contain}
@@ -240,7 +240,7 @@ html[dir=rtl] #perm .pbar{transform-origin:right}
 #perm .ph svg{color:var(--accent);flex:none}
 #perm .pl{display:flex;flex-direction:column;gap:4px;max-height:260px;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--press) transparent}
 #perm.screen .pl{display:block;max-height:none}
-#perm .pd{text-align:start;border-color:transparent;border-radius:var(--r2);padding:8px 12px;background:var(--fill);font-size:var(--f2)}
+#perm .pd{flex:none;text-align:start;border-color:transparent;border-radius:var(--r2);padding:8px 12px;background:var(--fill);font-size:var(--f2)}
 #perm .pn{padding:8px 4px;color:var(--dim)}
 #perm .pf{display:flex;justify-content:flex-end;padding-top:10px}
 #perm .pg-t{font-size:var(--f1);color:var(--dim);margin:6px 4px}
@@ -248,7 +248,7 @@ html[dir=rtl] #perm .pbar{transform-origin:right}
 #perm .ps{display:flex;flex-direction:column;gap:6px;padding:6px;border-radius:var(--r2);background:var(--fill)}
 #perm :is(.pd,.ps):hover{border-color:var(--accent);background:var(--soft)}
 #perm .ps :is(img,.pe){width:100%;aspect-ratio:16/9;object-fit:contain;background:var(--bg);border-radius:var(--r1);display:block}
-#perm .ps span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:start}
+#perm .ps span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #permChip{color:var(--bad)}
 /* the site's permissions in the shield panel */
 .prow{flex-wrap:nowrap}
