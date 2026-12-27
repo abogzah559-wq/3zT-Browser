@@ -61,7 +61,8 @@ let addrTab = null, addrDirty = false, seen = '';   // the tab the address bar t
 const eye = url => { const path = url.search(/[^:/?#][/?#]/) + 1; return !path ? url : url.slice(0, path) + url.slice(path).replace(/(%[89a-f][\da-f])+/gi, s => { try { return decodeURIComponent(s).replace(/[^\p{L}\p{M}\p{N}]|\p{DI}/gu, encodeURIComponent); } catch (e) { return s; } }); };
 // (with the keyboard in it: the address itself, to be changed or copied. true: it was another one)
 const address = () => { const a = $('addr'), to = document.activeElement === a && document.hasFocus() ? S.url : seen; addrDirty = false; if (a.value === to) return false; a.value = to; return true; };
-ui.on('page:state', p => {
+ui.on('page:state', pageState);
+function pageState(p) {
   const langChanged = 'lang' in p && p.lang !== S.lang, tabChanged = 'activeId' in p, was = S.activeId;
   Object.assign(S, p); if ('url' in p) seen = eye(S.url);
   const d = document.documentElement;
@@ -101,7 +102,7 @@ ui.on('page:state', p => {
   renderPins();
   drawDl();
   if (!$('drop').hidden && openKind && openKind !== 'sug' && openKind !== 'tabs') renderMenu(openKind);
-});
+}
 function applyTips() {
   document.querySelectorAll('[data-tip]').forEach(el => {
     const k = el.dataset.tip;
@@ -779,14 +780,15 @@ function offer(text, btns, opts = {}) {
   toastOn = true; toastMs = opts.ms; keepToast();
   if (!openKind && !permOn) ui.send('ui:expand', stripH + 80);
 }
-ui.on('pw-offer', o => {
+ui.on('pw-offer', pwOffer);
+function pwOffer(o) {
   const answer = choice => ui.send('pw:answer', { id: o.id, choice });
   offer(o.update ? L('تحديث كلمة السر المحفوظة؟', 'Update saved password?') : L('حفظ كلمة السر؟', 'Save password?'),
     [{ label: o.update ? L('تحديث', 'Update') : L('حفظ', 'Save'), fn: () => answer('save') },
      { label: L('لا', 'No'), alt: true, fn: () => answer('no') },
      ...(o.update ? [] : [{ label: L('أبداً لهذا الموقع', 'Never for this site'), alt: true, fn: () => answer('never') }])],
     { sub: `${o.username || L('(بدون اسم مستخدم)', '(no username)')} · ${o.host}`, ms: 20000 });
-});
+}
 function hideToast() { $('toast').hidden = true; toastOn = false; permFit(); }
 /* after a silent update: a calm green note for 3 seconds, "Details" shows what changed */
 let updateInfo = null;

@@ -2,19 +2,21 @@
 import http from 'node:http';
 import { sleep, poll, launch, connect } from './browser.mjs';
 import { makeProfile } from './profiles.mjs';
+import { PAGES, states } from './faces-states.mjs';
 
 const ARTICLE = `<article><h1>How olive trees are grown</h1>${'<p>Olive trees like dry summers and mild winters. They are planted far apart, so that every tree gets its light, and are pruned once a year after the harvest. The fruit is picked by hand or shaken from the branches, and pressed on the same day.</p>'.repeat(14)}</article>`;
-const FAULTS = `<!doctype html><title>faults</title><style>body{height:100vh;margin:0;direction:ltr;padding:20px;box-sizing:border-box;background:#111;color:#eee;font:16px sans-serif;overflow:hidden}body>*{position:absolute}::selection{background:#048;color:#fff}#wrong-edge::selection{background:none}#wrong-held:active{background:#ddd}button{width:90px;height:32px;padding:0;background:#333;color:#fff;border:0;white-space:nowrap;overflow:visible}div{width:80px;text-align:right;overflow:hidden;white-space:nowrap}</style>
-  <div style="top:20px">right</div><div style="top:50px" class="wrong">these wrong words are longer than their place</div>
+const FAULTS = `<!doctype html><title>faults</title><style>body{height:100vh;margin:0;direction:ltr;padding:20px;box-sizing:border-box;background:#111;color:#eee;font:16px sans-serif;overflow:hidden}body>*{position:absolute}::selection{background:#048;color:#fff}#wrong-edge::selection{background:none}#wrong-held:active{background:#ddd}:is(button,select):not(#wrong-still):hover{text-decoration:underline}#wrong-unseen,#right-unseen{opacity:0}#right-unseen:focus-visible{opacity:1}button{width:90px;height:32px;padding:0;background:#333;color:#fff;border:0;white-space:nowrap;overflow:visible}div{width:80px;text-align:right;overflow:hidden;white-space:nowrap}</style>
+  <div style="top:20px">right</div><button title="right" style="top:20px;left:300px"></button><button id="wrong-still" style="top:60px;left:540px">wrong</button><button id="wrong-nameless" style="top:20px;left:420px"></button><button id="right-unseen" style="top:60px;left:300px">right</button><button id="wrong-unseen" style="top:60px;left:420px">wrong</button><div style="top:50px" class="wrong">these wrong words are longer than their place</div>
   <button style="top:100px">right</button><button id="wrong-out" style="top:100px;left:760px">x</button>
   <button style="top:150px">right</button><button id="wrong-over" style="top:150px;left:100px">wrong</button><button style="top:150px;left:200px">right</button>
   <button style="top:200px">right</button><button id="wrong-small" style="top:200px;left:150px;height:18px">x</button>
   <p style="top:240px">right</p><p id="wrong-pale" style="top:270px;color:#555">wrong</p>
-  <input id="right-edge" style="top:330px;height:32px;padding:0 14px;border:1px solid #777;border-radius:16px;text-overflow:ellipsis"><input id="wrong-edge" style="top:330px;left:300px;height:32px;padding:0 4px;border:1px solid #777;border-radius:16px;text-overflow:ellipsis">
-  <select id="right-list" style="top:380px;width:60px;height:32px;padding:0 24px 0 4px;appearance:none"><option>a</select><select id="wrong-list" style="top:380px;left:300px;height:32px;padding-right:24px"><option>a</select>
+  <input id="right-edge" title="right" style="top:330px;height:32px;padding:0 14px;border:1px solid #777;border-radius:16px;text-overflow:ellipsis"><input id="wrong-edge" title="wrong" style="top:330px;left:300px;height:32px;padding:0 4px;border:1px solid #777;border-radius:16px;text-overflow:ellipsis">
+  <select id="right-list" title="right" style="top:380px;width:60px;height:32px;padding:0 24px 0 4px;appearance:none"><option>a</select><select id="wrong-list" title="wrong" style="top:380px;left:300px;height:32px;padding-right:24px"><option>a</select>
   <aside id="panel" style="top:420px;left:20px;width:200px;height:60px;padding:14px;background:#222"><button>right</button></aside><b id="wrong-over-the-panel" style="top:415px;left:150px;width:90px;height:30px;background:#333"></b>
   <p style="top:490px;width:300px;text-align:right">right</p><p id="wrong-aside" style="top:520px;width:300px;direction:ltr">wrong</p><button style="top:555px">right</button><button id="wrong-held" style="top:555px;left:150px">x</button><script>document.documentElement.dir = 'rtl'</script>`;
 const srv = http.createServer((q, r) => {
+  const p = PAGES[q.url]; if (p) { if (typeof p === 'function') return p(q, r); r.setHeader('Content-Type', 'text/html; charset=utf-8'); return r.end(p); }
   if (q.url.startsWith('/file')) { r.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Length': 4e6, 'Content-Disposition': `attachment; filename="${q.url.slice(6) || 'file.zip'}"` }); const t = setInterval(() => r.write(Buffer.alloc(q.url.includes('slow') ? 2e4 : 2e6)) || 1, 500); r.on('close', () => clearInterval(t)); return; }
   r.setHeader('Content-Type', 'text/html; charset=utf-8'); if (q.url === '/faults') return r.end(FAULTS); r.end(`<!doctype html><html lang="en"><title>${q.url === '/article' ? 'How olive trees are grown' : 'A website about olive trees and how they are grown'}</title><link rel="icon" href="data:,"><style>body{font:16px sans-serif;margin:120px auto;max-width:700px}</style>${ARTICLE}<a id="link" href="/other">a link</a> <img id="pic" src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='90' height='60'><rect width='90' height='60' fill='teal'/></svg>"> <input id="field" value="some text"></html>`);
 });
@@ -82,13 +84,14 @@ export const FACES = [
   ['reader', async b => { await site(b, '/article'); await poll(async () => !(await bar(b, `$('readerBtn').hidden`)), 8000, 100); await bar(b, `ui.send('reader:toggle'), 1`); await sleep(2500); }, 'reader.html'],
   ['a page that did not open', async b => { await b.go('http://127.0.0.1:9/', false); await sleep(2500); }, 'failed'],
   ['downloader', async b => { await own('downloads')(b); await inPage(b, 'downloads.html', `tzt.mediaWindow(), 1`); await sleep(2500); }, 'media.html', async b => { const t = await b.find('media.html', 2); if (t) { const c = await connect(t); await c.ev(`document.getElementById('wClose').click(), 1`); c.close(); await sleep(800); } }],
-  ['private window', async b => { await bar(b, `ui.send('tab', 'incognito'), 1`); await poll(async () => (await bars(b)).length > 1, 9000, 200); await sleep(1500); }, 'toolbar 2', async b => { const t = (await bars(b))[0]; const c = await connect(t); if (await c.ev(`S.private`)) await c.ev(`document.getElementById('wClose').click(), 1`); c.close(); await sleep(800); }]
+  ['private window', async b => { await bar(b, `ui.send('tab', 'incognito'), 1`); await poll(async () => (await bars(b)).length > 1, 9000, 200); await sleep(1500); }, 'toolbar 2', async b => { const t = (await bars(b))[0]; const c = await connect(t); if (await c.ev(`S.private`)) await c.ev(`document.getElementById('wClose').click(), 1`); c.close(); await sleep(800); }],
+  ...states({ SITE, bar, drop, shut, site, only, own, inPage, held, again, known })
 ];
 
 /* the page (or the toolbar) a face is in, connected; null when it is not there */
 export async function at(b, where) {
   if (where.startsWith('toolbar')) { const l = await bars(b); for (const t of l) { const c = await connect(t); if (where === 'toolbar' ? !(await c.ev(`S.private`)) : await c.ev(`S.private`)) return c; c.close(); } return null; }
-  for (const t of (await b.targets()).filter(t => t.type === 'page' && (where === 'failed' ? /^(chrome-error|http:\/\/127\.0\.0\.1:9\/|3zt|file:.*failed)/.test(t.url) : t.url.includes(where)))) { const c = await connect(t); if (await c.ev(`document.visibilityState`) === 'visible') return c; c.close(); }
+  for (const t of (await b.targets()).filter(t => t.type === 'page' && (where === 'failed' ? /^(chrome-error|https?:\/\/(127\.0\.0\.1:9\/|127\.0\.0\.1:\d+\/(round)?$|nothing\.invalid)|3zt|file:.*failed)/.test(t.url) : t.url.includes(where)))) { const c = await connect(t); if (await c.ev(`document.visibilityState`) === 'visible') return c; c.close(); }
   return null;
 }
 export const done = () => srv.close();

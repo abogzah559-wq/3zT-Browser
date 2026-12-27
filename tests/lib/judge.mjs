@@ -6,6 +6,7 @@
 //   edge      words that begin on the edge of a round field
 //   covered   something of a menu, a panel or a question that lies under something else
 //   theirs    a field drawn by the system, not by 3zT
+//   nameless  something to press that neither shows nor tells what it is
 //   aside     words of an Arabic interface that hang on its left side
 //   pale      text with less than 4.5 to 1 against what is behind it (axe-core)
 /* eslint-disable no-undef */
@@ -30,10 +31,16 @@ async function judge(o) {
       if (!v.scroll && !dots && ![e, e.parentElement].some(x => css(x).textOverflow === 'ellipsis') && (r.left < v.l - 1.5 && css(e).overflowX !== 'visible' || r.right > v.r + 1.5 && css(e).overflowX !== 'visible')) faults.push(`cut ${say(e)}`);
       if (!v.scroll && !(dots && theirs) && (r.left < -1 || r.right > W + 1)) faults.push(`out ${say(e)} ${Math.round(r.left)}..${Math.round(r.right)} of ${W}`); }
   }
+  // (a box that hides what does not fit, and cannot be scrolled: no words over its lower or upper edge)
+  for (const e of all) { const n = [...e.childNodes].find(n => n.nodeType === 3 && n.data.trim()); if (!n || css(e).webkitLineClamp !== 'none') continue; RANGE.selectNodeContents(n); const r = RANGE.getBoundingClientRect(); for (let p = e; p && p !== document.body; p = p.parentElement) { const s = css(p).overflowY, q = box(p); if (/auto|scroll/.test(s)) break; if (/hidden|clip/.test(s) && (r.bottom > q.bottom + 4 || r.top < q.top - 4)) { faults.push(`cut ${say(e)} by the edge of ${say(p).slice(0, 12)}`); break; } } }
   if (document.documentElement.scrollWidth > W + 1) faults.push(`out the page is ${document.documentElement.scrollWidth} wide in ${W}`);
 
   // what is pressed
   const press = all.filter(e => e.matches('button,a[href],input:not([type=hidden]),select,textarea,[role=button],[role=menuitem],[role=tab],summary') && !(e.disabled && e.matches('input')));
+  for (const e of press) if (e.matches('button') && css(e).overflowY === 'visible' && e.scrollHeight > e.clientHeight + 1 && e.textContent.trim()) faults.push(`cut ${say(e)} is ${e.scrollHeight} high in ${e.clientHeight}`);
+  // (the words of a box to tick stand beside it, or where the words of the other rows begin)
+  for (const e of all) if (e.matches('label:has(>[type=checkbox])')) { const n = [...e.childNodes].find(n => n.nodeType === 3 && n.data.trim()); if (!n) continue; RANGE.selectNodeContents(n); const t = RANGE.getBoundingClientRect(), b = box(e), c = box(e.querySelector('input')), [far, gap] = css(e).direction === 'rtl' ? [b.right - t.right, c.left - t.right] : [t.left - b.left, t.left - c.right]; if (far > 40 && gap > 40) faults.push(`aside ${say(e)} ${Math.round(gap)} from its box`); }
+  for (const e of press) if (!e.disabled && ![e.textContent, e.title, e.ariaLabel, e.placeholder, ...[...(e.labels || [])].map(l => l.textContent), ...[...e.querySelectorAll('img')].map(i => i.alt)].some(t => t && t.trim()) || (e.matches('select') && ![e.title, e.ariaLabel, ...[...e.labels].map(l => l.textContent)].some(t => t && t.trim()))) faults.push(`nameless ${say(e)}`);
   const spots = press.map(e => ({ e, r: box(e), v: view(e), layer: layer(e) })).filter(x => x.v.r - x.v.l > 1 && x.v.b - x.v.t > 1);
   for (const { e, r, v } of spots) {
     if (v.l < -1 || v.r > W + 1 || (!v.scroll && !moves && (v.t < -1 || v.b > H + 1))) faults.push(`out ${say(e)} ${[r.left, r.top, r.right, r.bottom].map(Math.round)} of ${W},${H}`);
@@ -54,11 +61,16 @@ async function judge(o) {
   }
   // what lies over the page can be reached: nothing of the page, and no other layer, is over it (the bar is under an open menu)
   for (const x of spots) if (x.layer !== document.body && x.layer.id !== 'strip' && !x.v.scroll) { const h = document.elementFromPoint((x.v.l + x.v.r) / 2, (x.v.t + x.v.b) / 2); if (h && layer(h) !== x.layer) faults.push(`covered ${say(x.e)} by ${say(h)}`); }
-  for (const p of document.querySelectorAll('#panel:not([hidden]),#drop:not([hidden]),dialog[open]')) if (seen(p)) { const q = box(p); for (const [x, y] of [[q.left + 20, q.top + 8], [q.right - 20, q.top + 8], [q.left + 20, q.bottom - 8], [q.right - 20, q.bottom - 8]]) { const h = document.elementFromPoint(x, y); if (h && !p.contains(h)) faults.push(`covered ${say(p).slice(0, 12)} by ${say(h)}`); } }
+  for (const p of document.querySelectorAll('#panel:not([hidden]),#drop:not([hidden]),#aiMenu:not([hidden]),#sug:not([hidden]),dialog[open]')) if (seen(p)) { const q = box(p); if (q.top < -1 || q.bottom > H + 1) faults.push(`out ${say(p).slice(0, 12)} ${Math.round(q.top)}..${Math.round(q.bottom)} of ${H}`); if (p.scrollWidth > p.clientWidth + 1) faults.push(`out ${say(p).slice(0, 12)} what is in it is ${p.scrollWidth} wide in ${p.clientWidth}`); for (const [x, y] of [[q.left + 20, q.top + 8], [q.right - 20, q.top + 8], [q.left + 20, q.bottom - 8], [q.right - 20, q.bottom - 8]]) { const h = document.elementFromPoint(x, y); if (h && !p.contains(h)) faults.push(`covered ${say(p).slice(0, 12)} by ${say(h)}`); } }
   // (addresses and code go from left to right in every language, and a centred line has no side)
   if (document.documentElement.dir === 'rtl') for (const e of all) { const s = css(e); if (s.display === 'inline' || !/start|left/.test(s.textAlign) || (s.direction !== 'ltr' && s.textAlign !== 'left') || e.closest('[dir=ltr],.ltr,.src,article,.path,#addr,.head,.cut') || e.matches('input') || ![...e.childNodes].some(n => n.nodeType === 3 && n.data.trim())) continue;
     RANGE.selectNodeContents(e); if (box(e).width - RANGE.getBoundingClientRect().width > 24) faults.push(`aside ${say(e)}`); }
 
+  // (an address alone on its line begins where the other lines begin)
+  if (document.documentElement.dir === 'rtl') for (const e of all) { const s = css(e); if (s.direction !== 'ltr' || s.display === 'inline' || !/start|left/.test(s.textAlign) || e.matches('input,pre,article *') || css(e.parentElement).direction === 'ltr' || ![...e.childNodes].some(n => n.nodeType === 3 && n.data.trim())) continue;
+    RANGE.selectNodeContents(e); const r = RANGE.getBoundingClientRect(); if (r.height < parseFloat(s.fontSize) * 2 && box(e).right - r.right > 24) faults.push(`aside ${say(e)}`); }
+
+  const head = document.querySelector('.row.head'), first = head && head.nextElementSibling; if (first && seen(head)) [...head.children].forEach((e, i) => { const a = box(e), b = box(first.children[i] || e), by = document.documentElement.dir === 'rtl' ? b.right - a.right : a.left - b.left; if (Math.abs(by) > 1) faults.push(`aside ${say(e)} ${Math.round(by)} from its column`); });
   const under = document.querySelector('.big+.note'); if (under && seen(under) && css(under).textAlign !== 'center') faults.push(`aside ${say(under)}`);   // (the words of a number stand under it)
   // (a button at the end of a field stands in the room the field keeps for it)
   for (const x of spots) if (x.e.matches('input,textarea')) { const s = css(x.e); x.v = { ...x.v, l: Math.max(x.v.l, x.r.left + parseFloat(s.paddingLeft)), r: Math.min(x.v.r, x.r.right - parseFloat(s.paddingRight)) }; }
@@ -69,7 +81,7 @@ async function judge(o) {
   // text that can be read
   if (o.axe) {
     const back = document.documentElement.style.background; if (o.behind) document.documentElement.style.background = o.behind;
-    const r = await axe.run(root, { runOnly: ['color-contrast'], resultTypes: ['violations', 'incomplete'], ...(o.skip ? { exclude: [[o.skip]] } : {}) }); document.documentElement.style.background = back;
+    const r = await axe.run(o.skip ? { include: root, exclude: o.skip } : root, { runOnly: ['color-contrast'], resultTypes: ['violations', 'incomplete'] }); document.documentElement.style.background = back;
     for (const v of r.violations) for (const n of v.nodes) { const d = n.any[0].data; faults.push(`pale ${n.target} ${d.contrastRatio} ${d.fgColor} on ${d.bgColor}`); }
     // what it leaves open: text over a picture, a sign of one letter (that one it did measure), something half behind a menu
     for (const v of r.incomplete) for (const n of v.nodes) { const d = n.any[0].data || {}; if (d.contrastRatio && d.contrastRatio < 4.5) faults.push(`pale ${n.target} ${d.contrastRatio} ${d.fgColor} on ${d.bgColor}`); else open.push(`${n.target} ${d.messageKey}`); }
@@ -93,3 +105,24 @@ function pressed(behind) {
   return faults;
 }
 export const PRESSED = String(pressed);
+
+/* what the keyboard comes to can be seen while it is there, also where only the mouse shows it otherwise */
+async function unseen() {
+  const had = document.activeElement, faults = [], kinds = new Set(), shown = (e, opacityProperty) => e.checkVisibility({ opacityProperty, visibilityProperty: true });
+  for (const e of document.querySelectorAll('button,a[href],input,select,textarea,[tabindex="0"]')) {
+    const kind = e.id || e.className, label = e.closest('label'); if (e.tabIndex < 0 || e.disabled || kinds.has(kind) || !shown(e, false) || shown(e, true) || (label && shown(label, true))) continue;
+    kinds.add(kind); e.focus({ preventScroll: true, focusVisible: true }); await new Promise(done => setTimeout(done, 30)); for (const a of document.getAnimations()) if (a.transitionProperty) a.finish();
+    if (document.activeElement === e && !shown(e, true)) faults.push(`unseen ${kind} "${(e.title || e.textContent).trim().slice(0, 28)}"`);
+  }
+  if (had && had.focus) had.focus({ preventScroll: true }); return faults;
+}
+export const UNSEEN = String(unseen);
+
+/* called before and while everything is under the mouse: what does not change then does not say that it can be pressed
+   (what is chosen already looks chosen) */
+function still() {
+  const sign = e => [e, ...e.querySelectorAll('*')].flatMap(x => ['', '::before', '::after'].map(part => { const s = getComputedStyle(x, part); return [s.backgroundColor, s.backgroundImage, s.color, s.borderTopColor, s.filter, s.opacity, s.outlineStyle, s.textDecorationLine, s.transform].join(); })).join();
+  const l = [...document.querySelectorAll('button:not(:disabled,.on,.sel),select:not(:disabled)')].filter(e => e.checkVisibility({ visibilityProperty: true })), was = window.wasThere; if (!was) { window.wasThere = new Map(l.map(e => [e, e.matches(':hover') ? '' : sign(e)])); return []; }   // (the real mouse may be on one)
+  delete window.wasThere; return [...new Set(l.filter(e => was.get(e) === sign(e)).map(e => `still under the mouse: ${e.id || `${e.parentElement.id || e.parentElement.className} ${e.className}`} "${e.textContent.trim().slice(0, 20)}"`))];
+}
+export const STILL = String(still);
