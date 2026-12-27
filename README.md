@@ -134,7 +134,8 @@ delete it.
   developer tools, private windows.
 - Links, forms and scripts that open new tabs keep the original request (POST data, Referer,
   `window.opener`), which download sites depend on.
-- External protocols (`mailto:`, `discord://`, …) open through Windows after confirmation.
+- External protocols (`mailto:`, `discord://`, …) open through Windows after
+  confirmation; a mail link you press opens at once.
 - Subtle interface animations (about 150 ms, opacity and movement only), disabled when Windows
   requests reduced motion.
 
@@ -258,7 +259,7 @@ delete it.
   is receiving the same file (same size), so links aria2 cannot fetch — form posts, one-time links, servers
   that refuse a second request — simply continue in Chromium. aria2 runs hidden, only while it has work,
   listens on `127.0.0.1` behind a random secret, and closes with the browser after saving its progress.
-  Smaller files use Chromium's parallel downloading.
+  Smaller files are downloaded by Chromium.
 - Toolbar list for the current session and a downloads page (`3zt://downloads`, `Ctrl+J`) with history
   and search.
 - Drag a finished file onto a website, the desktop or a folder.
@@ -337,7 +338,7 @@ extension that also uses them still runs: `contextMenus`, `commands`, `notificat
 `history`, `sidePanel` and a few more. Rules about requests (`declarativeNetRequest`, `webRequest`) have no effect: the
 browser looks at every request itself, with its own ad blocker, and says so before such an extension is installed. The
 extension finds its rules as it left them, but they are not loaded into memory ([`tests/extrules.mjs`](tests/extrules.mjs)).
-`nativeMessaging` is not supported.
+`nativeMessaging` is not supported; "Import from Chrome" leaves out extensions that need it or `offscreen` documents.
 
 ## Architecture
 
@@ -365,6 +366,11 @@ src/
   webstore.js          the Chrome Web Store: installs, updates (crx.js checks and opens a downloaded package)
   darkmode.js          which websites are dark by themselves (found out in preload-newtab.js)
   striptint.js         the current site's colour for the toolbar
+  session.js           the windows and tabs of last time, and what was closed (address.js, bookmarks.js, icons.js: what their names say)
+  commands.js          what the browser does for a key or a button, and which keys
+  smallwindows.js      the small windows websites open, to sign in for example
+  pageasks.js          what a page asks before it is left, and names and passwords for a server (leaving.js: what closing 3zT would lose)
+  diskpages.js         pages opened from the disk: what they may read
   menus.js             the right-click menus and the browser's questions, drawn by the toolbar (ui/ask.js)
   failed.js            the page for a website that did not open (ui/failed.css)
   autoconsent.js       cookie popups: DuckDuckGo's Autoconsent and the rules a page needs
@@ -385,7 +391,7 @@ src/
                        kept up to date from social-layout.json on GitHub
   songid.js            song recognition: the fingerprint library (downloaded, checksums pinned), the worker
                        thread that runs it, Shazam's answer (ui/songid.html is the hidden page that hears a tab)
-  downloads.js         download manager (hands large files to aria2)
+  downloads.js         download manager (hands large files to aria2; dlnames.js: what a file is called)
   aria2.js             the aria2 helper process and its JSON-RPC connection
   downloaderwin.js     the downloader's window and what it asks for
   media/engine.js      video / audio / photo downloader: how a link is tried, cut and checked
@@ -402,9 +408,9 @@ src/
   inject/              scripts injected into Twitch (third-party) and TikTok / Instagram
   vendor/              Readability, tldts; Autoconsent (added at build time)
 scripts/               build_win.py, fetch_tools.mjs, fetch_autoconsent.mjs, make_app_bundle.py, sign-update.mjs, latest-json.mjs, check-commits.mjs
-tests/                 e2e.mjs, bar.mjs, newtab.mjs, asks.mjs, windows.mjs, tabs.mjs, addresses.mjs, shortcuts.mjs, firsttiles.mjs, songid.mjs, social.mjs, social-layout.mjs, history.mjs, stores.mjs, extensions.mjs, webstore.mjs, extrules.mjs, known-extensions.mjs, real.mjs, passwords.mjs, permissions.mjs, ending.mjs, controls.mjs, disk.mjs, pages.mjs, ytrules.mjs, updater.mjs, update-test.mjs, setup-cut.mjs, upgrade.mjs, contract.mjs, startup.mjs, adblock.mjs, crx.mjs, dark.mjs, looks.mjs,
+tests/                 e2e.mjs, bar.mjs, newtab.mjs, asks.mjs, notes.mjs, windows.mjs, tabs.mjs, addresses.mjs, shortcuts.mjs, firsttiles.mjs, icons.mjs, drawn.mjs, songid.mjs, social.mjs, social-layout.mjs, history.mjs, stores.mjs, limits.mjs, extensions.mjs, webstore.mjs, extrules.mjs, known-extensions.mjs, real.mjs, sites-real.mjs, passwords.mjs, permissions.mjs, ending.mjs, controls.mjs, disk.mjs, pages.mjs, ytrules.mjs, updater.mjs, update-test.mjs, setup-cut.mjs, upgrade.mjs, contract.mjs, startup.mjs, adblock.mjs, crx.mjs, dark.mjs, looks.mjs,
                        style.mjs, faces.mjs, blocking.mjs, menus.mjs, frames.mjs, engine.mjs, downloads.mjs, savewindow.mjs,
-                       kill.mjs, leaks.mjs, dragging.mjs, rest.mjs, soak.mjs, media-tools.mjs, media-real.mjs, bench.mjs, speed.mjs, resources.mjs, dark-sites.mjs, site-check.mjs, site-report.mjs, fp-check.mjs; lib/ starts and stops browsers for them
+                       kill.mjs, leaks.mjs, left.mjs, dragging.mjs, rest.mjs, soak.mjs, lightness.mjs, measure.mjs, media-tools.mjs, media-real.mjs, bench.mjs, speed.mjs, resources.mjs, dark-sites.mjs, site-check.mjs, site-report.mjs, fp-check.mjs; lib/ starts and stops browsers for them
 installer/             Inno Setup script, wizard images, in-app release notes (Arabic)
 ```
 
@@ -545,6 +551,7 @@ Everything is stored locally in `%APPDATA%\3zT Browser`:
 | `settings.json` | Settings |
 | `bookmarks.json`, `history.ndjson`, `favicons.json` | Bookmarks, history, site icons (kept at 32 px) |
 | `session.json` | Open windows and tabs |
+| `shortcuts.json` | The icons of the new tab page's shortcuts, for its first picture |
 | `downloads.json` | Downloads list |
 | `dark-sites.json` | Which of the last 2,000 websites are dark by themselves (cleared with the history), and those you want as they were made |
 | `passwords.json` | Saved passwords (encrypted) |

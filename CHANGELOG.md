@@ -38,7 +38,7 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
 - What was opened or changed just before Windows shuts down is saved, and an update that was waiting goes in at the next start.
 - The tabs of last time come back also after only a private window, or the downloader, was left open.
 - Downloads: one that is stopped goes on from its place after a restart, small ones too; "Retry" does what it says; one the
-  website refuses stays in the list with the reason; a file that was put together wrongly is never called finished; the next
+  website refuses stays in the list; a file that was put together wrongly is never called finished; the next
   download never lands in the file of the one before it; "Replace" in the save window replaces the old file.
 - Downloads of a private window stay in that window.
 - What a private window asks 3zT's own services for (suggestions, translation, ratings) goes out without your sign-ins.
