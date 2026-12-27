@@ -5,6 +5,7 @@
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import os from 'node:os';
+import { gunzipSync } from 'node:zlib';
 import path from 'node:path';
 import { ok, report } from './lib/report.mjs';
 
@@ -90,12 +91,18 @@ fs.writeFileSync(path.join(dir, 'lists.bin'), fs.readFileSync(path.join(dir, 'li
 const cut = new AdBlocker(dir); await cut.load(); ok('a damaged file is made again from the lists', cut.full && cut.ruleCount === first.ruleCount, `${cut.ruleCount} rules`);
 // downloaded: only the lines it reads are kept, and it decides the same
 const kept = fs.mkdtempSync(path.join(os.tmpdir(), '3zt-lists-')), fresh = new AdBlocker(kept), text = u => texts[/easyprivacy/.test(u) ? 1 : 0]; await fresh.refresh(async u => ({ ok: true, text: async () => text(u) }), true);
-const c = wrong(fresh), whole = texts.reduce((n, t) => n + t.length, 0), left = ['easylist', 'easyprivacy'].reduce((n, l) => n + fs.statSync(path.join(kept, l + '.txt')).size, 0);
-ok('downloaded lists are kept without what is not read, and decide the same', fresh.full && fresh.ruleCount === first.ruleCount && !c.length && left < whole * .8, `${c.length} different, ${(whole / 1048576).toFixed(1)} -> ${(left / 1048576).toFixed(1)} MB`);
+const c = wrong(fresh), whole = texts.reduce((n, t) => n + t.length, 0), packed = ['easylist', 'easyprivacy'].map(l => fs.readFileSync(path.join(kept, l + '.txt.gz'))), left = packed.reduce((n, b) => n + gunzipSync(b).length, 0), disk = packed.reduce((n, b) => n + b.length, 0);
+ok('downloaded lists are kept without what is not read, and decide the same', fresh.full && fresh.ruleCount === first.ruleCount && !c.length && left < whole * .8 && disk < left / 2, `${c.length} different, ${(whole / 1048576).toFixed(1)} -> ${(left / 1048576).toFixed(1)} MB, ${(disk / 1048576).toFixed(1)} on the disk`);
 // (blanks around a line and Windows' line ends change nothing)
 const loose = fs.mkdtempSync(path.join(os.tmpdir(), '3zt-lists-')), other = new AdBlocker(loose); await other.refresh(async u => ({ ok: true, text: async () => text(u).replace(/^\|\|.*$/gm, l => `  ${l} \t`).replaceAll('\n', '\r\n') }), true);
 ok('the same when its lines have blanks around them', other.ruleCount === first.ruleCount && ['block', 'block3p', 'allow', 'popup'].every(k => other[k].length === first[k].length && other[k].every((v, i) => v === first[k][i])), `${other.ruleCount} rules`); fs.rmSync(loose, { recursive: true, force: true });
-await fresh.refresh(async () => ({ ok: true, text: async () => '<p>Sign in to use this network</p><script>if (a||b) c()</script>'.repeat(1000) }), true); ok('a page that is no list changes nothing', fresh.ruleCount === first.ruleCount && fs.statSync(path.join(kept, 'easylist.txt')).size > 1e6);
+await fresh.refresh(async () => ({ ok: true, text: async () => '<p>Sign in to use this network</p><script>if (a||b) c()</script>'.repeat(1000) }), true); ok('a page that is no list changes nothing', fresh.ruleCount === first.ruleCount && gunzipSync(fs.readFileSync(path.join(kept, 'easylist.txt.gz'))).length > 1e6);
+// kept as plain text by an older version: read like that until the new ones are there, and then gone.
+{ const at = fs.mkdtempSync(path.join(os.tmpdir(), '3zt-lists-')), has = () => fs.readdirSync(at).filter(f => f.startsWith('easy')).join(' '), open = async () => { const x = new AdBlocker(at); await x.load(); return x; };
+  for (const [i, l] of ['easylist', 'easyprivacy'].entries()) fs.writeFileSync(path.join(at, l + '.txt'), texts[i]);
+  const x = await open(), n = [x.ruleCount]; await x.refresh(async () => { throw new Error('no connection'); }); n.push(x.ruleCount, has()); await x.refresh(async u => ({ ok: true, text: async () => text(u) })); n.push(x.ruleCount, has());
+  fs.unlinkSync(path.join(at, 'lists.bin')); n.push((await open()).ruleCount);
+  ok('lists an older version kept are read until new ones are there, and then gone', [0, 1, 3, 5].every(i => n[i] === first.ruleCount) && n[2] === 'easylist.txt easyprivacy.txt' && n[4] === 'easylist.txt.gz easyprivacy.txt.gz', n.join(', ')); fs.rmSync(at, { recursive: true, force: true }); }
 // a list that did not arrive is asked for again the next time, not after four days
 { const at = fs.mkdtempSync(path.join(os.tmpdir(), '3zt-lists-')), x = new AdBlocker(at), asked = []; let off = /./;
   const fetch = async u => { asked.push(u); if (off.test(u)) throw new Error('no connection'); return { ok: true, text: async () => text(u) }; }, again = async on => { off = on; asked.length = 0; await x.refresh(fetch); return asked.length; };

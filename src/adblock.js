@@ -7,6 +7,8 @@
  */
 const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
+const { pipeline } = require('stream');
 const { site } = require('./domains');
 const { hostname } = require('./urls');
 
@@ -77,7 +79,7 @@ const pathRule = p => new RegExp('^' + p.replace(/[.+?${}()|[\]\\]/g, '\\$&').re
 const TABLES = ['block', 'block3p', 'allow', 'popup'], MAPS = ['typed', 'allowTyped', 'except'];
 // "||host^" or an exception (@@) for a host or for a path on it, and its options
 const HOST_RULE = /^(?:(@@)|(?=\|\|[a-z0-9.-]+\^(?:[\s$]|$)))\|\|([a-z0-9][a-z0-9.-]*\.[a-z]{2,})([/^:?*][^$\s]*)?(?:\$(.*))?$/i, HOST_RULES = new RegExp(`^[ \\t]*${HOST_RULE.source.slice(1, -1)}[ \\t]*$`, 'gim');
-const exists = f => fs.promises.stat(f).catch(() => null);
+const exists = f => fs.promises.stat(f).catch(() => null), pack = require('util').promisify(zlib.gzip);
 
 class AdBlocker {
   constructor(dir) {
@@ -94,6 +96,8 @@ class AdBlocker {
     this.full = false;                // the lists are in use, not only the built-in names
   }
   file(name) { return path.join(this.dir, name); }
+  /* a list's text on the disk, packed (a third of the size); as it is when a version before 0.25.2 kept it. null: not here */
+  async text(l) { for (const end of ['.txt.gz', '.txt']) { const f = this.file(l.name + end), st = await exists(f); if (st) return { f, st, packed: end !== '.txt' }; } return null; }
   count() { this.ruleCount = this.block.length + this.block3p.length + this.typed.size; }
 
   /* one line of a list: "||host^" rules, with their resource types and third-party option, and every exception for a host.
@@ -134,8 +138,9 @@ class AdBlocker {
     let t = performance.now(), found = false;
     const rest = async () => { if (performance.now() - t > 5) { await new Promise(setImmediate); t = performance.now(); } };
     for (const l of LISTS) try {
-      let tail = '';
-      for await (const chunk of fs.createReadStream(this.file(l.name + '.txt'), 'utf8')) {
+      const at = await this.text(l); if (!at) continue;
+      let tail = '', text = fs.createReadStream(at.f); if (at.packed) text = pipeline(text, zlib.createGunzip(), () => {});
+      for await (const chunk of text.setEncoding('utf8')) {
         const lines = (tail + chunk).split('\n'); tail = lines.pop(); found = true;
         for (let i = 0; i < lines.length; i++) { this.add(out, lines[i].trim()); if (!(i & 127)) await rest(); }
       }
@@ -156,8 +161,8 @@ class AdBlocker {
 
   /* lists.bin: the tables as they are, after a short description { stamp, sizes, typed, allowTyped, except } */
   async stamp() {
-    const st = await Promise.all(LISTS.map(l => exists(this.file(l.name + '.txt'))));
-    return [READ, keyOf(SEED.join(' ')), ...st.map(x => (x ? `${x.size}:${Math.round(x.mtimeMs)}` : '-'))].join('|');
+    const all = await Promise.all(LISTS.map(l => this.text(l)));
+    return [READ, keyOf(SEED.join(' ')), ...all.map(x => (x ? `${x.st.size}:${Math.round(x.st.mtimeMs)}` : '-'))].join('|');
   }
   async save() {
     const head = Buffer.from(JSON.stringify({ stamp: await this.stamp(), sizes: TABLES.map(k => this[k].length), ...Object.fromEntries(MAPS.map(k => [k, [...this[k]]])) }));
@@ -192,8 +197,9 @@ class AdBlocker {
       if (!r.ok) throw new Error('HTTP ' + r.status);
       const t = ((await r.text()).match(HOST_RULES) || []).join('\n');   // (only what add() reads: a third of the lists is about hiding pieces of pages)
       if (t.length < 10000) throw new Error('bad list');
-      const f = this.file(l.name + '.txt');
-      await fs.promises.writeFile(f + '.tmp', t); await fs.promises.rename(f + '.tmp', f); got++;
+      const old = this.file(l.name + '.txt'), f = old + '.gz';
+      await fs.promises.writeFile(f + '.tmp', await pack(t, { level: 1 })); await fs.promises.rename(f + '.tmp', f); got++;
+      await fs.promises.unlink(old).catch(() => {});   // (the one that is not packed, from before)
     } catch (e) {}   // (the copy from before stays, and the next time asks again)
     if (got && await this.apply() && got === LISTS.length) await fs.promises.writeFile(stamp, JSON.stringify({ t: Date.now(), read: READ }));
     return true;
