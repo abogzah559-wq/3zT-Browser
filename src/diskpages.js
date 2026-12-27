@@ -35,8 +35,8 @@ function real(url) {
 }
 
 const DISK = /^(file|ztl):/i;
-/* the page a frame belongs to: an empty one, and one that its page wrote, are part of the page around them */
-const pageOf = f => { while (f.parent && /^(about:|$)/.test(f.url)) f = f.parent; return f.url; };
+/* the page a frame belongs to: an empty one, and one that its page wrote, are part of the page around them, but for one a website emptied */
+const EMPTY = /^(about:|$)/, pageOf = f => { while (f.parent && EMPTY.test(f.url) && !/^http/.test(f.origin)) f = f.parent; return /^http/.test(f.origin) ? f.origin : f.url; };
 /* a request of such a page, or for a file: what becomes of it. (What is to be in a frame is asked for by the page around it: who
    sent the frame there was looked at before, below. A frame with `sandbox` has no origin, and goes by its address) */
 function request({ url, resourceType: type, frame }) {
@@ -77,22 +77,23 @@ const open = (url, from) => {
   return own(u) && !(own(from) && !/newtab\/reader\.html/i.test(from)) ? '' : u;
 };
 const host = x => new URL(x).host, given = url => host(under(real(url))) === host(url);
-/* the same for a window or a menu of this page: which of its frames wants it is not known there, but the website in one of them does
-   not know the address that a file has */
-function wanted(url, wc) {
-  const u = open(url, wc.getURL());
-  return u === url || !/^ztl:/i.test(url) || given(url) || wc.mainFrame.framesInSubtree.some(f => /^ztl:/i.test(f.url) && host(f.url) === host(url)) ? u : '';
+/* the same for a window of this page. Which of its frames wants it is not known there (by: the one that was pressed last): a file's page
+   asks for the files beside it under its own name, and one that has a website in it, which can read that name, when it was pressed itself */
+function wanted(url, wc, by) {
+  if (!/^ztl:/i.test(url)) return open(url, wc.getURL());
+  const mine = f => !!f && !f.isDestroyed() && /^ztl:/i.test(f.url) && host(f.url) === host(url), from = wc.mainFrame.framesInSubtree.find(mine);
+  return given(url) || from && (mine(by) || !from.framesInSubtree.some(f => /^(blob:)?http/.test(pageOf(f)))) ? open(url, from ? from.url : wc.getURL()) : '';
 }
 /* a link of such a page for the frame beside it, as in a manual with its table of contents. Chromium lets frames that are not
    each other's send each other somewhere for `file:` alone, and asks for a new window: the page around them does it */
-function beside(wc, { url, frameName, postBody }) {
-  if (!frameName || postBody || !/^(ztl|https?):/i.test(url) || !DISK.test(wc.getURL()) || !wanted(url, wc)) return false;
+function beside(wc, { url, frameName, postBody }, by) {
+  if (!frameName || postBody || !/^(ztl|https?):/i.test(url) || !DISK.test(wc.getURL()) || !wanted(url, wc, by)) return false;
   const f = wc.mainFrame.framesInSubtree.find(f => f.name === frameName && f.parent && DISK.test(pageOf(f.parent))); if (!f) return false;
   f.parent.executeJavaScript(`self[${f.parent.frames.indexOf(f)}].location.href = ${JSON.stringify(url)}`).catch(() => {}); return true;
 }
 app.on('web-contents-created', (e, wc) => {
   wc.on('will-frame-navigate', d => {
-    const to = open(d.url, d.initiator ? pageOf(d.initiator) : '');
+    const by = d.initiator, to = open(d.url, by && !(by.origin === 'null' && EMPTY.test(by.url)) ? pageOf(by) : '');   // (one with `sandbox` that somebody wrote goes to no file, as in Chrome)
     if (to === d.url || (to ? !d.isMainFrame : d.isMainFrame && wc.navigationHistory.getAllEntries().some(x => x.url === d.url))) return;   // (it goes back to it)
     d.preventDefault(); if (to) wc.loadURL(to).catch(() => {});
   });
@@ -103,6 +104,8 @@ app.on('web-contents-created', (e, wc) => {
 
 module.exports = {
   ours: OURS, open: wanted, beside, request,
+  /* the addresses in a right-click menu: that is asked for in a frame that is known */
+  menu(p) { const from = p.frame ? pageOf(p.frame) : ''; for (const k of ['linkURL', 'srcURL']) p[k] = open(p[k], from); },
   /* a page of this address is watched, and so is one that is not known yet */
   watched: url => !/^(https?|chrome-extension|devtools):/i.test(url) && !own(url),
   watch(ses) {

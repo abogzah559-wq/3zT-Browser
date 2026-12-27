@@ -503,8 +503,8 @@ function doors(tab, wc) {
     else if (!webOpen && d.isMainFrame && !isInternal(d.url)) { d.preventDefault(); loadInto(tab, d.url); }
   });
   wc.setWindowOpenHandler(d => {
-    if (DISK.beside(wc, d)) return { action: 'deny' };
-    const url = DISK.open(d.url, wc);   // (none: a page of ours opens for nobody else)
+    const g = tab.gesture, by = g && Date.now() - g.t < 4000 ? g.frame : null; if (DISK.beside(wc, d, by)) return { action: 'deny' };
+    const url = DISK.open(d.url, wc, by);   // (none: a page of ours opens for nobody else)
     if (url !== d.url) { if (url) tab.win.createTab(url, { after: tab.id }); return { action: 'deny' }; }
     if (isExternalUrl(d.url)) { openExternalAsk(tab, d.url); return { action: 'deny' }; }
     const pop = popupCheck(tab, d);
@@ -604,7 +604,7 @@ function makeView(tab, fromOpener) {
   });
   wc.on('did-navigate-in-page', (e, url, isMain) => { if (isMain) nav(e, url, true); });
   wc.on('audio-state-changed', upd);
-  wc.on('context-menu', (e, p) => { for (const k of ['linkURL', 'srcURL']) p[k] = DISK.open(p[k], wc); MENUS.page(tab, p); });
+  wc.on('context-menu', (e, p) => { DISK.menu(p); MENUS.page(tab, p); });
   let over = '';   // the link under the mouse, or the one the keyboard is on
   wc.on('update-target-url', (e, url) => { over = url; });
   wc.on('input-event', (e, i) => {
@@ -1637,7 +1637,7 @@ function setupIpc() {
     if (x !== w) { if (x.win.isMinimized()) x.win.restore(); x.win.focus(); }
   });
   // the link a click was on, with what is inside links too (src/preload-newtab.js): pop-up blocking
-  ipcMain.on('pop:gesture', (e, href) => { const t = tabOfWc(e.sender) || SMALL.of(e.sender); if (t) t.gesture = { href: String(href || '').slice(0, 2048), t: Date.now() }; });
+  ipcMain.on('pop:gesture', (e, href) => { const t = tabOfWc(e.sender) || SMALL.of(e.sender); if (t) t.gesture = { href: String(href || '').slice(0, 2048), t: Date.now(), frame: e.senderFrame }; });
   ipcMain.on('pip:back', e => { const w = uiWin(e); const t = w && w.active(); if (t && t.pip && pip) pip.exit({ focus: true }); });
   // the bar's page is there (again, after its process ended): the site's colour, the state, and what waits for an answer
   ipcMain.on('ui:ready', e => {
