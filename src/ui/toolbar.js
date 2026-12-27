@@ -233,7 +233,7 @@ list.addEventListener('pointerdown', e => {
   if (e.button !== 0 || button && !tabEl.classList.contains('narrow')) return;
   dragging = { id, el: tabEl, x0: e.clientX, y0: e.clientY, moved: false, out: false, pointerId: e.pointerId };
   if (button) { dragging.free = true; return; }   // (all there is of a narrow tab is its ✕: it is pulled by that, too)
-  if (id !== S.activeId) { woke = id; clearTimeout(wokeT); wokeT = setTimeout(() => { woke = 0; }, 500); }
+  if (id !== S.activeId) { woke = id; clearTimeout(wokeT); wokeT = setTimeout(() => { woke = 0; }, 1000); }
   ui.send('tab', 'activate', id); hold(dragging);
 });
 window.addEventListener('pointermove', e => {

@@ -54,8 +54,10 @@ await open('one.test/t0'); for (let i = 1; i < 7; i++) await open('one.test/t' +
   ok('many tabs: one that is closed leaves the row where the wheel put it', was === 0 && await left() === was && (await ids()).length === 33, `${was} to ${await left()}`);
   const s0 = await left(); await bar.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 600, y: 20, deltaX: -100, deltaY: 0 }); await sleep(700); ok('sideways the row goes as far as the wheel', Math.abs(await left() - s0 + 100) < 12, `${await left() - s0} of -100`);
   await turn(l[1]); await turn(l.at(-1)); ok('  and it comes to the tab you go to', await bar.ev(`(r => (e => e.x >= r.x - 1 && e.right <= r.right + 1)(document.querySelector('${tab(l.at(-1))}').getBoundingClientRect()))($('tabList').getBoundingClientRect())`), String(await left()));
-  await bar.ev(`$('tabList').scrollLeft = 0, 1`); await sleep(200); const at = await mid(tab(l[4])), n = (await ids()).length; await click(at); await mouse('mousePressed', at, { clickCount: 2 }); await mouse('mouseReleased', at, { clickCount: 2 }); await sleep(900);
-  ok('a double click on a tab with only its icon goes to it and leaves it open', await S('activeId') === l[4] && (await ids()).length === n, `${(await ids()).length} of ${n}`);
+  const n = (await ids()).length; for (const slow of [440, 0]) {   // (Windows calls two presses half a second apart a double click)
+    await turn(l[1]); await bar.ev(`$('tabList').scrollLeft = 0, 1`); await sleep(200); const at = await mid(tab(l[4])); await click(at); await sleep(slow); await mouse('mousePressed', at, { clickCount: 2 }); await sleep(slow / 4); await mouse('mouseReleased', at, { clickCount: 2 }); await sleep(900);
+    ok(`a ${slow ? 'slow ' : ''}double click on a tab with only its icon goes to it and leaves it open`, await S('activeId') === l[4] && (await ids()).length === n, `${(await ids()).length} of ${n}`);
+  }
   const [x, y] = await real(tab(l[4])), [x2] = await real(tab(l[7])); await pull(x, y, x2, y); await sleep(900); ok('  it is pulled by its middle', (await ids()).indexOf(l[4]) > 4 && (await ids()).length === n, `place ${(await ids()).indexOf(l[4])}, was 3`);
   await click(await mid(tab(l[4]) + ' .x')); await sleep(900); ok('  and its ✕ closes it', !(await ids()).includes(l[4])); await away();
   for (const id of (await ids()).slice(2)) await bar.ev(`ui.send('tab', 'close', ${id}), 1`); await sleep(900);
