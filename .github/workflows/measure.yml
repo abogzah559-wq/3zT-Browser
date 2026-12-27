@@ -40,7 +40,7 @@ jobs:
           what=$(echo "$WHAT" | sed -E 's#^check/##; s#-.*##')
           case $what in
             measure) list='["start","start weak","link","second","pages","pages weak","browse","exit","speed","first clean","first heavy"]' ;;
-            lightness|noise) list='["L1 clean","L1 heavy","L2 clean","L2 heavy","L3","L4","L5","L6","L7","L8","rest"]' ;;
+            lightness|noise) list='["L1 clean","L1 heavy","L2 clean","L2 heavy","L3","L4 ROUNDS=20","L5 ROUNDS=16","L6","L7","L8","rest"]' ;;
             soak) list='["clean","heavy"]' ;;
             left) list='["3zt clean","3zt clean TRY=2","3zt heavy","3zt heavy TRY=2","blank clean","blank clean TRY=2","blank heavy","blank heavy TRY=2"]' ;;
           esac
@@ -74,12 +74,13 @@ jobs:
           TZT_PROFILE: ${{ runner.temp }}\profile
           WHAT: ${{ needs.plan.outputs.what }}
         run: |
-          $what, $kind, $more = '${{ matrix.what }}' -split ' '
-          foreach ($m in $more) { $k, $v = $m -split '=', 2; Set-Item "env:$k" $v }
+          $what, $more = '${{ matrix.what }}' -split ' '
+          foreach ($m in $more) { if ($m -match '=') { $k, $v = $m -split '=', 2; Set-Item "env:$k" $v } else { $kind = $m } }
           # a weaker computer: two processor cores (programs started from here get the same two)
           if ($kind -eq 'weak') { [Diagnostics.Process]::GetCurrentProcess().ProcessorAffinity = 3 } elseif ($kind) { $env:PROFILES = $kind }
           # memory with many pages open swings by 60 MB from one start to the next: a few turns leave the middle to chance
-          if ($env:WHAT -eq 'lightness') { $env:ROUNDS = 10 }
+          # (ten turns of L4 and L5 still did, in the two releases before this one: they have more)
+          if ($env:WHAT -eq 'lightness' -and -not $env:ROUNDS) { $env:ROUNDS = 10 }
           if ($env:WHAT -eq 'noise') { $env:ROUNDS = 5; $env:ONLY_MEASURE = 1 }
           if ($env:WHAT -eq 'soak') { $env:PROFILE = $what; $env:MINUTES = 300; node tests/soak.mjs . }
           elseif ($env:WHAT -eq 'left') { $env:PROFILE = $kind; node tests/left.mjs $what . }
