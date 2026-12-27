@@ -149,17 +149,18 @@ if (!internal) {
   addEventListener('keydown', e => { if (e.key === 'Enter') tell(e); }, true);
   if (window.navigation) navigation.addEventListener('navigate', e => { if (e.formData) ipcRenderer.send('form:sent'); });   // (pageasks.js)
   // a page from the disk in a frame says what it opens: nobody else knows which frame a window is wanted by (diskpages.js). It waits
-  // until that is heard. (A link is asked again after the page's own listeners: they may have changed it)
-  if (location.protocol === 'ztl:') {
-    const says = u => { try { ipcRenderer.sendSync('disk:opens', new URL(u, document.baseURI).href); } catch (e) {} };
+  // until that is heard. (A link is asked again after the page's own listeners: they may have changed it). So does a frame written in one
+  if (location.protocol === 'ztl:' || SUB && location.protocol === 'about:' && /^file:/.test([...location.ancestorOrigins].at(-1)) && ![...location.ancestorOrigins].some(o => /^http/.test(o))) {
+    const says = (u, name, form) => { try { ipcRenderer.sendSync('disk:opens', new URL(u, document.baseURI).href, name, form); } catch (e) {} };
+    const where = n => n.getAttribute('target') || (document.querySelector('base[target]') || {}).target || '';
     const to = n => (typeof n.href === 'string' ? n.href : n.href.baseVal), press = e => {
       const n = e.composedPath().find(n => /^(a|area)$/i.test(n.localName) && n.href); if (!n) return;
-      const at = to(n); says(at); n.addEventListener(e.type, () => { if (to(n) !== at) says(to(n)); }, { once: true });
+      const at = to(n); says(at, where(n)); n.addEventListener(e.type, () => { if (to(n) !== at) says(to(n), where(n)); }, { once: true });
     };
     addEventListener('click', press, true); addEventListener('auxclick', press, true);
-    addEventListener('submit', e => says(e.submitter && e.submitter.getAttribute('formaction') || e.target.getAttribute('action') || ''), true);
-    addEventListener('formdata', e => says(e.target.getAttribute('action') || ''), true);   // (sent by a script)
-    try { contextBridge.executeInMainWorld({ func: says => { const own = window.open; window.open = function (...a) { says(String(a[0])); return own.apply(this, a); }; }, args: [says] }); } catch (e) {}
+    const sends = (f, by) => says(by && by.getAttribute('formaction') || f.getAttribute('action') || '', by && by.getAttribute('formtarget') || where(f), true);
+    addEventListener('submit', e => sends(e.target, e.submitter), true); addEventListener('formdata', e => sends(e.target), true);   // (the second: sent by a script)
+    try { contextBridge.executeInMainWorld({ func: says => { const own = window.open; window.open = function (...a) { says(String(a[0]), String(a[1] || '')); return own.apply(this, a); }; }, args: [says] }); } catch (e) {}
   }
 }
 

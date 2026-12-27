@@ -155,7 +155,8 @@ return {
   watch(ses) {
     const s = { every: null, signIn: null, bare: new Kept(50) }; states.set(ses, s); listen(ses);
     DISK.watch(ses);
-    ses.webRequest.onBeforeRequest({ urls: [...WEB, 'ws://*/*', 'wss://*/*', 'file:///*', 'ztl://*/*'], excludeUrls: [DISK.ours + '*'] }, (d, cb) => {
+    ses.webRequest.onBeforeRequest({ urls: [...WEB, 'ws://*/*', 'wss://*/*', 'file:///*', 'ztl://*/*'], excludeUrls: [DISK.ours + '*'] }, function ask(d, cb, n = 0) {
+      if (DISK.early(d) && n < 400) return setTimeout(ask, 5, d, cb, n + 1);
       const at = pages.get(d.webContentsId), web = d.url.startsWith('http') || d.url.startsWith('ws');
       if (!web && at && d.resourceType === 'mainFrame') at.disk = true;   // (its first requests can come before the word that it has opened)
       if (!web || at && at.disk) { const a = DISK.request(d); if (!web || a.redirectURL) return cb(a); }
