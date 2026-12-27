@@ -37,7 +37,7 @@ export async function start(side, name, { files = {}, settings = {}, keep = fals
     tabs: async (bar = b.bar) => (await b.S('tabs', bar)).map(t => t.title || t.url || ''),
     go: (text, newTab = true, bar = b.bar) => bar.ev(`ui.send('tab', 'go', ${JSON.stringify({ text, newTab })}), 1`),
     tab: async (name, what, bar = b.bar) => { const t = (await b.S('tabs', bar)).find(t => (t.title || t.url || '').includes(name)); return t && bar.ev(`ui.send('tab', '${what}', ${t.id}), 1`); },
-    page: async part => connect(await b.find(u => u.includes(part) && !/toolbar\.html/.test(u), 20)),
+    page: async part => connect(await b.find(u => u.includes(part) && !/toolbar\.html/.test(u) && (part[0] !== '/' || /^http/.test(u)), 20)),   // ('/a' is a page of the website, not our own in a folder of that name)
     win: (what, bar = b.bar) => bar.ev(`ui.send('win', '${what}'), 1`),
     // the question in the middle of the window, if one comes, and its answer
     asks: async (ms = 3000, bar = b.bar) => (await poll(() => bar.ev(`(d => d ? d.innerText.replace(/\\n+/g, ' / ') : '')(document.querySelector('dialog.ask'))`), ms, 50)) || '',
