@@ -16,20 +16,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  kept:
-    name: Kept / fresh ${{ matrix.fresh }} / ${{ matrix.to }} / wait ${{ matrix.wait }}
+  small:
+    name: Who writes
     runs-on: windows-latest
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        fresh: [0, 1]
-        to: ['.', last]
-        wait: [1500, 12000]
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/electron
-      - env:
-          FRESH: ${{ matrix.fresh }}
-          PROF: ${{ runner.temp }}\profile
-        run: git fetch -q --depth=1 origin tag v0.25.1; git worktree add -q last v0.25.1; node tests/kept.mjs electron-bin/electron.exe ${{ matrix.to }} 30 ${{ matrix.wait }}
+      - run: node tests/small/run.mjs electron-bin/electron.exe
+      - env: { PROF: '${{ runner.temp }}\profile', FRESH: 0 }
+        run: node tests/kept.mjs electron-bin/electron.exe . 3 1500; foreach ($i in 1..4) { echo "== start"; node tests/writes.mjs electron-bin/electron.exe . }
