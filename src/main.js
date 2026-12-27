@@ -162,11 +162,12 @@ const tabOfWc = wc => allTabs().find(t => t.view && t.view.webContents === wc);
 const focusedWin = () => wins.find(w => !w.win.isDestroyed() && w.win.isFocused()) || lastFocused || wins[0];
 const { closed: closedStack, keep: keepClosed, soon: saveSessionSoon, save: saveSession, ...SESSION } = require('./session')({ wins, store: sessionStore, make: o => new Win(o), trail: t => SLEEP.trail(t), newtab: NEWTAB_URL, isNewtab, isInternal, quitting: () => quitting });
 
+let barSession = '';
 class Win {
   constructor(opts = {}) {
     this.id = nextWinId++;
     this.private = !!opts.private;
-    this.partition = this.private ? `incog-${this.id}` : undefined;
+    this.partition = this.private ? opts.partition || PROFILE.inMemory(`incog-${this.id}`) : undefined;
     this.darkSites = this.private ? new Map() : null;   // (darkmode.js: nothing of a private window is kept)
     this.adSites = this.private ? new Map() : null;     // (site -> the ad blocker is off there)
     this.tabs = [];
@@ -193,7 +194,7 @@ class Win {
     START.mark('window');
 
     this.ui = new WebContentsView({
-      webPreferences: { preload: PRELOAD_UI, contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, partition: 'tzt-ui' }
+      webPreferences: { preload: PRELOAD_UI, contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, partition: barSession ||= PROFILE.inMemory('tzt-ui') }
     });
     this.ui.setBackgroundColor('#00000000');
     this.win.contentView.addChildView(this.ui);
@@ -440,8 +441,8 @@ function onScreen(b) {
 /* like: a window whose private session it shares, if it has one. (With no normal window left, those of last time come back) */
 function newWindow({ like, ...opts } = {}) {
   if (!opts.private && !(like && like.private) && wins.every(w => w.private)) return SESSION.open(opts.url);
-  const w = new Win(like ? { ...opts, private: like.private } : opts);
-  if (like && like.private) { w.partition = like.partition; w.darkSites = like.darkSites; w.adSites = like.adSites; }
+  const w = new Win(like ? { ...opts, private: like.private, partition: like.partition } : opts);
+  if (like && like.private) { w.darkSites = like.darkSites; w.adSites = like.adSites; }
   if (opts.url !== null) w.createTab(opts.url || NEWTAB_URL);
   return w;
 }

@@ -20,4 +20,14 @@ function setup(app) {
   app.setPath('downloads', downloads);
 }
 
-module.exports = { separate, setup, appId: 'com.3zo.3ztbrowser' + (separate ? '.separate' : '') };
+/* a session that is kept in memory: the bar's, a private window's. Chromium gives such a one a file of settings all the same, that of the
+   tabs' own session, and writes the copy it began with over what extensions have had kept there since. So each has a new one, elsewhere */
+function inMemory(name) {
+  const { app, session } = require('electron'), home = app.getPath('sessionData'), apart = path.join(home, 'In memory');
+  void session.defaultSession;   // (the tabs' own is there before)
+  try { fs.mkdirSync(apart, { recursive: true }); app.setPath('sessionData', apart); fs.rmSync(path.join(apart, 'Preferences'), { force: true }); } catch (e) {}
+  try { session.fromPartition(name); } finally { app.setPath('sessionData', home); }
+  return name;
+}
+
+module.exports = { separate, setup, inMemory, appId: 'com.3zo.3ztbrowser' + (separate ? '.separate' : '') };

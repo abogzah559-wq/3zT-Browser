@@ -163,6 +163,8 @@ const DO = {
     if (how === 'kill') return { how, killed: app.getAppMetrics().filter(p => /Audio|VideoCapture/.test(p.serviceName)).map(p => { process.kill(p.pid); return p.serviceName; }) };
     return { how };
   },
+  // a setting of its own for every session that is kept in memory
+  language: q => { const { session } = electron, all = new Set(webContents.getAllWebContents().map(w => w.session)); all.delete(session.defaultSession); for (const s of all) s.setSpellCheckerLanguages([q.get('is')]); return { sessions: all.size }; },
   // the bar's DOM memory, as Chromium counts it (with TZT_PROBE_CLEAR)
   blink: () => new Promise(done => { ipcMain.once('probe:blink', (e, b) => done(b)); webContents.getAllWebContents().find(w => /ui\/toolbar\.html/.test(w.getURL())).send('probe:blink'); }),
   heap: q => { global.gc && global.gc(); return { file: v8.writeHeapSnapshot(q.get('file')) }; },

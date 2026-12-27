@@ -75,7 +75,10 @@ if (ONLY.includes('private')) {
   const hit = w.hits.filter(h => h.url === '/other').at(-1) || {}, past = fs.existsSync(path.join(b.dir, 'history.ndjson')) ? fs.readFileSync(path.join(b.dir, 'history.ndjson'), 'utf8') : '';
   ok('"Open link in new window" of a private window opens a private one, of the same session', !!nw && await b.S('private', nw) === true && hit.cookie === 'who=me' && !/other|secret/.test(past), `private ${nw && await b.S('private', nw)}, cookie ${hit.cookie}, in the history ${/other/.test(past)}`);
   await probe(`win&id=${(await windows())[1].id}&what=focus`); await sleep(500); b.open(w.base + '/from-outside'); await until(async () => (await b.tabs()).includes('/from-outside')); await sleep(300);
-  ok('a link of another program opens in a normal window', (await b.tabs()).includes('/from-outside') && !(await b.tabs(priv)).includes('/from-outside'), `${await b.tabs()} | ${await b.tabs(priv)}`); await b.stop();
+  ok('a link of another program opens in a normal window', (await b.tabs()).includes('/from-outside') && !(await b.tabs(priv)).includes('/from-outside'), `${await b.tabs()} | ${await b.tabs(priv)}`);
+  // Chromium writes the settings of a session down ten seconds after they changed, and those of a private window or of the bar are not the tabs'
+  const { sessions } = await probe('language&is=fr'), file = path.join(b.dir, 'Preferences'), text = () => fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : ''; let others = ''; const at = Date.now(); while (Date.now() - at < 12500) { if (/"fr"/.test(text())) others = text(); await sleep(50); }
+  ok('what Chromium keeps for a private window and for the bar is not written over what it keeps for the tabs', sessions === 2 && text().includes('spellcheck') && !others, `${sessions} sessions; ${others || text()}`.slice(0, 200)); await b.stop();
 }
 
 /* ---------- a page has the whole screen ---------- */
