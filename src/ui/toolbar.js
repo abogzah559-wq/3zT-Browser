@@ -128,7 +128,7 @@ function tint(col) {
 let stripH = 0, dropHinting = false;   // (0: the browser is told once, whatever it was before)
 function updateFull() {
   const full = !S.isNewtab || S.tabs.length > 1 || dropHinting || S.winCount > 1;   // more than one window: always show tabs so they can be dragged between windows
-  document.body.classList.toggle('full', full);
+  document.body.classList.toggle('full', full); $('tabs').inert = !full;   // (nothing for the keyboard in a row that is not there)
   const h = full ? 96 : 56;
   if (h !== stripH) {
     stripH = h;

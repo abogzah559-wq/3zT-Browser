@@ -20,9 +20,9 @@ button,input,#tabList .tab,#omni,#incog{-webkit-app-region:no-drag}
 
 #tabs{position:absolute;top:6px;inset-inline-start:0;max-width:100%;min-width:84px;height:36px;display:flex;align-items:center;gap:2px;padding:0 3px;border-radius:var(--round);
   background:var(--glass);border:1px solid var(--line);box-shadow:var(--s1);overflow:hidden;
-  opacity:0;transform:translateY(-10px) scale(.98);pointer-events:none;transition:opacity var(--t2) var(--ease),transform var(--t3) var(--ease)}
+  opacity:0;transform:translateY(-10px) scale(.98);transition:opacity var(--t2) var(--ease),transform var(--t3) var(--ease)}
 body.full{--usual:6px}
-body.full #tabs{opacity:1;transform:none;pointer-events:auto}
+body.full #tabs{opacity:1;transform:none}
 #tabList{display:flex;align-items:center;gap:2px;min-width:0;overflow-x:auto;scrollbar-width:none;flex:0 1 auto}
 #tabList::-webkit-scrollbar{display:none}
 .tab{position:relative;flex:0 1 auto;width:190px;min-width:36px;height:28px;display:flex;align-items:center;gap:7px;padding-inline:9px 1px;border-radius:var(--round);cursor:default;color:var(--dim)}

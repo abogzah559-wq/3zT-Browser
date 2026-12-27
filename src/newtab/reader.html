@@ -25,7 +25,7 @@ body{margin:0;font:var(--size)/var(--lh) var(--face);-webkit-font-smoothing:anti
 /* the little bar: shows when the mouse moves, goes while you read */
 #bar{position:fixed;top:14px;left:50%;transform:translate(-50%,0);z-index:6;display:flex;align-items:center;gap:2px;padding:4px;border-radius:var(--r3);background:var(--panel);border:1px solid var(--line);
   box-shadow:var(--s2);font-size:var(--f2);line-height:1.45;transition:opacity var(--t2) var(--ease),transform var(--t2) var(--ease)}
-#bar.hide{opacity:0;transform:translate(-50%,-10px);pointer-events:none}
+#bar.hide:not(:has(:focus-visible)){opacity:0;transform:translate(-50%,-10px);pointer-events:none}
 #bar button{height:32px;min-width:32px;padding:0 10px;border:0;border-radius:var(--r2);background:transparent;display:inline-flex;align-items:center;justify-content:center;gap:6px;color:var(--dim);white-space:nowrap}
 #bar button:hover{background:var(--hover);color:var(--text)}
 #bar button:active{background:var(--press)}
