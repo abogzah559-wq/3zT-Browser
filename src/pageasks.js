@@ -15,7 +15,7 @@ const TWICE = 500;     // (a double click is one press)
 const lately = t => Date.now() - t < 2000;
 /* put to each frame of a page: its own handlers say whether it would ask. They can show no message meanwhile, as in Chromium */
 const WOULD = `(e => { if (!navigator.userActivation.hasBeenActive) return false; const say = { alert, confirm, prompt }; for (const k in say) window[k] = () => null;
-  try { e.initEvent('beforeunload', false, true); dispatchEvent(e); return e.defaultPrevented || !!e.returnValue; } finally { Object.assign(window, say); } })(document.createEvent('BeforeUnloadEvent'))`;
+  try { e.initEvent('beforeunload', false, true); dispatchEvent(e); return e.defaultPrevented || !!e.returnValue; } finally { for (const k in say) window[k] = say[k]; } })(document.createEvent('BeforeUnloadEvent'))`;
 
 /* perms()   at(web contents): where it is and is going, and what is held (requests.js)   own(url): a page of ours
    tabOf(web contents): the tab it is asked about in   quitting() */

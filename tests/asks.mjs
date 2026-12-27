@@ -17,6 +17,7 @@ const w = await website({
   '/loop': (q, r) => html(r, `<title>loop</title>${FORM}<script>addEventListener('input', () => setInterval(() => { location.href = '/loop?' + Math.random(); }, 150), { once: true })</script>`),
   '/later': (q, r) => html(r, `<title>later</title>${FORM}<script>addEventListener('input', () => setTimeout(() => { location.href = '/next'; }, 5000), { once: true })</script>`),
   '/plain': (q, r) => html(r, `<title>plain</title>${FORM.replace(ASK, '')}`), '/posted': (q, r) => { let b = ''; q.on('data', d => { b += d; }).on('end', () => html(r, `<title>posted</title>${b}`)); },
+  '/fixed': (q, r) => html(r, `<title>fixed</title>${FORM}<script>Object.defineProperty(window, 'alert', { value() {}, writable: false }); Object.defineProperty(window, 'confirm', { get: () => () => true })</script>`),
   '/stuck': (q, r) => html(r, `<title>stuck</title>${FORM}<script>addEventListener('beforeunload', () => { for (;;); })</script>`),
   // one that signs you out when it is left and says goodbye, and one that is at work most of the time
   '/bank': (q, r) => html(r, `<title>bank</title>${FORM.replace(ASK, '')}<script>addEventListener('beforeunload', () => { navigator.sendBeacon('/signed-out'); alert('bye'); })</script>`), '/signed-out': (q, r) => { outs++; r.writeHead(204); r.end(); },
@@ -75,6 +76,7 @@ if (ONLY.includes('close')) {
   await b.answer(false); await sleep(400); ok('"Stay": it stays, with its text', await here() && await text(p) === 'my work' && !await b.asks(1));
   await shut(); await b.asks(); await shut(); await sleep(150); const twice = await here(); await sleep(600); await shut(); ok('a double click on × is no answer, pressing it again is', twice && await until(async () => !await here(), 2000) && !await b.asks(1));
   await b.go(w.base + '/stuck'); const s = await b.page('/stuck'); await sleep(500); await click(s, 60, 40); await type(s, 'x'); const t0 = Date.now(); await b.tab('stuck', 'close'); ok('a page that does not answer closes all the same', await until(async () => !(await b.tabs()).includes('stuck'), 4000), `${Date.now() - t0} ms`);
+  await typed(b, '/fixed'); await b.tab('fixed', 'close'); ok('one whose messages cannot be replaced asks like any other', /Leave this page\?/.test(await b.asks()) && (await b.tabs()).includes('fixed')); await b.answer(true); await until(async () => !(await b.tabs()).includes('fixed'), 3000);
   await b.go(w.base + '/bank'); const bank = await b.page('/bank'); await sleep(500); await click(bank, 60, 40); await sleep(200); await b.tab('bank', 'close'); await until(async () => !(await b.tabs()).includes('bank'), 3000); await sleep(300);
   ok('a page that is left does what it does then, but shows no message', outs === 1 && !(await b.tabs()).includes('bank') && !(await asked()).some(a => /^message .*bye/.test(a)), `${outs}; ${(await asked()).filter(a => /^message/.test(a))}`);
   for (const n of [1, 2, 3]) { await b.go(w.base + '/busy?' + n); await sleep(500); } const had = (await b.S('tabs')).length; await b.bar.ev(`ui.send('tab', 'close'), ui.send('tab', 'close'), 1`); await sleep(2500);
