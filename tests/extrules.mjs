@@ -18,10 +18,11 @@ await new Promise(r => srv.listen(0, '127.0.0.1', r)); const port = srv.address(
 /* the extension: two lists of 3,000 rules, one of them on; and rules it makes itself, with regular expressions and Arabic in them */
 const rule = (id, more) => ({ id, priority: 1, action: { type: 'block' }, condition: { ...more } }), many = k => JSON.stringify([rule(1, { urlFilter: 'blockme' }), ...Array.from({ length: 2999 }, (_, i) => rule(i + 2, { urlFilter: `||${k}${i}.test^`, resourceTypes: ['script', 'image'] }))]);
 const MADE = [rule(5, { regexFilter: '^https?://([a-z0-9-]+\\.)*ads[0-9]+\\.test/', resourceTypes: ['script'] }), { id: 7, action: { type: 'redirect', redirect: { regexSubstitution: 'https://one.test/\\1' } }, condition: { regexFilter: '^https://two\\.test/(\\d+)$', initiatorDomains: ['xn--mgbh0fb.test'], resourceTypes: ['main_frame'] } }];
+const AGAIN = rule(21, { regexFilter: '^https?://again[0-9]\\.test/' });   // one its worker makes again first thing at every start
 const NAMED = rule(9, { urlFilter: 'blockme-too', requestDomains: ['one.test'] });
 const sorted = v => (Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, sorted(v[k])])) : v), J = v => JSON.stringify(sorted(v));
 fs.rmSync(dir, { recursive: true, force: true }); await freshProfile({ 'settings.json': { dlAsk: false, lang: 'en' } }, dir); fs.mkdirSync(path.join(own, 'lists'), { recursive: true });
-for (const [n, t] of Object.entries({ 'lists/a.json': many('a'), 'lists/b.json': many('b'), 'own.html': '<!doctype html><title>own</title>', 'bg.js': 'self.first = chrome.declarativeNetRequest.getDynamicRules();',
+for (const [n, t] of Object.entries({ 'lists/a.json': many('a'), 'lists/b.json': many('b'), 'own.html': '<!doctype html><title>own</title>', 'bg.js': `const d = chrome.declarativeNetRequest, r = ${JSON.stringify(AGAIN)}, gone = () => d.updateDynamicRules({ removeRuleIds: [21] }); self.first = d.getDynamicRules(); self.again = gone().then(() => d.updateDynamicRules({ addRules: [r] })).then(() => 'taken', e => e.message).then(async x => { await gone(); return x; });`,
   'manifest.json': JSON.stringify({ manifest_version: 3, name: 'Rules', version: '1.0', key: m.key.toString('base64'), permissions: ['declarativeNetRequest'], host_permissions: ['<all_urls>'], background: { service_worker: 'bg.js' }, declarative_net_request: { rule_resources: [{ id: 'a', enabled: true, path: 'lists/a.json' }, { id: 'b', enabled: false, path: 'lists/b.json' }] } }) })) fs.writeFileSync(path.join(own, n), t);
 
 const open = a => launch({ exe, app: a, port: 9453, log: 'extrules.log', args: [...JSON.parse(process.env.E2E_ARGS || '[]'), '--no-proxy-server', '--host-resolver-rules=MAP one.test 127.0.0.1, MAP *.doubleclick.net 127.0.0.1'], profile: dir });
@@ -30,11 +31,11 @@ const D = 'chrome.declarativeNetRequest', js = (w, text) => w.ev(`(async () => J
 let b;
 try {
   if (before) {
-    b = open(before); await (await b.toolbar()).close(); const w = await worker(b); await js(w, `await d.updateDynamicRules({ addRules: ${JSON.stringify(MADE)} }); await d.updateEnabledRulesets({ enableRulesetIds: ['b'] });`); ok('used in the release before', (await js(w, 'return d.getDynamicRules()')).length === 2); w.close(); await b.quit(); await sleep(1000);
+    b = open(before); await (await b.toolbar()).close(); const w = await worker(b); await js(w, `await self.again; await d.updateDynamicRules({ addRules: ${JSON.stringify([...MADE, AGAIN])} }); await d.updateEnabledRulesets({ enableRulesetIds: ['b'] });`); ok('used in the release before', (await js(w, 'return d.getDynamicRules()')).length === 3); w.close(); await b.quit(); await sleep(1000);
   }
   b = open(app); let bar = await b.toolbar(), w = await worker(b); await sleep(2000);
   if (before) {
-    const l = await js(w, 'return d.getDynamicRules()'); ok('what it made there is still there', J(l) === J(MADE), J(l)); await js(w, `await d.updateDynamicRules({ removeRuleIds: [5, 7] });`);
+    const x = await js(w, 'return self.again'), l = await js(w, 'return d.getDynamicRules()'); ok('what it made there is still there', J(l) === J(MADE), J(l)); ok('  and one it makes again at that moment is taken', x === 'taken', x); await js(w, `await d.updateDynamicRules({ removeRuleIds: [5, 7] });`);
   }
   // (Electron turns none on by itself, also those that are on from the start as the manifest says)
   await js(w, `return d.updateEnabledRulesets({ enableRulesetIds: ['a'], disableRulesetIds: ['b'] })`); ok('it turns its lists on', J(await js(w, 'return d.getEnabledRulesets()')) === '["a"]'); await js(w, `return d.updateEnabledRulesets({ enableRulesetIds: ['b'], disableRulesetIds: ['a'] })`); ok('  and it can change that', J(await js(w, 'return d.getEnabledRulesets()')) === '["b"]');

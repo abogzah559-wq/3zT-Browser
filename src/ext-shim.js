@@ -42,9 +42,13 @@
         var a = [].slice.call(arguments), cb = typeof a[a.length - 1] === 'function' ? a.pop() : null;
         return cb ? get.apply(null, a.concat(function (l) { cb(open(l)); })) : get.apply(null, a).then(open);
       });
-      def(d, 'update' + k + 'Rules', function (o) { var a = [].slice.call(arguments); if (o && o.addRules) a[0] = Object.assign({}, o, { addRules: o.addRules.map(pack) }); return set.apply(null, a); });
+      var moving = null;   // (what it asks for meanwhile comes after that)
+      def(d, 'update' + k + 'Rules', function (o) {
+        var a = [].slice.call(arguments), go = function () { return set.apply(null, a); }; if (o && o.addRules) a[0] = Object.assign({}, o, { addRules: o.addRules.map(pack) });
+        return moving ? moving.then(go) : go();
+      });
       // (made before 3zT 0.25.2)
-      if (k === 'Dynamic' && typeof ServiceWorkerGlobalScope !== 'undefined') get().then(function (l) { l = l.filter(function (r) { return r.condition.regexFilter; }); return l.length && set({ removeRuleIds: l.map(function (r) { return r.id; }), addRules: l.map(pack) }); }).catch(function () {});
+      if (k === 'Dynamic' && typeof ServiceWorkerGlobalScope !== 'undefined') moving = get().then(function (l) { l = l.filter(function (r) { return r.condition.regexFilter; }); return l.length && set({ removeRuleIds: l.map(function (r) { return r.id; }), addRules: l.map(pack) }); }).catch(function () {}).then(function () { moving = null; });
     }); }
     // `sync` was `local` under another name up to 0.25.1. It stays that where more was saved than `sync` can hold (extensions.js)
     if (c.storage && c.storage.local && c.runtime && stay.indexOf(c.runtime.id) >= 0) def(c.storage, 'sync', c.storage.local);
