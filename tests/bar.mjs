@@ -83,7 +83,7 @@ const value = () => bar.ev(`$('addr').value`), inAddr = () => bar.ev(`document.a
   await open('one.test/walrus'); await open('one.test/other');
   const list = () => bar.ev(`openKind === 'sug' ? [...$('drop').querySelectorAll('.t')].map(e => e.textContent).join('|') : ''`), start = async text => { await click(await mid('#addr')); await sleep(150); await type(text); };
   google = -1; await start('walr'); const own = await poll(list, 3000, 50); ok('the pages you were on are suggested while Google does not answer', /^walrus/.test(own || ''), own || 'nothing'); await key('Escape', 27);
-  google = 900; await start('walru'); await poll(list, 3000, 30); const before = await list(); await key('ArrowDown', 40); await sleep(1300);
+  google = 900; await start('walru'); await poll(list, 3000, 30); await sleep(150); const before = await list(); await key('ArrowDown', 40); await sleep(1300);
   ok('what Google says comes below, and the one you have chosen stays', before === 'walrus' && await list() === 'walrus|walru one|walru two' && await bar.ev('sugSel') === 0, `${before}, then ${await list()}; chosen ${await bar.ev('sugSel')}`); await key('Escape', 27);
   google = 0; await bar.ev(`window.drawn = [], new MutationObserver(() => { if ($('drop').textContent) drawn.push($('drop').textContent); }).observe($('drop'), { childList: true }), 1`); await start('w'); await sleep(900); ok('  and both are drawn together when it answers at once', await bar.ev('drawn.length') === 1 && /w one/.test(await list()), await bar.ev(`drawn.join(' > ')`)); await key('Escape', 27); await sleep(200);
 }

@@ -128,7 +128,7 @@ function render() {
   sec.downloads = card('downloads', L('التنزيلات', 'Downloads'),
     row(L('اسألني وين أحفظ كل ملف', 'Ask where to save each file'), L('تطلع لك نافذة ويندوز تختار فيها المكان واسم الملف.', 'A Windows window lets you pick the folder and file name.'), sw(S.dlAsk, 'data-tog="dlAsk"')) +
     row(S.dlAsk ? L('المجلد اللي تبدأ منه النافذة', 'Folder the window starts in') : L('مجلد التنزيلات', 'Downloads folder'), `<span style="direction:ltr;unicode-bidi:plaintext">${esc(S.dlDir)}</span>`, `<button data-act="dlFolder">${L('تغيير', 'Change')}</button>`) +
-    row(L('صفحة التنزيلات', 'Downloads page'), L('كل التنزيلات: إيقاف مؤقت واستئناف وإعادة محاولة. كل ملف يتحمل بأكثر من اتصال عشان يكون أسرع.', 'All downloads: pause, resume, retry. Every file downloads over several connections for speed.'), `<button data-act="downloads">${L('فتح', 'Open')}</button>`));
+    row(L('صفحة التنزيلات', 'Downloads page'), L('كل التنزيلات: إيقاف مؤقت واستئناف وإعادة محاولة. والملفات الكبيرة تتحمل بأكثر من اتصال عشان تكون أسرع.', 'All downloads: pause, resume, retry. Large files download over several connections for speed.'), `<button data-act="downloads">${L('فتح', 'Open')}</button>`));
   sec.import = card('import', L('الاستيراد من كروم', 'Import from Chrome'),
     row(L('المفضلة والأيقونات', 'Bookmarks and icons'), '', `<button data-act="importBookmarks">${L('استيراد', 'Import')}</button>`) +
     row(L('شكل بلاك كروم (الخلفية والخط والإعدادات)', 'Black Chrome look (background, font, settings)'), '', `<button data-act="importLook">${L('استيراد', 'Import')}</button>`));
