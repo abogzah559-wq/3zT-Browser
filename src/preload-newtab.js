@@ -33,8 +33,8 @@ function darkMode(state, tell) {
   // ("only dark" and not "dark": Dark Reader takes a page of plain "dark" for one that needs nothing, and leaves)
   // (a frame inherits it: under a plain "light" one it stays see-through where it is, under "only light" it gets a dark ground)
   const DARK = ':root{color-scheme:only dark!important}', RULE = { native: DARK, reader: DARK, light: ':root{color-scheme:only light!important}iframe{color-scheme:light}',
-    // (a frame one can see through has a white ground under "only light": it is called dark, and what has no colour of its own gets that of a light page)
-    clear: ':root{color-scheme:only dark!important}iframe{color-scheme:light}:where(:root){color:#000}:where(a:any-link){color:#00e}:where(input,button,select,textarea,progress,meter){color-scheme:only light}' };
+    // (a frame one can see through has a white ground under "only light": it is called dark, and all that is in it light. In a layer, which every style of the page's own comes before)
+    clear: ':root{color-scheme:only dark!important}iframe{color-scheme:light}@layer{:where(:root){color:#000}:where(body){color-scheme:only light}}' };
   const POINTS = [[0.5, 0.5], [0.5, 0.12], [0.2, 0.7], [0.8, 0.7], [0.5, 0.9]];
   // the rule in use now, in a style sheet the page does not see (not one of `cssOrigin: 'user'`: those cannot be removed again)
   let rule = '', key = null;
