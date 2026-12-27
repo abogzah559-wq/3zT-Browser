@@ -30,6 +30,8 @@ function referer(page, to) {
   } catch (e) { return ''; }
 }
 
+/* when the file there was made: it tells a download's own file from one that got its name later */
+const made = p => { try { return fs.statSync(p).birthtimeMs; } catch (e) { return 0; } };
 const firstOf = r => (r.urlChain || [])[0] || r.url, samePart = (r, part) => (r.partition || null) === (part || null);
 
 class DownloadManager {
@@ -40,6 +42,7 @@ class DownloadManager {
     this.headers = headers;           // (address) => what a request for a file that no page asks for has to carry (requests.js)
     this.ariaLive = new Map();        // id -> { gid, rec } of a download aria2 is doing (rec kept: a private window's list may be gone)
     this.beginning = new Set();       // { id, part, fresh } of downloads aria2 is just being given: their files are not there yet (fresh: Chromium has it still)
+    this.names = new Map();           // address -> the name its page gave the file, for one that is asked for again (again)
     this.renews = new Map();          // first address -> the stopped download it is asked again for (askFirst)
     this.dropping = new Set();        // what is being taken out of aria2 and off the disk right now
     this.ariaTimer = null;
@@ -96,9 +99,10 @@ class DownloadManager {
     // one that resumeLater() goes on with: Electron gives it stopped
     const halts = item.getState() === 'interrupted', resumed = halts && this.store.data.find(r => r.state === 'interrupted' && !this.live.has(r.id) && r.path === item.getSavePath());
     if (halts && !resumed) { item.cancel(); return null; }   // (cancelled or removed meanwhile)
-    const rec = resumed || { id: String(++this.seq), added: Date.now(), inOrder: true };   // (inOrder: written from front to back, which 0.25.1 and before did not)
+    const hint = opts.nameHint || this.names.get(chain[0]) || ''; this.names.delete(chain[0]);
+    const rec = resumed || { id: String(++this.seq), added: Date.now(), inOrder: true, ...(hint && { hint }) };   // (inOrder: written from front to back, which 0.25.1 and before did not)
     Object.assign(rec, {
-      url: item.getURL(), urlChain: chain, name: (resumed && rec.name) || pickName(item, opts.nameHint),
+      url: item.getURL(), urlChain: chain, name: (resumed && rec.name) || pickName(item, hint),
       mime: item.getMimeType(), total, received: item.getReceivedBytes(),
       state: 'progressing', paused: false, startTime: item.getStartTime ? item.getStartTime() : Date.now() / 1000
     });
@@ -131,6 +135,7 @@ class DownloadManager {
         if (this.settings.data.dlAsk !== false) { this.settings.data.dlDir = path.dirname(sp); this.settings.save(); }
       }
       if (!rec.path) return;             // still waiting in the save window
+      if (!rec.born && !rec.over) rec.born = made(sp);
       rec.received = item.getReceivedBytes(); rec.total = item.getTotalBytes(); rec.paused = item.isPaused();
       rec.etag = item.getETag(); rec.lastModified = item.getLastModifiedTime();
       if (state === 'interrupted') { rec.canResume = item.canResume(); if (rec.state !== state) this.ended(rec); return; }   // (it stays Chromium's, and can go on)
@@ -380,7 +385,10 @@ class DownloadManager {
   }
   ask(url, ses) { ses.downloadURL(url, { headers: this.headers(url) }); }
   /* from the start */
-  async again(rec, ses) { this.dropPart(rec); this.remove(rec.id); this.ask(firstOf(rec) === rec.url || await this.good(rec, ses) ? rec.url : firstOf(rec), ses); }
+  async again(rec, ses) {
+    this.dropPart(rec); this.remove(rec.id); const url = firstOf(rec) === rec.url || await this.good(rec, ses) ? rec.url : firstOf(rec);
+    if (rec.hint) this.names.set(url, rec.hint); this.ask(url, ses);
+  }
   /* it is not: the link itself leads to one that works (handle() goes on from there) */
   askFirst(rec, ses) { rec.state = 'progressing'; this.renews.set(firstOf(rec), rec); this.ask(firstOf(rec), ses); }
   // continue a download of Chromium's that stopped before the browser was closed (renewed: its address is a new one)
@@ -402,9 +410,11 @@ class DownloadManager {
       lastModified: rec.lastModified || '', eTag: rec.etag || '', startTime: rec.startTime || 0
     });
   }
-  /* how much of it is there, under the name of the file itself (0: nothing, or the file is another one's: the newest's with that name) */
+  /* how much of it is there, under the name of the file itself (0: nothing, or the file is another one's: made at another time, or
+     the newest's with that name) */
   half(rec) {
-    let size = 0; if (!rec.over) try { size = fs.statSync(rec.path).size; } catch (e) {} if (!size) return 0;
+    let at = null; if (!rec.over) try { at = fs.statSync(rec.path); } catch (e) {} if (!at || !at.size || (rec.born && Math.abs(at.birthtimeMs - rec.born) > 2000)) return 0;
+    const { size } = at;
     const name = rec.path.toLowerCase(), other = this.store.data.some(r => +r.id > +rec.id && r.path && r.path.toLowerCase() === name && r.state !== 'cancelled');
     return (rec.total && size >= rec.total) || other || this.running(rec.path, rec.id) ? 0 : size;
   }
@@ -423,7 +433,7 @@ class DownloadManager {
         received = fs.statSync(part).size;
       } catch (e) { part = ''; }
       this.live.delete(id); if (!part) item.cancel();
-      Object.assign(rec, { state: 'interrupted', part, received }); this.store.save();
+      Object.assign(rec, { state: 'interrupted', part, received, born: part ? made(part) : 0 }); this.store.save();
     }
   }
 
@@ -457,8 +467,8 @@ class DownloadManager {
   /* what is there of a download. A cancelled one can have had the same file as a later one that goes on */
   dropPart(r) {
     const { item } = this.live.get(r.id) || {}; if (item) { this.live.delete(r.id); item.cancel(); return; }   // (Chromium takes it away)
-    // (Chromium's half has the file's own name when the browser was not closed properly)
-    if (!r.part) { if (!/^c/.test(r.state) && r.received && this.half(r) >= r.received) try { fs.unlinkSync(r.path); } catch (e) {} return; }
+    // (Chromium's half has the file's own name when the browser was not closed properly. A list of 0.25.1 does not say when it was made)
+    if (!r.part) { if (!/^c/.test(r.state) && r.received && (r.born || !this.taken(r)) && this.half(r) >= r.received) try { fs.unlinkSync(r.path); } catch (e) {} return; }
     const part = r.part, name = part.toLowerCase(); r.part = '';   // (from now on nothing there is this one's)
     const others = [...this.store.data, ...[...this.ariaLive.values()].map(x => x.rec), ...this.beginning];
     if (others.some(x => x.id !== r.id && x.part && x.part.toLowerCase() === name && x.state !== 'completed' && x.state !== 'cancelled')) return;
