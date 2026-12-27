@@ -12,7 +12,7 @@ import { sidesOf, probe } from './lib/sides.mjs';
 import { pull, system } from './lib/screen.mjs';
 import { ok, report } from './lib/report.mjs';
 
-const [side] = sidesOf(['.']), WIN = process.platform === 'win32', ONLY = 'Alt+Space', rows = [];
+const [side] = sidesOf([process.env.OLD ? 'base' : '.']), WIN = process.platform === 'win32', ONLY = 'Alt+Space', rows = [];
 const dir = path.join(profileDir(), 'shortcuts'), DOWN = path.join(profileDir(), 'shortcuts-files');
 
 /* ---------- a website ---------- */
@@ -136,7 +136,7 @@ const LINES = async () => {
     // (for one run: again and again, with what is in the menu and a picture when it does not work)
     for (let n = 0; n < (+process.env.N || 20); n++) for (const [k, what] of [['n', 'min'], ['x', 'max']]) await row(`Alt+Space, ${k} ${n}`, what, async () => {
       const w = await second(), before = await w(); system('keys', 'alt+space'); const there = system('menu'), items = system('items'); await sleep(200); system('keys', k); const good = await wait(async () => ((await w()) || {})[what]);
-      if (good) return true; const file = `tests/out/${lang}-${n}-${k}.png`; system('shot', file); return `menu ${there}; before ${JSON.stringify(before)}; items ${items}; after ${JSON.stringify(await w())}; ${system('front')}; menu now ${system('items')}`; });
+      if (good) return true; const file = `tests/out/${lang}-${n}-${k}.png`; system('shot', file); const p = await at(SITE + '/w'), saw = p && await p.ev('got.join()'); system('keys', k); const again = await wait(async () => ((await w()) || {})[what], 3000); console.log(`RESULT lost; pressed again it ${again ? 'works' : 'does not work either'}; the page saw ${saw}`); return `menu ${there}; before ${JSON.stringify(before)}; items ${items}; after ${JSON.stringify(await w())}; ${system('front')}; menu now ${system('items')}`; });
   }
 
   /* ----- the browser's own places ----- */
