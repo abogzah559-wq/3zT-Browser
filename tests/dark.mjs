@@ -63,7 +63,7 @@ const dir = profileDir();
 await makeProfile(KIND, { dir, tabs: 1, settings: { restoreTabs: false, memorySaverMin: 0 } });
 const start = (...args) => launch({ exe, app: app[0], profile: dir, port: 9449, args: [...JSON.parse(process.env.E2E_ARGS || '[]'), '--no-proxy-server', `--host-resolver-rules=MAP *.test 127.0.0.1:${srv.address().port},MAP www.gov.qa 127.0.0.1:${srv.address().port}`, ...args] });
 const far = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
-const fine = {}, bad = [];
+const fine = {}, bad = [], anew = [];
 const count = (what, good, detail) => { const f = fine[what] = fine[what] || [0, 0]; f[1]++; if (good) f[0]++; else bad.push(`${what}: ${detail}`); };
 
 const AT = `(r => JSON.stringify([r.x + r.width / 2, r.y + r.height / 2, devicePixelRatio, innerWidth]))(document.getElementById('bar').getBoundingClientRect())`;
@@ -73,10 +73,13 @@ const picture = async c => {   // (a window that is just coming back has no pict
 };
 /* the page as it is now, and the bar over it. -> the colour its white bar should have: white, unless Dark Reader (heavy
    profile) made the page over by itself; then its styles say what it wants, and nothing may change that a second time */
-async function judge(b, name, how, host) {
+async function judge(b, name, how, host, more) {
   const c = await connect(await b.find(host)), at = await c.val(AT);
   if (typeof at !== 'string') {   // (what is there instead is worth knowing)
-    count(`${name}, ${how}: the page is there`, false, `${host} ${at && at.evalError}; ${await c.ev(`[location.href, document.readyState, document.visibilityState, document.documentElement.outerHTML.slice(0, 300)].join(' ')`)}`);
+    const there = await c.ev(`[location.href, document.readyState, document.visibilityState, (document.body || {}).innerText].join(' ').replace(/\\s+/g, ' ').slice(0, 400)`);
+    // (Windows had no room for one more connection, once in some ten thousand pages: none came, dark or light. A new one is opened, and more than one in a whole run is a failure)
+    if (more && /ERR_NO_BUFFER_SPACE/.test(there)) { anew.push(`${host}: ${there}`); c.close(); return 'again'; }
+    count(`${name}, ${how}: the page is there`, false, `${host} ${at && at.evalError}; ${there}`);
     c.close(); return null;
   }
   const [x, y, d] = JSON.parse(at);
@@ -112,13 +115,13 @@ const win = async (b, cmd) => { const tb = await b.toolbar(); await tb.ev(`ui.se
 
 let b = start(); await b.firstPage(); await sleep(6000);
 for (let i = 0; i < REPEAT; i++) for (const name of names) {
-  for (const how of ['front', 'minimised', 'resized'].filter(h => ONLY.includes(h))) {
-    const host = hostOf(name, how, i);
+  for (const how of ['front', 'minimised', 'resized'].filter(h => ONLY.includes(h))) for (let turn = 0, want = 'again'; want === 'again'; turn++) {
+    const host = hostOf(name, how, i + 10000 * turn);
     if (how === 'minimised') { await b.go(url(host)); await win(b, 'min'); await sleep(PAGES[name].wait); b.open(''); await sleep(1500); }
     else if (how === 'resized') { await b.go(url(host)); for (let k = 0; k < 4; k++) { await sleep(250); await win(b, 'max'); } }
     else await b.go(url(host));
-    await sleep(PAGES[name].wait); const want = await judge(b, name, how, host);
-    if (want && how === 'front' && PAGES[name].dark) await again(b, host, want);
+    await sleep(PAGES[name].wait); want = await judge(b, name, how, host, turn < 2);
+    if (want && want !== 'again' && how === 'front' && PAGES[name].dark) await again(b, host, want);
     const tb = await b.toolbar(); await tb.ev(`ui.send('tab', 'close', S.activeId), 1`); tb.close(); await sleep(500);
   }
 }
@@ -194,5 +197,6 @@ if (ONLY.includes('link')) for (let i = 0; i < REPEAT; i++) for (const name of n
 }
 srv.close();
 for (const [what, [good, all]] of Object.entries(fine)) ok(what, good === all, `${good} of ${all}`);
+ok('hardly a page had to be opened anew', anew.length < 2, `${anew.length} ${anew.join('; ')}`.trim());
 if (bad.length) console.log(bad.slice(0, 40).join('\n'));
 process.exit(report(`dark websites, ${KIND}`, bad.slice(0, 40).join('\n')));

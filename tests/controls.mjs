@@ -17,9 +17,15 @@ const key = async (c, k, text) => { await c.send('Input.dispatchKeyEvent', { typ
 {
   await b.go('data:text/html,<title>quiet</title>quiet'); await sleep(1500); const c = await open('tasks');
   const button = `document.querySelector('#rows [data-sleep]')`, there = await poll(() => c.ev(`!!${button}`), 10000);
-  const [x, y] = await at(c, button), many = await c.ev(`document.querySelectorAll('#sleep .zz').length`); await mouse(c, 'mouseMoved', x, y); await mouse(c, 'mousePressed', x, y); await sleep(2200); await mouse(c, 'mouseReleased', x, y);
-  const asleep = () => bar.ev(`S.tabs.filter(t => t.discarded).length`), n = await poll(asleep, 4000, 100);
-  ok('task manager: a slow press on "Sleep" arrives', there && n > 0, `${there ? 'the button was there' : 'no button'}, ${n} asleep, ${many} before`);
+  const asleep = () => bar.ev(`S.tabs.filter(t => t.discarded).length`), before = await asleep();
+  // (the rows go by their memory: one that changes its place just now leaves an empty cell under the mouse, and that is no press of the button.
+  // Only such a press is made again; one that did meet the button has to arrive)
+  await c.ev(`window.met = false, addEventListener('pointerdown', e => { met = !!e.target.closest('#rows [data-sleep]'); }, true), 1`);
+  let x, y, met = false, turns = 0;
+  for (; there && !met && turns < 3; turns++) { if (turns) await mouse(c, 'mouseReleased', x, y); [x, y] = await at(c, button); await mouse(c, 'mouseMoved', x, y); await mouse(c, 'mousePressed', x, y); met = await c.ev('met'); }
+  if (turns) { await sleep(2200); await mouse(c, 'mouseReleased', x, y); }
+  await poll(async () => await asleep() > before, 4000, 100); const n = await asleep() - before;
+  ok('task manager: a slow press on "Sleep" arrives', there && met && n > 0, `${there ? 'the button was there' : 'no button'}, ${met ? 'under the mouse' : 'never under the mouse'} (${turns}), ${n} asleep by it, ${before} before`);
   const was = await c.ev(`document.querySelector('#rows').firstElementChild.dataset.t = 1`); await sleep(2200); ok('  and the list goes on being drawn', was && !await c.ev(`!!document.querySelector('#rows').firstElementChild.dataset.t`)); c.close();
 }
 
