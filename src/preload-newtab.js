@@ -151,15 +151,16 @@ if (!internal) {
   // a page from the disk in a frame says what it opens: nobody else knows which frame a window is wanted by (diskpages.js). It waits
   // until that is heard. (A link is asked again after the page's own listeners: they may have changed it). So does a frame written in one
   if (location.protocol === 'ztl:' || SUB && location.protocol === 'about:' && /^file:/.test([...location.ancestorOrigins].at(-1)) && ![...location.ancestorOrigins].some(o => /^http/.test(o))) {
-    const says = (u, name, form) => { try { ipcRenderer.sendSync('disk:opens', Object.assign(document.createElementNS('http://www.w3.org/1999/xhtml', 'a'), { href: u }).href, name, form); } catch (e) {} };
+    let sent; const says = (u, name, form, at) => { try { ipcRenderer.sendSync('disk:opens', Object.assign(document.createElementNS('http://www.w3.org/1999/xhtml', 'a'), { href: u }).href, name, form, at); } catch (e) {} };   // (an <a>: by the page's own character set)
     const where = n => n.getAttribute('target') || (document.querySelector('base[target]') || {}).target || '';
     const to = n => [typeof n.href === 'string' ? n.href : n.href.baseVal, where(n)], press = e => {
       const n = e.composedPath().find(n => /^(a|area)$/i.test(n.localName) && n.href); if (!n) return;
-      const at = to(n); says(...at); n.addEventListener(e.type, () => { if (to(n) + '' !== at + '') says(...to(n)); }, { once: true });
+      let was; const look = x => { if (x === e && was + '' !== to(n) + '') says(...was = to(n), 0, e.timeStamp); }; look(e);
+      for (const x of [n, window]) x.addEventListener(e.type, look, { once: true });
     };
     addEventListener('click', press, true); addEventListener('auxclick', press, true);
-    const sends = (f, by) => says(by && by.getAttribute('formaction') || f.getAttribute('action') || '', by && by.getAttribute('formtarget') || where(f), true);
-    addEventListener('submit', e => sends(e.target, e.submitter), true); addEventListener('formdata', e => sends(e.target), true);   // (the second: sent by a script)
+    const sends = (f, by) => says(by && by.getAttribute('formaction') || f.getAttribute('action') || '', by && by.getAttribute('formtarget') || where(f), 1, sent);
+    addEventListener('submit', e => { sent = e.timeStamp; sends(e.target, e.submitter); }, true); addEventListener('formdata', e => sends(e.target), true);   // (the second: sent by a script)
     try { contextBridge.executeInMainWorld({ func: says => { const own = window.open; window.open = function (...a) { says(String(a[0]), String(a[1] || '')); return own.apply(this, a); }; }, args: [says] }); } catch (e) {}
   }
 }

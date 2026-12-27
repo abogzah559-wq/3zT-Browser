@@ -87,12 +87,12 @@ const host = x => new URL(x).host, given = url => host(under(real(url))) === hos
    is not known when it says so) */
 const alone = wc => wc.mainFrame.framesInSubtree.every(f => /^(file|ztl|chrome-extension):/i.test(f.origin === 'null' ? pageOf(f) : f.origin));
 const cut = (url, form) => (form ? url.replace(/[?#].*/s, '') : url).slice(0, 4096); let said = [];
-ipcMain.on('disk:opens', (e, url, name, form) => {
+ipcMain.on('disk:opens', (e, url, name, form, at) => {
   const t = Date.now(); e.returnValue = null; said = said.filter(x => t - x.t < 4000).slice(-50);
-  if (e.senderFrame && DISK.test(pageOf(e.senderFrame))) said.push({ wc: e.sender.id, url: cut(String(url), form), name: String(name || ''), form, t });
+  if (e.senderFrame && DISK.test(pageOf(e.senderFrame))) said.push({ wc: e.sender.id, url: cut(String(url), form), name: String(name || ''), form, at, t });
 });
-const told = (url, wc, name) => said.find(x => x.wc === wc.id && x.url === cut(url, x.form) && (name === undefined || x.name === name) && Date.now() - x.t < 4000);
-const done = (url, wc, name) => { const x = told(url, wc, name); if (x) said = said.filter(y => y.wc !== x.wc || y.url !== x.url); };   // (a form says it twice)
+const told = (url, wc, name) => said.findLast(x => x.wc === wc.id && x.url === cut(url, x.form) && (name === undefined || x.name === name) && Date.now() - x.t < 4000);
+const done = (url, wc, name) => { const x = told(url, wc, name); said = said.filter(y => y !== x && !(x?.at && y.at === x.at && y.wc === x.wc)); };   // (at: one press can say it twice)
 function wanted(url, wc) {
   if (!/^ztl:/i.test(url)) return open(url, wc.getURL());
   const from = wc.mainFrame.framesInSubtree.find(f => /^ztl:/i.test(f.url) && host(f.url) === host(url));
