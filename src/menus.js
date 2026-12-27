@@ -93,7 +93,7 @@ module.exports = host => {
     if (p.isEditable) { items.push(...edit(wc, p.editFlags)); line(); }
     else if (text) {
       add(T('نسخ', 'Copy'), () => wc.copy(), { keys: 'Ctrl+C' });
-      add(T('ابحث في Google عن "', 'Search Google for "') + (text.length > 24 ? text.slice(0, 24) + '…' : text) + '"', () => w.createTab(host.search(text), { after: tab.id })); line();
+      add(T('ابحث في Google عن "', 'Search Google for "') + `\u2068${text.length > 24 ? text.slice(0, 24) + '…' : text}\u2069"`, () => w.createTab(host.search(text), { after: tab.id })); line();
     }
     const nav = wc.navigationHistory;
     add(T('رجوع', 'Back'), () => nav.goBack(), { enabled: nav.canGoBack(), keys: 'Alt+←' });

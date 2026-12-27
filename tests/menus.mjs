@@ -36,9 +36,9 @@ const lang = async l => { await bar(`ui.send('set', 'lang', '${l}'), 1`); await 
 
 const WANT = {
   ar: { link: ['فتح الرابط في تبويب جديد', 'فتح الرابط في نافذة جديدة', 'فتح الرابط في نافذة متخفية', 'حفظ الرابط باسم…', 'نسخ الرابط', '-'], page: ['رجوع', 'للأمام (off)', 'تحديث', '-', 'ترجمة الصفحة', 'طباعة…', 'عرض مصدر الصفحة', 'فحص العنصر'],
-    pic: ['فتح الصورة في تبويب جديد', 'نسخ الصورة', 'حفظ الصورة', 'نسخ عنوان الصورة', '-'], field: ['قص (off)', 'نسخ (off)', 'لصق', 'تحديد الكل', '-'], words: ['نسخ', 'ابحث في Google عن "words to look for"', '-'] },
+    pic: ['فتح الصورة في تبويب جديد', 'نسخ الصورة', 'حفظ الصورة', 'نسخ عنوان الصورة', '-'], field: ['قص (off)', 'نسخ (off)', 'لصق', 'تحديد الكل', '-'], words: ['نسخ', 'ابحث في Google عن "\u2068words to look for\u2069"', '-'] },
   en: { link: ['Open link in new tab', 'Open link in new window', 'Open link in incognito window', 'Save link as…', 'Copy link', '-'], page: ['Back', 'Forward (off)', 'Reload', '-', 'Translate page', 'Print…', 'View page source', 'Inspect'],
-    pic: ['Open image in new tab', 'Copy image', 'Save image', 'Copy image address', '-'], field: ['Cut (off)', 'Copy (off)', 'Paste', 'Select all', '-'], words: ['Copy', 'Search Google for "words to look for"', '-'] },
+    pic: ['Open image in new tab', 'Copy image', 'Save image', 'Copy image address', '-'], field: ['Cut (off)', 'Copy (off)', 'Paste', 'Select all', '-'], words: ['Copy', 'Search Google for "\u2068words to look for\u2069"', '-'] },
 };
 const same = (m, ...parts) => !!m && JSON.stringify(m.say.map(s => s.replace(/^(رجوع|Back) \(off\)$/, '$1').replace(/^(لصق|Paste) \(off\)$/, '$1'))) === JSON.stringify(parts.flat());
 await open('/first'); let c;
