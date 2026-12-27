@@ -45,11 +45,11 @@ const srv = http.createServer((q, r) => {
   if (q.url === '/a.png') { r.setHeader('Content-Type', 'image/png'); return r.end(PIC); }
   if (q.url === '/never') return;
   if (q.url === '/stuck') { r.setHeader('Content-Type', 'text/html'); return r.end(page(`<style>${LIGHTLY}</style><img src="/never">`)); }
-  // frames in a light page: one of its site, one of another, one written in place, and one you can see through over all of it
-  const box = (n, src) => `<iframe ${src} style="position:fixed;left:${20 + n * 220}px;top:300px;width:200px;height:100px;border:0"></iframe>`;
-  if (q.url === '/frames') { r.setHeader('Content-Type', 'text/html'); return r.end(`<!doctype html><title>t</title><style>${LIGHTLY}</style>text${box(0, 'src="/in"')}${box(1, 'src="http://other.frame.test/in"')}${box(2, `srcdoc="<body style='background:#fff'>in</body>"`)}<iframe src="/clear" style="position:fixed;inset:0;width:100%;height:100%;border:0;pointer-events:none"></iframe>`); }
+  // frames in a light page: one of its site, one of another, one written in place, one of its site in a written one; two you can see through over all of it, with a square each of the colour of their text, and a green one of the page under them
+  const box = (n, src) => `<iframe ${src} style="position:fixed;left:${20 + n % 3 * 220}px;top:${n < 3 ? 300 : 410}px;width:200px;height:100px;border:0"></iframe>`;
+  if (q.url === '/frames') { r.setHeader('Content-Type', 'text/html'); return r.end(`<!doctype html><title>t</title><style>${LIGHTLY}</style>text${box(0, 'src="/in"')}${box(1, 'src="http://other.frame.test/in"')}${box(2, `srcdoc="<body style='background:#fff'>in</body>"`)}${box(3, `srcdoc="<body style='margin:0'><iframe src='/in' style='width:200px;height:100px;border:0'></iframe></body>"`)}<div style="position:fixed;left:240px;top:410px;width:100px;height:60px;background:#0a0"></div>${['/clear', 'http://other.frame.test/clear?2'].map(u => `<iframe src="${u}" style="position:fixed;inset:0;width:100%;height:100%;border:0;pointer-events:none"></iframe>`).join('')}`); }
   if (q.url === '/in') { r.setHeader('Content-Type', 'text/html'); return r.end('<!doctype html><body style="background:#fff;color:#222">in</body>'); }
-  if (q.url === '/clear') { r.setHeader('Content-Type', 'text/html'); return r.end('<!doctype html><body>.</body>'); }
+  if (/^\/clear/.test(q.url)) { r.setHeader('Content-Type', 'text/html'); return r.end(`<!doctype html><body><div style="position:fixed;left:${/2/.test(q.url) ? 560 : 460}px;top:410px;width:60px;height:60px;background:currentColor"></div></body>`); }
   if (q.url === '/plain') { r.setHeader('Content-Type', 'text/html'); return r.end(page(`<style>${LIGHTLY}</style>`)); }
   if (q.url === '/late.css') { setTimeout(() => { r.setHeader('Content-Type', 'text/css'); r.end('body{margin:0;background:#101418;color:#ddd}'); }, 3000); return; }
   const p = PAGES[q.headers.host.split('-')[0]] || ODD[q.headers.host.split('-')[0]]; if (q.url !== '/' || !p) { r.statusCode = 404; return r.end(); }
@@ -159,8 +159,8 @@ if (ONLY.includes('odd')) {
   // "This site" in the menu, on a site whose name is www. and a public suffix (gov.qa): the page, every frame in it, and after a reload
   if (KIND !== 'heavy') {
     const at = 'www.gov.qa/frames', press = async tb => { const own = !tb; tb ||= await b.toolbar(); await tb.ev(`ui.send('tab', 'darkSite'), 1`); if (own) tb.close(); };
-    const spots = async t => { const c = await connect(t || await b.find(at)), p = await picture(c), d = await c.ev('devicePixelRatio'); c.close(); return [[600, 100], [120, 370], [340, 370], [560, 370]].map(([x, y]) => +lum(p.at(x * d, y * d)).toFixed(2)); };
-    const all = (l, light) => l.every(v => (light ? v > 0.95 : v < 0.25)), test = (what, l, light) => count(`This site: ${what}`, all(l, light), `page, own frame, other site's frame, written frame: ${l}`);
+    const spots = async t => { const c = await connect(t || await b.find(at)), p = await picture(c), d = await c.ev('devicePixelRatio'); c.close(); return [[600, 100], [120, 370], [340, 370], [560, 370], [120, 440], [290, 440], [490, 440], [590, 440]].map(([x, y]) => +lum(p.at(x * d, y * d)).toFixed(2)); };
+    const all = (l, light) => l.slice(0, 5).every(v => (light ? v > 0.95 : v < 0.25)) && (light ? Math.abs(l[5] - 0.39) < 0.03 && l.slice(6).every(v => v < 0.05) : l[5] > l[0] + 0.05), test = (what, l, light) => count(`This site: ${what}`, all(l, light), `page, own frame, other site's frame, written frame, own frame in a written one, the page's square under the clear frames, theirs: ${l}`);
     const reload = async t => { const c = await connect(t || await b.find(at)); await c.send('Page.reload'); c.close(); await sleep(3500); };
     const again = async () => { const c = await connect(await b.find(at)); await c.ev(`document.querySelectorAll('iframe[src]').forEach(f => f.src = f.src), 1`); c.close(); await sleep(2500); };   // (frames that are opened later)
     await b.go(`http://${at}`); await sleep(3500); test('darkened by itself', await spots(), false);

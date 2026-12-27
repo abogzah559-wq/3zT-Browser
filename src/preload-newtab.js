@@ -32,7 +32,9 @@ const need = name => { let p = null; return (...values) => { p ||= ipcRenderer.i
 function darkMode(state, tell) {
   // ("only dark" and not "dark": Dark Reader takes a page of plain "dark" for one that needs nothing, and leaves)
   // (a frame inherits it: under a plain "light" one it stays see-through where it is, under "only light" it gets a dark ground)
-  const DARK = ':root{color-scheme:only dark!important}', RULE = { native: DARK, reader: DARK, light: ':root{color-scheme:only light!important}iframe{color-scheme:light}' };
+  const DARK = ':root{color-scheme:only dark!important}', RULE = { native: DARK, reader: DARK, light: ':root{color-scheme:only light!important}iframe{color-scheme:light}',
+    // (a frame one can see through has a white ground under "only light": it is called dark, and what has no colour of its own gets that of a light page)
+    clear: ':root{color-scheme:only dark!important}iframe{color-scheme:light}:where(:root){color:#000}:where(a:any-link){color:#00e}:where(input,button,select,textarea,progress,meter){color-scheme:only light}' };
   const POINTS = [[0.5, 0.5], [0.5, 0.12], [0.2, 0.7], [0.8, 0.7], [0.5, 0.9]];
   // the rule in use now, in a style sheet the page does not see (not one of `cssOrigin: 'user'`: those cannot be removed again)
   let rule = '', key = null;
@@ -83,7 +85,7 @@ function darkMode(state, tell) {
   const check = () => {
     timer = 0;
     if (state === 'off') { if (painted()) answer('off'); return; }
-    if (state === 'light') { if (document.body) use(says() || reader() ? '' : 'light'); if (painted()) answer('light'); return; }
+    if (state === 'light') { if (document.body) use(says() || reader() ? '' : SUB && !back(document.documentElement) && !back(document.body) ? 'clear' : 'light'); if (painted()) answer('light'); return; }
     const v = look(); if (!v) return;
     if (v !== 'forced') use(v);   // at once; taken back below if the next looks do not agree
     const now = performance.now();
@@ -166,9 +168,8 @@ if (WEB && !(SUB && CAPTCHA_FRAME)) {
   ipcRenderer.on('ad:blocked', (e, url) => { if (typeof url === 'string') { stopped.push(url); fold(stopped); } });
   if (!SUB) website(page, () => { if (page.fold) fold(stopped); });
 } else if (SUB && location.protocol === 'about:') {   // written by the page itself: the same changes as in the page, and as it was made when the page is
-  try { const { all } = parent.forFrames; globalThis.forFrames = { all }; inMainWorld(all.at(-1)); } catch (e) {}
   let on = false; const made = () => { if (!on) { on = true; darkMode('light', () => {}); } };
-  try { if (getComputedStyle(parent.document.documentElement).colorScheme === 'only light') made(); } catch (e) {}
+  try { const page = globalThis.forFrames = parent.forFrames; if (page.dark === 'light') made(); inMainWorld(page.all.at(-1)); } catch (e) {}
   ipcRenderer.on('dark:set', (e, s) => { if (s === 'light') made(); });
 } else if (readerPage) {
   contextBridge.exposeInMainWorld('tzt', { readerGet: k => ipcRenderer.invoke('reader:get', String(k || '').slice(0, 64)) });

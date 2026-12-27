@@ -52,6 +52,8 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
 - A tab with typed text, a file on its way, notifications or a camera in use does not go to sleep, also when they are in a frame.
 - Many tabs: the ✕ of the next one comes to where the last one was, the row stays where it was turned to, and a double click
   on a small tab no longer closes it.
+- Dark pages: on a website left as it was made, a frame one can see through no longer covers the page with white, and frames
+  the page writes itself stay as they were made.
 - Narrow windows: the address keeps its room beside pinned extensions.
 - Menus and lists are not drawn anew under the mouse while a page works. The history, the downloads and the passwords that are
   open show what came since.
