@@ -16,6 +16,7 @@ import { startSite } from './lib/site.mjs';
 import { sidesOf, probe } from './lib/sides.mjs';
 import { open3zt, openBlank, openChrome, round } from './lib/session.mjs';
 import { summary, grown } from './lib/heap.mjs';
+import { keeps } from './lib/keeps.mjs';
 
 const [what, folder] = process.argv.slice(2), TIMES = +process.env.TIMES || 3, MINUTES = +process.env.MINUTES || 0, KIND = process.env.PROFILE || 'clean', QUICK = +process.env.QUICK || 1, NAME = process.env.NAME || `${what}-${KIND}`;
 const [side] = sidesOf([folder]), site = await startSite(), dir = path.join(profileDir(), 'left'), args = (process.env.SWITCHES || '').split(' ').filter(Boolean);
@@ -29,26 +30,11 @@ if (what === 'blank' && KIND === 'heavy') {
 const o = { args, first: [site.url + '/p0'], launch: { profile: dir, log: `left-${NAME}.log` }, env: /clear/.test(process.env.FLUSH || '') ? { TZT_PROBE_CLEAR: '1' } : {} }, app = what === '3zt' ? await open3zt(side, o) : what === 'blank' ? await openBlank(side, o) : await openChrome(chrome, o);
 const MB = v => Math.round(v / 104857.6) / 10;
 
-/* Chromium's own report: { pid: { name, size: { malloc: MB, … } } } */
-async function report() {
-  const c = await connect(await (await fetch('http://127.0.0.1:9444/json/version')).json()), events = []; let end; const done = new Promise(r => { end = r; });
-  c.on(m => { if (m.method === 'Tracing.dataCollected') events.push(...m.params.value); if (m.method === 'Tracing.tracingComplete') end(); });
-  await c.send('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { includedCategories: ['disabled-by-default-memory-infra'], excludedCategories: ['*'], memoryDumpConfig: {} } });
-  await c.send('Tracing.requestMemoryDump', { levelOfDetail: 'detailed' }, 60000); await c.send('Tracing.end'); await Promise.race([done, sleep(30000)]); c.close();
-  const out = {}, size = a => (a && a.attrs && a.attrs.size && parseInt(a.attrs.size.value, 16)) || 0;
-  for (const e of events) if (e.name === 'process_name') (out[e.pid] ||= { size: {} }).name = e.args.name;
-  for (const e of events) {
-    const all = e.ph === 'v' && e.args.dumps && e.args.dumps.allocators; if (!all) continue; const p = (out[e.pid] ||= { size: {} });
-    // (what has a size of its own, down to the third step of its name)
-    for (const [k, a] of Object.entries(all)) { const n = k.split('/'), s = size(a); if (s < 104857 || n[0] === 'global' || /^(shared_memory|tracing)$/.test(n[0])) continue; if (n.length <= 3) p.size[k] = MB(s); }
-  }
-  return out;
-}
 const kinds = l => l.reduce((o, p) => { o[p.kind] = Math.round(10 * ((o[p.kind] || 0) + p.mb)) / 10; return o; }, {}), sum = l => Math.round(l.reduce((a, p) => a + p.mb, 0));
 async function read(name, deep = true) {
   const l = (await app.memory()).filter(p => p.kind !== 'Tracing'), r =   // (that one is started by the report itself)
      { name, total: sum(l), kinds: kinds(l), processes: l };
-  if (deep) r.chromium = await report().catch(e => ({ error: e.message }));
+  if (deep) r.chromium = await keeps().catch(e => ({ error: e.message }));
   r.open = (await app.ids()).length; if (what === '3zt') r.alive = await probe('alive');
   console.log(name, r.total + ' MB', r.open + ' open', JSON.stringify(r.kinds), r.alive ? JSON.stringify(r.alive) : ''); return r;
 }

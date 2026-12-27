@@ -5,6 +5,7 @@ import path from 'node:path';
 import { usage, launch, connect, sleep, poll, profileDir } from './lib/browser.mjs';
 import { makeProfile } from './lib/profiles.mjs';
 import { startSite } from './lib/site.mjs';
+import { keeps } from './lib/keeps.mjs';
 import { sidesOf, probe } from './lib/sides.mjs';
 import { ok, report } from './lib/report.mjs';
 
@@ -44,4 +45,13 @@ await sleep(30000);
 const full = held(); await probe('idle&s=20'); await sleep(30000); const less = held();
 ok('nobody there for a moment: what they left in the main process is given back', less[0] <= full[0] - 4 && less[0] <= first[0], `${first[0]} at first, ${full[0]} → ${less[0]} MB`);
 ok('  and the bar has not grown with them', Math.max(full[1], less[1]) <= first[1] + 5, `${first[1]} at first, ${full[1]} → ${less[1]} MB`);
+// a website reads 12 MB of its database, and is closed with five others
+await probe('idle&s=-1000000'); for (let i = 0; i < 6; i++) { await bar.ev(`ui.send('tab', 'go', { text: '${site.url}/p${i}?db', newTab: true }), 1`); await sleep(800); }
+const page = await connect(await br.find(u => /p5\?db/.test(u))), cache = async () => Object.values(await keeps(9456)).reduce((a, p) => a + (p.size['leveldatabase/block_cache/web'] || 0), 0);
+await page.ev(`(async () => { const db = await new Promise((y, n) => { const q = indexedDB.open('box', 1); q.onupgradeneeded = () => q.result.createObjectStore('s'); q.onsuccess = () => y(q.result); q.onerror = n; });
+  for (let k = 0; k < 20; k++) await new Promise(y => { const t = db.transaction('s', 'readwrite'); for (let i = 0; i < 200; i++) t.objectStore('s').put(crypto.getRandomValues(new Uint8Array(3000)), k * 1000 + i); t.oncomplete = y; });
+  await new Promise(y => { const q = db.transaction('s').objectStore('s').openCursor(); q.onsuccess = () => { if (q.result) q.result.continue(); else y(); }; }); db.close(); return 1; })()`); page.close();
+await bar.ev(`S.tabs.slice(1).forEach(t => ui.send('tab', 'close', t.id)), 1`); await poll(() => bar.ev('S.tabs.length === 1'), 8000, 100); await sleep(3000);
+const kept = await cache(); await probe('idle&s=20'); await sleep(30000); const later = await cache();
+ok('and what websites have read from their databases', kept >= 4 && later < 1, `${kept} → ${later} MB`);
 await br.quit(); site.stop(); process.exit(report('leaks'));

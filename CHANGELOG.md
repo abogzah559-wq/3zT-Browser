@@ -17,8 +17,8 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
 
 ### Changed
 - The first picture of a new tab page has the bookmarks in it, with their names and icons: they came a moment later.
-- Less memory: after the last website is closed 3zT gives back what it no longer needs, the bar and the new tab page hold
-  less, and lists of an ad blocker from the Chrome Web Store are no longer kept in memory where nothing asks for them
+- Less memory: after the last website is closed 3zT gives back what it no longer needs, what Chromium keeps of websites'
+  databases is let go after tabs were closed, the bar and the new tab page hold less, and lists of an ad blocker from the Chrome Web Store are no longer kept in memory where nothing asks for them
   (3zT's own blocker decides about requests).
 - What is typed is an address when its ending exists; everything else is searched for.
 - The address stays as it was typed while you correct it, look at another program or go to another tab. Arabic addresses are
