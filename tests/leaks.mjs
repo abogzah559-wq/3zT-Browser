@@ -37,13 +37,14 @@ const after = await probe('listeners'); console.log('after ', JSON.stringify(aft
 ok(`${TABS} tabs and ${made} windows opened and closed: as many listeners as before`, made === WINDOWS && Object.keys(before).every(k => k === 'heap' || after[k] === before[k]), JSON.stringify({ before, after }));
 ok('and the main process has no more in memory', after.heap - before.heap < 5, `${before.heap} → ${after.heap} MB`);
 // thirty tabs at a time, four times over: they leave memory behind in the main process, and that is given back; the bar is tidied
-// up in between and never takes it (on Windows the main process gives back 6 to 14 MB, without src/giveback.js 2 or 3; the bar has
-// 1 or 2 MB more than at first, and had 10 to 20 more when it was only tidied up at the end)
+// up in between and never takes it (it has 1 or 2 MB more than at first, and had 10 to 20 more when it was only tidied up at the end).
+// What V8 holds in the main process says whether it was given back: 4 to 6 MB with src/giveback.js, none without. The process as a
+// whole does not: it falls by 2 to 7 MB in this half minute by itself, and by 2 to 13 when it is cleaned up
 // (after 20 s without anybody, not a minute: then the new tab page gives its video back too)
 for (let r = 0; r < 4; r++) { for (let i = 0; i < 30; i++) { await bar.ev(`ui.send('tab', 'go', { text: '${site.url}/${i % 10 === 4 ? 'news' : 'p' + i % 10}?${r}${i}', newTab: true }), 1`); await sleep(800); } await bar.ev(`S.tabs.slice(1).forEach(t => ui.send('tab', 'close', t.id)), 1`); await poll(() => bar.ev('S.tabs.length === 1'), 8000, 100); }
 await sleep(30000);
-const full = held(); await probe('idle&s=20'); await sleep(30000); const less = held();
-ok('nobody there for a moment: what they left in the main process is given back', less[0] <= full[0] - 4 && less[0] <= first[0], `${first[0]} at first, ${full[0]} → ${less[0]} MB`);
+const room = async () => Math.round((await probe('read')).room / 104857.6) / 10, had = await room(), full = held(); await probe('idle&s=20'); await sleep(30000); const less = held(), has = await room();
+ok('nobody there for a moment: what they left in the main process is given back', has <= had - 2.5 && less[0] <= first[0], `V8 ${had} → ${has} MB; the process ${first[0]} at first, ${full[0]} → ${less[0]} MB`);
 ok('  and the bar has not grown with them', Math.max(full[1], less[1]) <= first[1] + 5, `${first[1]} at first, ${full[1]} → ${less[1]} MB`);
 // a website reads 12 MB of its database, and is closed with five others
 await probe('idle&s=-1000000'); for (let i = 0; i < 6; i++) { await bar.ev(`ui.send('tab', 'go', { text: '${site.url}/p${i}?db', newTab: true }), 1`); await sleep(800); }
