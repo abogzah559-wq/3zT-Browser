@@ -504,7 +504,7 @@ function doors(tab, wc) {
     else if (!webOpen && d.isMainFrame && !isInternal(d.url)) { d.preventDefault(); loadInto(tab, d.url); }
   });
   wc.setWindowOpenHandler(d => {
-    const g = tab.gesture, by = g && Date.now() - g.t < 4000 ? g.frame : null; if (DISK.beside(wc, d, by)) return { action: 'deny' };
+    const g = tab.gesture, by = g && Date.now() - g.t < 4000 ? g : null; if (DISK.beside(wc, d, by)) return { action: 'deny' };
     const url = DISK.open(d.url, wc, by);   // (none: a page of ours opens for nobody else)
     if (url !== d.url) { if (url) tab.win.createTab(url, { after: tab.id }); return { action: 'deny' }; }
     if (isExternalUrl(d.url)) { openExternalAsk(tab, d.url); return { action: 'deny' }; }

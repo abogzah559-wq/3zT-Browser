@@ -69,7 +69,7 @@ async function serve(ses, q) {
   } catch (e) { return Response.error(); }
 }
 
-const server = u => (/^(?:file:|ztl:\/\/[^/]*)\/\/([^/]+)/i.exec(u) || [])[1];
+const server = u => (/^(?:file:|ztl:\/\/[^/]*)(?:[\\/]{2}|[\\/]{4,})([^\\/]+)/i.exec(u) || [])[1];   // (three: this computer. Four and more are a server too, on Windows)
 /* an address a page asks to be opened: as it is really called; none when it is one of ours and that page is not, or a file and
    that page is a website's (or, on another computer, not from there) */
 const open = (url, from) => {
@@ -77,17 +77,20 @@ const open = (url, from) => {
   return own(u) && !(own(from) && !/newtab\/reader\.html/i.test(from)) ? '' : u;
 };
 const host = x => new URL(x).host, given = url => host(under(real(url))) === host(url);
-/* the same for a window of this page. Which of its frames wants it is not known there (by: the one that was pressed last): a file's page
-   asks for the files beside it under its own name, and one that has a website in it, which can read that name, when it was pressed itself */
-function wanted(url, wc, by) {
+/* the same for a window of this page. Which of its frames wants it is not known there, and a file's page asks for the files beside it under
+   its own name, which a website in a frame may have learned. So with anything on the page that is not from the disk it is
+   the link that was pressed, and no other (g: what was pressed last, and where; preload-newtab.js) */
+const alone = wc => wc.mainFrame.framesInSubtree.every(f => /^(file|ztl|chrome-extension):/i.test(f.origin === 'null' ? f.url : f.origin));
+const pressed = (url, g) => !!g && !!g.frame && !g.frame.isDestroyed() && DISK.test(pageOf(g.frame)) && g.href === url.slice(0, 2048);
+function wanted(url, wc, g) {
   if (!/^ztl:/i.test(url)) return open(url, wc.getURL());
-  const mine = f => !!f && !f.isDestroyed() && /^ztl:/i.test(f.url) && host(f.url) === host(url), from = wc.mainFrame.framesInSubtree.find(mine);
-  return given(url) || from && (mine(by) || !from.framesInSubtree.some(f => /^(blob:)?http/.test(pageOf(f)))) ? open(url, from ? from.url : wc.getURL()) : '';
+  const from = wc.mainFrame.framesInSubtree.find(f => /^ztl:/i.test(f.url) && host(f.url) === host(url));
+  return given(url) || from && (alone(wc) || pressed(url, g)) ? open(url, from ? from.url : wc.getURL()) : '';
 }
 /* a link of such a page for the frame beside it, as in a manual with its table of contents. Chromium lets frames that are not
    each other's send each other somewhere for `file:` alone, and asks for a new window: the page around them does it */
-function beside(wc, { url, frameName, postBody }, by) {
-  if (!frameName || postBody || !/^(ztl|https?):/i.test(url) || !DISK.test(wc.getURL()) || !wanted(url, wc, by)) return false;
+function beside(wc, { url, frameName, postBody }, g) {
+  if (!frameName || postBody || !/^(ztl|https?):/i.test(url) || !DISK.test(wc.getURL()) || !wanted(url, wc, g) || !alone(wc) && !pressed(url, g)) return false;
   const f = wc.mainFrame.framesInSubtree.find(f => f.name === frameName && f.parent && DISK.test(pageOf(f.parent))); if (!f) return false;
   f.parent.executeJavaScript(`self[${f.parent.frames.indexOf(f)}].location.href = ${JSON.stringify(url)}`).catch(() => {}); return true;
 }
