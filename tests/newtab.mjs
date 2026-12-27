@@ -68,11 +68,11 @@ const c = await page('newtab.html'), kept = () => JSON.parse(fs.readFileSync(pat
 }
 /* ---------- a new tab has the look that was chosen, whatever the computer is busy with ---------- */
 {
-  const look = await c.ev(`S.clock = 123, S.mine = [{ title: 'my own', url: '${site}/mine' }], apply(), S.clock`), busy = Array.from({ length: 2 * os.cpus().length }, () => spawn(process.execPath, ['-e', 'for (;;);'], { stdio: 'ignore' })), known = new Set((await b.targets()).map(t => t.id)); let bad = 0, n = 0; await sleep(300);
+  const look = await c.ev(`S.clock = 123, S.mine = [{ title: 'my own', url: '${site}/mine' }], apply(), S.clock`), busy = Array.from({ length: 2 * os.cpus().length }, () => spawn(process.execPath, ['-e', 'for (;;);'], { stdio: 'ignore' })), known = new Set((await b.targets()).map(t => t.id)); let bad = 0, n = 0; const seen = []; await sleep(300);
   for (const p of busy) try { os.setPriority(p.pid, 19); } catch (e) {}
   for (; n < 80; n++) { await bar.ev(`ui.send('tab', 'new'), 1`); const t = await poll(async () => (await b.targets()).find(t => t.url.includes('newtab.html') && !known.has(t.id)), 10000, 30); known.add(t.id); const p = await connect(t);
-    if (await poll(() => p.ev(`document.readyState === 'complete' && S.clock + '/' + S.mine.length`).catch(() => null), 8000, 30) !== '123/1') bad++; p.close(); const id = await S('activeId'); await bar.ev(`ui.send('tab', 'close', ${id}), 1`); await sleep(100); }
-  for (const p of busy) p.kill(); ok('every new tab has the look and the shortcuts of your own, on a busy computer too', look === 123 && !bad, `${bad} of ${n} had not`); await turn((await S('tabs'))[0].id);
+    const got = await poll(() => p.ev(`document.readyState === 'complete' && S.clock + '/' + S.mine.length`).catch(() => null), 8000, 30); if (got !== '123/1') { bad++; seen.push(`${n}: ${got}, kept ${await p.ev(`(localStorage.getItem('ntp') || 'nothing').slice(0, 60)`).catch(e => e.message)}`); } p.close(); const id = await S('activeId'); await bar.ev(`ui.send('tab', 'close', ${id}), 1`); await sleep(100); }
+  for (const p of busy) p.kill(); ok('every new tab has the look and the shortcuts of your own, on a busy computer too', look === 123 && !bad, `${bad} of ${n} had not ${seen.join('; ')}`); await turn((await S('tabs'))[0].id);
 }
 /* ---------- the search box ---------- */
 {
