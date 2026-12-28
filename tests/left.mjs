@@ -1,65 +1,57 @@
-// What stays in memory when a long session is over, process by process, and what lets go of it (Windows CI).
-//
-//   node tests/left.mjs <3zt | blank | chrome> <folder: see tests/measure.mjs>
-//
-// The session of tests/soak.mjs, TIMES rounds of it (default 3) or MINUTES long, in 3zT, in Electron with nothing of ours or in Chrome.
-// Read at the start and two minutes after everything was closed: each process, what is open, what Chromium itself says it
-// keeps (its memory-infra report) and, of 3zT, all that JavaScript holds in the main process and in the bar.
-// FLUSH: names of the ways to give memory back that are then tried, one after the other (tests/lib/probe/main.js).
-// SWITCHES: for Chromium's start. FEATURES_ON, FEATURES_OFF: names of its features. PROFILE: clean or heavy. Writes tests/out/left-….json
-import fs from 'node:fs';
-import { createRequire } from 'node:module';
-import path from 'node:path';
-import { OUT, sleep, profileDir, connect } from './lib/browser.mjs';
-import { makeProfile } from './lib/profiles.mjs';
-import { startSite } from './lib/site.mjs';
-import { sidesOf, probe } from './lib/sides.mjs';
-import { open3zt, openBlank, openChrome, round } from './lib/session.mjs';
-import { summary, grown } from './lib/heap.mjs';
-import { keeps } from './lib/keeps.mjs';
-
-const [what, folder] = process.argv.slice(2), TIMES = +process.env.TIMES || 3, MINUTES = +process.env.MINUTES || 0, KIND = process.env.PROFILE || 'clean', QUICK = +process.env.QUICK || 1, NAME = process.env.NAME || `${what}-${KIND}`;
-const [side] = sidesOf([folder]), site = await startSite(), dir = path.join(profileDir(), 'left'), args = (process.env.SWITCHES || '').split(' ').filter(Boolean);
-const chrome = process.env.CHROME || [`${process.env.ProgramFiles}/Google/Chrome/Application/chrome.exe`, '/usr/bin/google-chrome'].find(f => fs.existsSync(f));
-await makeProfile(what === 'chrome' ? 'clean' : KIND, { dir, active: KIND === 'heavy' ? site.url + '/p0' : '', settings: { dlAsk: false } });
-// (in the empty Electron the extensions run as well: as 3zT makes them ready, or they stop at the first thing of Chrome's that Electron does not have)
-if (what === 'blank' && KIND === 'heavy') {
-  const at = path.join(side.dir, 'src'), { patch } = createRequire(import.meta.url)(path.join(at, 'ext-import.js')), shim = fs.readFileSync(path.join(at, 'ext-shim.js'), 'utf8'), kept = path.join(dir, 'webstore');
-  for (const id of fs.readdirSync(kept)) for (const v of fs.readdirSync(path.join(kept, id))) patch(path.join(kept, id, v), shim, { store: true });
+// For one run: a big file that is there at once, as the first download after the start. What stands in the folder, every few milliseconds, and whether the finished file stays
+import os from 'node:os'; import http from 'node:http'; import { execFileSync } from 'node:child_process'; import fs from 'node:fs'; import path from 'node:path'; import crypto from 'node:crypto'; import { spawn } from 'node:child_process';
+import { launch, sleep, poll, connect, freshProfile, profileDir } from './lib/browser.mjs'; import { sidesOf } from './lib/sides.mjs';
+const WIN = process.platform === 'win32', side = sidesOf(WIN ? ['.', 'base'] : ['.', '.']).find(s => s.name === (process.env.OLD ? 'before' : 'now')), end = Date.now() + (+process.env.MIN || 20) * 60000, DATA = crypto.randomBytes(12 << 20), D = process.env.CROSS ? path.join(os.homedir(), '3zt-got') : path.join(path.dirname(profileDir()), 'got');
+const asked = new Set(), seenPages = [], srv = http.createServer((q, r) => { if (!q.url.endsWith('.bin')) { seenPages.push(q.url); r.setHeader('content-type', 'text/html'); return r.end('<title>p</title>p'); } const [, a, b] = /bytes=(\d+)-(\d*)/.exec(q.headers.range || '') || [], from = +(a || 0), to = b ? +b : DATA.length - 1; r.writeHead(a ? 206 : 200, { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment', 'accept-ranges': 'bytes', etag: '"one"', 'content-length': to - from + 1, ...(a ? { 'content-range': `bytes ${from}-${to}/${DATA.length}` } : {}) }); if (asked.has(q.url)) return r.end(DATA.subarray(from, to + 1));
+  asked.add(q.url); let i = from; const step = () => { if (r.destroyed || r.writableEnded) return; r.write(DATA.subarray(i, i + (1 << 18))); i += 1 << 18; if (i > to) r.end(); else setTimeout(step, 100); }; step(); });   // (the first to ask is Chromium: it gets it slowly)
+await new Promise(r => srv.listen(0, '127.0.0.1', r)); const S = 'http://127.0.0.1:' + srv.address().port;
+if (process.env.HALF) {   // can a file be read while the Shell moves it to another disk?
+  const A = path.join(path.dirname(profileDir()), 'half'), B = path.join(os.homedir(), '3zt-half'); for (let k = 0; k < 12; k++) {
+    for (const d of [A, B]) { fs.rmSync(d, { recursive: true, force: true }); fs.mkdirSync(d); } const from = path.join(A, 'big.bin'), to = path.join(B, 'big.bin'), piece = crypto.randomBytes(8 << 20), f = fs.openSync(from, 'w'), parts = k % 3 === 0 ? 4 : 100; for (let i = 0; i < parts; i++) fs.writeSync(f, piece); fs.closeSync(f); const size = parts * piece.length, tail = piece.subarray(-65536);
+    const how = k % 2 ? `[IO.File]::Move('${from}','${to}')` : `$s=New-Object -ComObject Shell.Application; $s.NameSpace('${B}').MoveHere('${from}', 1556); while(Test-Path '${from}'){Start-Sleep -Milliseconds 20}`, p = spawn('powershell', ['-NoProfile', '-Command', how], { stdio: 'ignore' }), t0 = Date.now(), says = []; let was = '', over = false; p.on('exit', () => { over = true; });
+    while (Date.now() - t0 < 60000) { let now; try { const s = fs.statSync(to).size, h = fs.openSync(to, 'r'), b = Buffer.alloc(65536), n = fs.readSync(h, b, 0, 65536, Math.max(0, s - 65536)); fs.closeSync(h); now = `opened, ${s === size ? 'full size' : 'part size'}, its end ${b.subarray(0, n).equals(tail) ? 'right' : 'WRONG'}`; } catch (e) { now = e.code; } if (now !== was) { was = now; says.push(`${Date.now() - t0} ${now}`); } if (over && !fs.existsSync(from)) break; await sleep(1); }
+    console.log(`RESULT half ${k} ${k % 2 ? 'File.Move' : 'the Shell'} ${size >> 20} MB: ${says.join(' | ')}`.slice(0, 700));
+  } process.exit(0);
 }
-const o = { args, first: [site.url + '/p0'], launch: { profile: dir, log: `left-${NAME}.log` }, env: /clear/.test(process.env.FLUSH || '') ? { TZT_PROBE_CLEAR: '1' } : {} }, app = what === '3zt' ? await open3zt(side, o) : what === 'blank' ? await openBlank(side, o) : await openChrome(chrome, o);
-const MB = v => Math.round(v / 104857.6) / 10;
-
-const kinds = l => l.reduce((o, p) => { o[p.kind] = Math.round(10 * ((o[p.kind] || 0) + p.mb)) / 10; return o; }, {}), sum = l => Math.round(l.reduce((a, p) => a + p.mb, 0));
-async function read(name, deep = true) {
-  const l = (await app.memory()).filter(p => p.kind !== 'Tracing'), r =   // (that one is started by the report itself)
-     { name, total: sum(l), kinds: kinds(l), processes: l };
-  if (deep) r.chromium = await keeps().catch(e => ({ error: e.message }));
-  r.open = (await app.ids()).length; if (what === '3zt') r.alive = await probe('alive');
-  console.log(name, r.total + ' MB', r.open + ' open', JSON.stringify(r.kinds), r.alive ? JSON.stringify(r.alive) : ''); return r;
+/* Windows makes the move wait in its middle, for OPLOCK ms: whoever has the file asked to be told first (an oplock), as programs that look for viruses and
+   those that keep files in the cloud do. Only Chromium's own file in the folder it begins in */
+let holder = null; const holds = []; const CS = `using System; using System.IO; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Threading;
+public class O {
+  [DllImport("kernel32", CharSet=CharSet.Unicode, SetLastError=true)] static extern IntPtr CreateFileW(string n, uint a, uint s, IntPtr q, uint c, uint f, IntPtr t);
+  [DllImport("kernel32", SetLastError=true)] static extern bool DeviceIoControl(IntPtr h, uint c, IntPtr i, int il, IntPtr o, int ol, IntPtr r, IntPtr ov);
+  [DllImport("kernel32")] static extern bool CloseHandle(IntPtr h);
+  [DllImport("kernel32")] static extern uint WaitForSingleObject(IntPtr h, uint ms);
+  [DllImport("kernel32", CharSet=CharSet.Unicode)] static extern IntPtr CreateEventW(IntPtr a, bool m, bool i, string n);
+  static void Say(string s) { Console.Out.WriteLine(s); Console.Out.Flush(); }
+  public static void Run(string d, int ms) { var seen = new HashSet<string>(); Say("ready"); int tries = 0;
+    for (;;) { if (!Directory.Exists(d)) { Thread.Sleep(1); continue; } bool any = false;
+      foreach (var f in Directory.GetFiles(d)) { if (seen.Contains(f)) continue; any = true; tries++;
+        IntPtr h = CreateFileW(f, 0x80000000, 7, IntPtr.Zero, 3, 0x40000000, IntPtr.Zero); if (h == new IntPtr(-1)) continue;
+        IntPtr ov = Marshal.AllocHGlobal(64); for (int k = 0; k < 64; k++) Marshal.WriteByte(ov, k, 0); IntPtr ev = CreateEventW(IntPtr.Zero, true, false, null); Marshal.WriteIntPtr(ov, IntPtr.Size * 2 + 8, ev);
+        bool ok = DeviceIoControl(h, 0x00090008, IntPtr.Zero, 0, IntPtr.Zero, 0, IntPtr.Zero, ov); int e = Marshal.GetLastWin32Error();
+        if (!ok && e == 997) { seen.Add(f); Say("has it after " + tries + " tries"); tries = 0; uint w = WaitForSingleObject(ev, 5000); Say(w == 0 ? "Windows asks for it" : "nobody asked"); if (w == 0) Thread.Sleep(ms); CloseHandle(h); Say("lets go"); } else CloseHandle(h); }
+      if (!any) Thread.Sleep(1); } } }`;
+const hold = P => { if (process.env.HOLD && WIN) { holder = spawn('powershell', ['-NoProfile', '-Command', `$s=@{}; [Console]::Out.WriteLine('ready'); while($true){ if([IO.Directory]::Exists('${D}')){ foreach($f in [IO.Directory]::GetFiles('${D}','*.bin')){ if(-not $s[$f]){ try{ $h=[IO.File]::Open($f,'Open','Read','ReadWrite'); $s[$f]=1; [Console]::Out.WriteLine('holds '+$f+' '+$h.Length); Start-Sleep -Milliseconds ${process.env.HOLD}; $h.Close(); [Console]::Out.WriteLine('lets go') }catch{} } } } [Threading.Thread]::Sleep(1) }`], { stdio: ['ignore', 'pipe', 'inherit'] }); holder.stdout.setEncoding('utf8'); holder.stdout.on('data', x => { for (const l of x.trim().split(/\r?\n/)) holds.push([Date.now(), l]); }); return; }
+  if (!process.env.OPLOCK || !WIN) return; const cs = path.join(path.dirname(profileDir()), 'o.cs'); fs.writeFileSync(cs, CS);
+  holder = spawn('powershell', ['-NoProfile', '-Command', `Add-Type -Path '${cs}'; [O]::Run('${path.join(P, 'Downloads')}', ${process.env.OPLOCK})`], { stdio: ['ignore', 'pipe', 'inherit'] }); holder.stdout.setEncoding('utf8'); holder.stdout.on('data', x => { for (const l of x.trim().split(/\r?\n/)) holds.push([Date.now(), l]); }); };
+const busy = []; if (process.env.LOAD) for (let i = 0; i < +process.env.LOAD; i++) busy.push(spawn(process.execPath, ['-e', i % 2 ? "for(;;){Math.sqrt(Math.random())}" : `const fs=require('fs'),b=Buffer.alloc(8<<20,1);let n=0;for(;;){const f=${JSON.stringify(path.join(path.dirname(profileDir()), 'noise' + i))}+(n++%20)+'.exe';b[0]=n;b[n%1000]=n;fs.writeFileSync(f,b)}`], { stdio: 'ignore' }));
+const names = new Map(); let n = 0, lost = 0, wrong = 0, never = 0; const late = [], took = [];
+for (; Date.now() < end; n++) {
+  fs.rmSync(D, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 }); fs.mkdirSync(D, { recursive: true });
+  const P = freshProfile({ 'settings.json': { lang: 'en', dlAsk: false, dlDir: D } }), b = (asked.clear(), launch({ ...side.plain, port: 9453 + n % 7 })); hold(P); await b.firstPage(); if (process.env.OPLOCK || process.env.HOLD) for (let i = 0; i < 300 && WIN && !holds.some(h => h[1] === 'ready'); i++) await sleep(100); await sleep(2500); await b.go(S + '/page', false); await sleep(800);
+  const list = () => { try { return JSON.parse(fs.readFileSync(path.join(P, 'downloads.json'), 'utf8')); } catch (e) { return []; } }, turns = [];
+  for (let k = 0; k < 2; k++) {   // (the first of this process, and a second one)
+    const name = `f${k}.bin`, line = []; let seen = ''; const t0 = Date.now(), look = setInterval(() => { let now = ''; try { now = fs.readdirSync(D).filter(x => x.startsWith('f' + k)).map(x => { try { return x.replace(/^f\d/, 'f') + ':' + fs.statSync(path.join(D, x)).size; } catch (e) { return x + ':' + e.code; } }).join(' '); } catch (e) { now = e.code; } if (now !== seen) { seen = now; line.push(`${Date.now() - t0} [${now}]`); } }, 4);
+    const c = await connect(await b.find(S)); await c.ev(`location.href = '/${name}', 1`); c.close(); const d = await poll(() => list().find(x => x.url.endsWith('/' + name) && /^(completed|interrupted|cancelled)$/.test(x.state)), 30000, 30); await sleep(3000); clearInterval(look);
+    const there = d && fs.existsSync(d.path), whole = there && fs.readFileSync(d.path).equals(DATA), first = line.map(l => /^(\d+) \[(?:.* )?f\.bin:(\d+)/.exec(l)).find(Boolean); if (!d) never++; else if (!there) lost++; else if (!whole) wrong++;
+    if (!d) { const p = await connect(await b.find(S)).catch(() => null), tb = await b.toolbar(); console.log('RESULT NEVER ' + JSON.stringify({ entry: list()[0] || null, page: p && await p.ev('JSON.stringify([location.href, document.title, document.readyState, document.body && document.body.innerText.slice(0, 200)])'), tabs: await tb.ev('JSON.stringify(S.tabs.map(t => [t.url, t.loading, t.title]))'), asked: [...asked], other: fs.existsSync(path.join(P, 'Downloads')) ? fs.readdirSync(path.join(P, 'Downloads')) : 'none', seenPages: seenPages.slice(-6), profile: fs.readdirSync(P).join(), settings: fs.readFileSync(path.join(P, 'settings.json'), 'utf8').slice(0, 300), inUse: await tb.ev('JSON.stringify({ lang: S.settings && S.settings.lang, dlAsk: S.settings && S.settings.dlAsk })').catch(e => e.message), log: (() => { try { return fs.readFileSync(path.join(P, '3zt.log'), 'utf8').slice(-600); } catch (e) { return e.code; } })() })); }
+    if (first && !k) late.push(+first[1]); if (d && !k) took.push(d.end - d.added);
+    if (d) names.set(fs.readdirSync(D).filter(x => x.startsWith('f' + k)).sort().map(x => x.replace(/^f\d/, 'f') + (fs.statSync(path.join(D, x)).size === DATA.length ? '' : ' (a piece)')).join(' + '), (names.get(fs.readdirSync(D).filter(x => x.startsWith('f' + k)).sort().map(x => x.replace(/^f\d/, 'f') + (fs.statSync(path.join(D, x)).size === DATA.length ? '' : ' (a piece)')).join(' + ')) || 0) + 1);
+    const text = `RESULT ${there ? '' : 'LOST '}${new Date().toISOString().slice(11, 19)} start ${n}.${k}: ${d ? `${d.state} ${d.engine || 'chromium'} after ${d.end - d.added} ms (the entry ${d.added - t0} ms after the click), born ${d.born ? 'yes' : d.born}` : 'never ended'}; whole ${whole}; ${line.join(' ')}`;
+    if (holds.length && n < 4) console.log('RESULT held ' + holds.splice(0).map(h => `${h[0] - t0} ${h[1]}`).join(' | ').slice(0, 500));
+    if (n < 2 || !whole || !d.born && 'born' in d || /interrupted/.test(d.state)) console.log(text.slice(0, 900));
+  }
+  if (holder) holder.kill('SIGKILL'); await b.stop(); await sleep(300);
 }
-async function bar(file) {   // everything the toolbar's JavaScript holds
-  const f = fs.openSync(file, 'w'), on = m => { if (m.method === 'HeapProfiler.addHeapSnapshotChunk') fs.writeSync(f, m.params.chunk); }; app.bar.on(on);
-  await app.bar.send('HeapProfiler.enable'); await app.bar.send('HeapProfiler.takeHeapSnapshot', { reportProgress: false }, 120000); await sleep(1000); app.bar.off(on); await app.bar.send('HeapProfiler.disable'); fs.closeSync(f); return file;
-}
-const shots = async when => what !== '3zt' ? null : { main: (await probe('heap&file=' + encodeURIComponent(path.join(OUT, `${NAME}-main-${when}.heapsnapshot`)), 120000)).file, bar: await bar(path.join(OUT, `${NAME}-bar-${when}.heapsnapshot`)) };
-
-const all = [], st = { at: 0, round: 0, left: [], still: [], woken: 0 };
-await sleep(70000 / QUICK); all.push(await read('start')); const s0 = process.env.HEAP ? await shots('start') : null; await sleep(5000);
-const begun = Date.now(), over = () => MINUTES > 0 && Date.now() - begun > MINUTES * 60000;
-for (let i = 0; MINUTES ? !over() : i < TIMES; i++) { await round(app, site, st, { over, quick: QUICK }); all.push(await read(`round ${i + 1}`, false)); }
-for (let i = 0; i < 5; i++) { const l = (await app.ids()).slice(1); if (!l.length) break; for (const x of l) await app.close(x); await sleep(3000); }
-await sleep(120000 / QUICK); all.push(await read('closed'));
-for (const how of (process.env.FLUSH || '').split(',').filter(Boolean)) {
-  let r;
-  if (/critical|moderate/.test(how)) { const c = await connect((await app.br.targets()).find(t => t.type === 'page')); r = await c.send('Memory.simulatePressureNotification', { level: how }); c.close(); } else r = await probe('flush&how=' + how);
-  console.log('flush', JSON.stringify(r)); await sleep(30000 / QUICK); all.push(await read('after ' + how));
-}
-if (process.env.LATER) { await sleep(+process.env.LATER * 1000); all.push(await read('later')); }
-if (s0) {
-  const s1 = await shots('end'); for (const k of ['main', 'bar']) { const a = summary(s0[k]), b = summary(s1[k]), g = grown(a, b); all.push({ name: 'heap ' + k, start: a.total, end: b.total, grown: g }); console.log(`JavaScript, ${k}: ${MB(a.total)} -> ${MB(b.total)} MB`); for (const x of g.slice(0, 25)) console.log(`  ${(x.size / 1024).toFixed(0)} KB, ${x.count} more: ${x.name}  <- ${x.held}`); }
-}
-fs.writeFileSync(path.join(OUT, `left-${NAME}.json`), JSON.stringify({ what, KIND, args, still: st.still, woken: st.woken, all }, null, 1));
-const [a, b] = ['start', 'closed'].map(n => all.find(x => x.name === n)), names = [...new Set([...Object.keys(a.kinds), ...Object.keys(b.kinds)])];
-console.log(`\n| ${app.name} (${KIND}) | start | closed | more |\n|---|---|---|---|\n` + [...names.map(n => [n, a.kinds[n] || 0, b.kinds[n] || 0]), ['all', a.total, b.total]].map(([n, x, y]) => `| ${n} | ${x} | ${y} | ${Math.round(10 * (y - x)) / 10} |`).join('\n'));
-if (app.bar) app.bar.close(); await app.br.quit(); site.stop(); process.exit(0);
+for (const p of busy) p.kill('SIGKILL'); const q = (a, f) => a.sort((x, y) => x - y)[Math.min(a.length - 1, Math.floor(f * a.length))];
+console.log(`RESULT total ${process.env.OLD ? 'before' : 'now'} load ${process.env.LOAD || 0}: ${n} starts, ${n * 2} downloads, ${lost} LOST, ${wrong} not whole, ${never} never ended; what is in the folder: ${[...names].map(([a, b]) => `${b} x ${a}`).join(', ')}; the name is first there after median ${q(late, .5)}, 90 % ${q(late, .9)}, longest ${late.slice(-4)} ms; ended after median ${q(took, .5)}, longest ${took.slice(-3)}`); srv.close(); process.exit(0);
