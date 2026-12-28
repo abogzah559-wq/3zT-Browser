@@ -112,10 +112,10 @@ for (const [what, from, times, want] of [['the new folder is held for a moment',
   const ROOT = path.join(SRC, '..'), text = f => fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/\r/g, ''), now = JSON.parse(text('package.json')).version;
   const lines = text('.github/workflows/build.yml').split('\n'), from = lines.findIndex(l => /^ *changes=/.test(l)), to = lines.findIndex(l => l.includes('<!-- 3zt-ar'));
   const released = spawnSync('bash', ['-c', lines.slice(from, to + 1).join('\n') + '\nprintf %s "$notes"'], { cwd: ROOT, encoding: 'utf8' }), list = (f, which = l => l.startsWith('- ')) => text(f).split(/^## /m).find(x => x.startsWith(now + '\n')).split('\n').slice(1).filter(which);
-  const room = +/u\.notes\.slice\(0, (\d+)\)/.exec(text('src/ui/toolbar.js'))[1], whole = f => list(f, l => l && !l.startsWith('#')).map(l => l.replace(/^- /, '').replace(/\*\*/g, '').trim()).join(' ');   // room: how many lines the list has
+  const room = +/u\.notes\.slice\(0, (\d+)\)/.exec(text('src/ui/toolbar.js'))[1], whole = f => list(f, l => l && !l.startsWith('#')).map(l => l.replace(/^- /, '').replace(/\*\*/g, '')).join(' '), words = t => t.trim().split(/\s+/).join(' ');   // room: how many lines the list has
   const shown = lang => { fs.writeFileSync(path.join(c.up, 'updated.json'), JSON.stringify({ from: '0.0.9', to: '0.1.0', body: released.stdout.slice(0, 20000) })); return UPD.takeUpdated(lang).notes; };   // (20000: what is kept of it)
   for (const [lang, f] of [['en', 'CHANGELOG.md'], ['ar', 'installer/notes-ar.md']]) { const all = list(f), got = shown(lang), cut = got.find((x, i) => !(all[i] || '').replace(/\*\*/g, '').startsWith('- ' + x.slice(0, 40)) || !/[.!?؟)]$/.test(x));
-    ok(`the notes of a release (${lang}): one line for each thing that is new, none cut in two, and the list has room for all`, from > 0 && all.length > 0 && got.length === all.length && all.length <= room && !cut && got.join(' ') === whole(f), `${got.length} of ${all.length}, room for ${room} ${cut || ''} ${released.stderr}`); }
+    ok(`the notes of a release (${lang}): one line for each thing that is new, none cut in two, and the list has room for all`, from > 0 && all.length > 0 && got.length === all.length && all.length <= room && !cut && words(got.join(' ')) === words(whole(f)), `${got.length} of ${all.length}, room for ${room} ${cut || ''} ${released.stderr}`); }
   for (const [k, value] of Object.entries(real)) Object.defineProperty(process, k, { value, configurable: true });
 }
 process.exit(report('updater'));

@@ -22,9 +22,9 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
   needs and what Chromium keeps of websites' databases; the bar and the new tab page hold less; and lists of an ad blocker
   from the Chrome Web Store are no longer kept in memory where nothing asks for them (3zT's own blocker decides about
   requests).
-- What is typed is an address when its ending exists; everything else is searched for. It stays as it was typed while you
-  correct it, look at another program or go to another tab. Arabic addresses are shown in Arabic. The pages you were on are
-  suggested without waiting for Google.
+- What is typed is an address when its ending exists; everything else is searched for. The address stays as it was typed
+  while you correct it, look at another program or go to another tab. Arabic addresses are shown in Arabic. The pages you
+  were on are suggested without waiting for Google.
 - What the blocking lists let through because a website breaks without it is let through. A link you click opens even when
   its address is on the list of pop-ups; "Off for this site" is for what the site opens, too.
 - A mail link opens the mail program when it was pressed, and asks otherwise. A site asks before it changes files it was
