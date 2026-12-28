@@ -104,8 +104,8 @@ ok('"Always allow" is remembered', await poll(() => kept().some(k => k.endsWith(
 /* a page of 3zT, once `ready` is true in it (10 s at most). Once, on a fresh machine, the history page took seconds, and why is
    not known: one that is late is a warning on the run's page, with where the time went, so that it is seen when it comes again */
 const own = async (name, ready) => {
-  const asking = Date.now(); await b.go('3zt://' + name, false); await sleep(1200); const p = await poll(() => shown(name + '.html'), 10000, 100); if (!p) throw new Error(`3zt://${name} did not open in 10 seconds`);
-  await poll(() => p.ev(ready), 10000, 100); const took = Date.now() - asking;
+  const asking = Date.now(); await b.go('3zt://' + name, false); await sleep(1200); const p = await poll(() => shown(name + '.html'), 10000, 100), works = p && await poll(() => p.ev(ready), 10000, 100), took = Date.now() - asking;
+  if (!works) { ok(`3zt://${name} opens`, false, p ? 'it is there, and was not ready in 10 seconds' : 'not in 10 seconds'); await b.stop(); process.exit(report('menus')); }
   if (took > 2500) console.log(`::warning::3zt://${name} took ${took} ms; in the page: ${await p.ev(`(e => JSON.stringify([e.responseStart, e.responseEnd, e.domInteractive, e.loadEventEnd].map(Math.round)) + ' of ' + Math.round(performance.now()))(performance.getEntriesByType('navigation')[0])`)}`);
   await sleep(300); return p;
 };
