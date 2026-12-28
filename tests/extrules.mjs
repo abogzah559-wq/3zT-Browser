@@ -8,6 +8,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { sleep, poll, profileDir, freshProfile, launch, connect } from './lib/browser.mjs';
 import { maker } from './lib/crx.mjs';
+import { netSays } from './lib/netlog.mjs';
 import { ok, report } from './lib/report.mjs';
 
 const [exe, app, before] = process.argv.slice(2), dir = path.join(profileDir(), 'extrules'), m = maker(), own = path.join(dir, 'webstore', m.id, '1.0_0'), seen = [];
@@ -25,7 +26,8 @@ fs.rmSync(dir, { recursive: true, force: true }); await freshProfile({ 'settings
 for (const [n, t] of Object.entries({ 'lists/a.json': many('a'), 'lists/b.json': many('b'), 'own.html': '<!doctype html><title>own</title>', 'bg.js': `const d = chrome.declarativeNetRequest, r = ${JSON.stringify(AGAIN)}, gone = () => d.updateDynamicRules({ removeRuleIds: [21] }); self.first = d.getDynamicRules(); self.again = gone().then(() => d.updateDynamicRules({ addRules: [r] })).then(() => 'taken', e => e.message).then(async x => { await gone(); return x; });`,
   'manifest.json': JSON.stringify({ manifest_version: 3, name: 'Rules', version: '1.0', key: m.key.toString('base64'), permissions: ['declarativeNetRequest'], host_permissions: ['<all_urls>'], background: { service_worker: 'bg.js' }, declarative_net_request: { rule_resources: [{ id: 'a', enabled: true, path: 'lists/a.json' }, { id: 'b', enabled: false, path: 'lists/b.json' }] } }) })) fs.writeFileSync(path.join(own, n), t);
 
-const open = a => launch({ exe, app: a, port: 9453, log: 'extrules.log', args: [...JSON.parse(process.env.E2E_ARGS || '[]'), '--no-proxy-server', '--host-resolver-rules=MAP one.test 127.0.0.1, MAP *.doubleclick.net 127.0.0.1'], profile: dir });
+const NET = path.join(profileDir(), 'net.json');   // (what the engine says about each request)
+const open = a => launch({ exe, app: a, port: 9453, log: 'extrules.log', args: [...JSON.parse(process.env.E2E_ARGS || '[]'), '--no-proxy-server', '--log-net-log=' + NET, '--host-resolver-rules=MAP one.test 127.0.0.1, MAP *.doubleclick.net 127.0.0.1'], profile: dir });
 // (Chromium loses a worker whose tools are opened while it is still starting, and nothing in the browser gets an answer from it then: at the first
 // start on Windows 6 times of 6, and without the tools 0 times in 600 starts. So it has a moment to start)
 const worker = async b => { const there = async () => (await b.targets()).find(t => t.type === 'service_worker' && t.url.includes(m.id)); await poll(there, 20000, 200); await sleep(2500); const w = await connect(await poll(there, 20000, 200)); await poll(() => w.ev('!!self.first'), 20000, 100); return w; };   // (its script has run)
@@ -57,8 +59,11 @@ try {
   await bar.ev(`ui.send('tab', 'go', { text: '${site}/page', newTab: true }), 1`); const p = await connect(await b.find(u => /one\.test/.test(u), 20)); await sleep(1500);
   const went = await p.ev(`(async () => { const f = u => fetch(u).then(() => 'yes', () => 'no'), ws = u => new Promise(r => { const s = new WebSocket(u); s.onopen = () => r('yes'); s.onerror = () => r('no'); });
     return [await f('/blockme'), await ws('ws://one.test:${port}/blockme-too'), await f('http://ad.doubleclick.net:${port}/x'), await ws('ws://ad.doubleclick.net:${port}/x')].join(); })()`, true);
-  ok("3zT's own blocker decides about requests, those of web sockets too", went === 'yes,yes,no,no' && !seen.some(x => x.includes('doubleclick')), `${went} | ${seen.join(' ')}`); p.close(); w.close();
+  p.close(); w.close();
   // the next start
-  await b.quit(); await sleep(1000); b = open(app); await (await b.toolbar()).close(); w = await worker(b); await sleep(1000); const next = await js(w, 'return [await self.first, await d.getSessionRules(), await d.getEnabledRulesets()]'); ok('at the next start the lasting ones are there, those of a session are not', J(next) === J([[MADE[1]], [], ['b']]), J(next).slice(0, 300)); w.close();
+  await b.quit(); await sleep(1000);
+  // (once in some 900 runs the first socket did not open, and why is not known: what the engine says about it is in the message)
+  const right = went === 'yes,yes,no,no' && !seen.some(x => x.includes('doubleclick')); ok("3zT's own blocker decides about requests, those of web sockets too", right, `${went} | ${seen.join(' ')}${right ? '' : ' | ' + netSays(NET, '/blockme-too')}`);
+  b = open(app); await (await b.toolbar()).close(); w = await worker(b); await sleep(1000); const next = await js(w, 'return [await self.first, await d.getSessionRules(), await d.getEnabledRulesets()]'); ok('at the next start the lasting ones are there, those of a session are not', J(next) === J([[MADE[1]], [], ['b']]), J(next).slice(0, 300)); w.close();
 } catch (e) { ok('the test went to its end', false, e.stack); }
 await b.quit(); srv.close(); process.exit(report('extension rules'));
