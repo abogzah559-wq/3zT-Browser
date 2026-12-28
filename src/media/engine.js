@@ -119,7 +119,7 @@ class MediaEngine {
     while (fs.existsSync(path.join(dir, n))) n = `${base} (${i++})${ext}`;
     return n;
   }
-  /* to another disk it is copied, which takes a while: the browser goes on meanwhile, and the file gets its name when it is whole */
+  /* to another disk it is copied, which takes a while: the browser goes on, and the file gets its name when it is whole */
   async moveFile(src, dir, name) {
     const to = () => path.join(dir, this.freeName(dir, name));
     try { const dest = to(); fs.renameSync(src, dest); return dest; } catch (e) {}

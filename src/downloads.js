@@ -22,7 +22,7 @@ const UNWRITTEN = (code, text) => /^(9|17)$/.test(code) || /disk cache flush|wri
 const REFUSED = (code, text) => /^(3|24)$/.test(code) || /status=4(0[134]|10)/.test(text);
 /* aria2 goes on in the file that is there */
 const AS_IT_IS = { 'allow-overwrite': 'false', continue: 'true' };
-/* what a site is told of the page a download came from: what Chromium itself tells it (another site only the page's site) */
+/* what a site is told of the page a download came from, as Chromium does (another site only the page's site) */
 function referer(page, to) {
   try {
     const a = new URL(page), b = new URL(to); if (!/^https?:$/.test(a.protocol) || (a.protocol === 'https:' && b.protocol !== 'https:')) return '';
@@ -32,7 +32,8 @@ function referer(page, to) {
 
 /* when the file there was made: it tells a download's own file from one that got its name later */
 const made = p => { try { return fs.statSync(p).birthtimeMs; } catch (e) { return 0; } };
-const opens = p => { try { fs.closeSync(fs.openSync(p)); return true; } catch (e) { return false; } };
+/* a file's number on the disk (NaN: it can't be opened, Windows copies it still) */
+const opens = p => { try { const f = fs.openSync(p), { ino } = fs.fstatSync(f); fs.closeSync(f); return ino; } catch (e) { return NaN; } };
 const firstOf = r => (r.urlChain || [])[0] || r.url, samePart = (r, part) => (r.partition || null) === (part || null);
 
 class DownloadManager {
@@ -147,8 +148,7 @@ class DownloadManager {
       if (!announced) { announced = true; this.notify(rec, 'start'); }
       this.notify(rec, 'update');
       if (at - lastSave > 3000) { lastSave = at; this.store.save(); }
-      // (Windows moves Chromium's file there in its own time, over what has the name by then, and it is deleted by name: before that
-      // is done, a finished one would be gone)
+      // (Windows moves Chromium's file there late, over what is there, and Chromium deletes it by name: a finished one would go)
       if (!rec.handing && this.wantsAria(item, rec, opts) && (rec.over || opens(sp))) this.handOff(item, rec, opts);
     });
     item.once('done', (e, state) => {
@@ -206,7 +206,7 @@ class DownloadManager {
     rec.handing = true;
     const own = { id: rec.id, part: '', fresh: true }; this.beginning.add(own);
     const chain = item.getURLChain(), uri = chain[chain.length - 1] || item.getURL(), total = item.getTotalBytes();
-    const back = (why, once) => {   // aria2 can't: Chromium carries on (once: the address gives the file one time only)
+    const back = (why, once) => {   // aria2 can't: Chromium carries on (once: the address gives the file only once)
       this.log('download stays in Chromium:', why);
       Object.assign(rec, { noAria: true, handing: false, once });
       try { if (item.getState() === 'progressing' && item.isPaused()) item.resume(); } catch (e) {}
@@ -218,7 +218,7 @@ class DownloadManager {
       await this.aria.start();
       own.part = this.free(rec.path + '.part', rec.id);
       Object.assign(rec, { ariaUrl: uri, referrer: opts.referrer || '', ua: opts.ses.getUserAgent() });
-      // the save window was open for a while: what came meanwhile is not fetched a second time
+      // the save window was open for a while: what came is not fetched twice
       let had = 0; if (item.getReceivedBytes() > 2 << 20 && !rec.over) try { await copy(rec.path, own.part); had = fs.statSync(own.part).size; } catch (e) {}
       gid = await this.aria.call('addUri', [uri], { ...this.ariaOptions(rec, await this.cookieFor(opts.ses, uri), proxy, own.part), ...(had ? AS_IT_IS : {}) });
       for (let i = 0; i < 60; i++) {   // up to 15 s for the first bytes
@@ -231,7 +231,7 @@ class DownloadManager {
           // it works: Chromium's copy goes, aria2 goes on
           Object.assign(rec, { engine: 'aria2', handing: false, canResume: true, part: own.part });
           this.live.delete(rec.id);
-          this.ariaLive.set(rec.id, { gid, rec, ses: opts.ses, leaving: Date.now() + 10000 });
+          this.ariaLive.set(rec.id, { gid, rec, ses: opts.ses, leaving: Date.now() + 10000, ino: !rec.over && opens(rec.path) });
           try { item.cancel(); } catch (e) {}
           this.store.save();
           this.ariaWatch();
@@ -253,7 +253,7 @@ class DownloadManager {
     }
     if (rec.part) for (const f of [rec.part, rec.part + '.aria2']) { try { fs.unlinkSync(f); } catch (e) {} }
   }
-  // continue an aria2 download (paused by a restart or a broken connection): its .aria2 file says what is left
+  // continue an aria2 download (after a restart or a broken connection): its .aria2 file says what is left
   async ariaRestart(rec, ses) {
     Object.assign(rec, { state: 'progressing', paused: false, error: '', torn: rec.torn || UNWRITTEN(0, rec.error) });
     const own = { id: rec.id, part: rec.part }, stopped = () => rec.state !== 'progressing' || !this.get(rec.id); this.beginning.add(own);
@@ -281,9 +281,9 @@ class DownloadManager {
       this.ariaBusy = true;
       try {
         for (const [id, x] of [...this.ariaLive]) {
-          const { gid, rec, leaving } = x; let s;
+          const { gid, rec, leaving, ino } = x; let s;
           try { s = await this.aria.call('tellStatus', gid, ['status', 'totalLength', 'completedLength', 'downloadSpeed', 'errorCode', 'errorMessage']); }
-          catch (e) {   // aria2 is gone (crashed or killed): what it had stays on disk and can be continued
+          catch (e) {   // aria2 is gone (crashed or killed): what it had stays and can be continued
             if (!this.aria.running() || /not found/i.test(e.message)) { this.ariaLive.delete(id); this.ended(rec); }   // (or another one already: that does not know it)
             continue;
           }
@@ -291,9 +291,9 @@ class DownloadManager {
           rec.total = +s.totalLength || rec.total; rec.received = +s.completedLength || rec.received;   // (0: it ended before it had read what is there)
           rec.paused = s.status === 'paused'; rec.speed = rec.paused ? 0 : +s.downloadSpeed;
           if (s.status === 'complete') {
-            // Chromium deletes its own copy by name, a moment after it was stopped: the file gets the name after that
-            if (leaving > Date.now() && fs.existsSync(rec.path) && !rec.over) continue;
-            if ((fs.existsSync(rec.path) && !rec.over) || this.running(rec.path, id)) { rec.path = this.free(rec.path, id); rec.name = path.basename(rec.path); }
+            // Chromium deletes its own copy by name, a moment after it was stopped: the file gets the name after that (over: the copy is beside it)
+            const used = this.running(rec.path, id) || (!rec.over && fs.existsSync(rec.path)); if (used && leaving > Date.now()) continue;
+            if (used) { if (opens(rec.path) === ino) fs.rm(rec.path, () => {}); rec.path = this.free(rec.path, id); rec.name = path.basename(rec.path); }
             let state = 'completed';
             try { fs.renameSync(rec.part, rec.path); }
             catch (e) {   // (another program reads it for a moment, an antivirus: tried again for a minute)
@@ -402,7 +402,7 @@ class DownloadManager {
     } catch (e) { return this.ended(rec); }   // (another program holds it: it stays as it is)
     const offset = this.half(rec);
     if (!rec.inOrder || !rec.total || !offset || !rec.urlChain || !rec.urlChain.length) return this.again(rec, ses);
-    // (looked at first: Chromium throws away what is there when it is refused)
+    // (looked at first: Chromium deletes what is there when it is refused)
     if (!renewed && firstOf(rec) !== rec.url) {
       rec.state = 'progressing'; const good = await this.good(rec, ses, offset); if (rec.state !== 'progressing' || !this.get(rec.id)) return;
       if (!good) return this.askFirst(rec, ses);
@@ -413,7 +413,7 @@ class DownloadManager {
       lastModified: rec.lastModified || '', eTag: rec.etag || '', startTime: rec.startTime || 0
     });
   }
-  /* how much of it is there, under the name of the file itself (0: nothing, or the file is another one's: made at another time, or
+  /* how much of it is there, under the file's own name (0: nothing, or the file is another one's: made at another time, or
      the newest's with that name) */
   half(rec) {
     let at = null; if (!rec.over) try { at = fs.statSync(rec.path); } catch (e) {} if (!at || !at.size || (rec.born && Math.abs(at.birthtimeMs - rec.born) > 2000)) return 0;
@@ -421,15 +421,15 @@ class DownloadManager {
     const name = rec.path.toLowerCase(), other = this.store.data.some(r => +r.id > +rec.id && r.path && r.path.toLowerCase() === name && r.state !== 'cancelled');
     return (rec.total && size >= rec.total) || other || this.running(rec.path, rec.id) ? 0 : size;
   }
-  /* can Chromium go on with it after the browser was closed? It needs an address to ask again, the length, and what shows that it is the same file still */
+  /* can Chromium go on with it after a restart? That takes an address, the length, and what shows that it is the same file still */
   lasts(r) { return !r.over && !r.posted && !r.once && r.total > 0 && !!(r.etag || r.lastModified) && /^https?:/i.test(r.url); }
   /* what would be lost if the browser closed now: that, and all of a private window */
   loses() { return [...this.live.values(), ...this.ariaLive.values()].map(x => x.rec).filter(r => r.path && r.state === 'progressing' && (r.partition || (r.engine !== 'aria2' && !this.lasts(r)))); }
-  /* the browser closes, and Chromium takes its unfinished files away with it: what can go on later stays beside them, under a second name */
+  /* the browser closes, and Chromium deletes its unfinished files: what can go on later stays beside them, under a second name */
   keepHalves() {
     for (const [id, { item, rec }] of this.live) {
       let part = '', received = 0;
-      if (rec.path && !rec.partition && this.lasts(rec)) try {
+      if (rec.path && !rec.partition && this.lasts(rec) && opens(rec.path)) try {
         part = this.free(rec.path + '.part');   // (not the one aria2 is just being given: that one goes)
         if (rec.state === 'interrupted') fs.renameSync(rec.path, part);
         else { item.pause(); try { fs.linkSync(rec.path, part); } catch (e) { fs.copyFileSync(rec.path, part); } }   // (FAT has no second names)
@@ -470,7 +470,7 @@ class DownloadManager {
   /* what is there of a download. A cancelled one can have had the same file as a later one that goes on */
   dropPart(r) {
     const { item } = this.live.get(r.id) || {}; if (item) { this.live.delete(r.id); item.cancel(); return; }   // (Chromium takes it away)
-    // (Chromium's half has the file's own name when the browser was not closed properly. A list of 0.25.1 does not say when it was made)
+    // (after a crash Chromium's half has the file's own name. A list of 0.25.1 does not say when it was made)
     if (!r.part) { if (!/^c/.test(r.state) && r.received && (r.born || !this.taken(r)) && this.half(r) >= r.received) try { fs.unlinkSync(r.path); } catch (e) {} return; }
     const part = r.part, name = part.toLowerCase(); r.part = '';   // (from now on nothing there is this one's)
     const others = [...this.store.data, ...[...this.ariaLive.values()].map(x => x.rec), ...this.beginning];

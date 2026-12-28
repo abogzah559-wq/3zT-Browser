@@ -629,7 +629,7 @@ function makeView(tab, fromOpener) {
 }
 
 const PAGES = [[isNewtab, NEWTAB_FILE], [isHistory, HISTORY_FILE], [isTasks, TASKS_FILE], [isPasswords, PASSWORDS_FILE], [isSettings, SETTINGS_FILE], [isDownloads, DOWNLOADS_FILE]];
-/* the height of the bar over a new tab page (updateFull in ui/toolbar.js), known here before the bar has it: the shortcuts do not move afterwards */
+/* the height of the bar over a new tab page (updateFull in ui/toolbar.js), known before the bar has it: the shortcuts do not move later */
 const likes = w => wins.filter(x => !x.win.isDestroyed() && x.private === w.private).length, overNewtab = w => (w.tabs.length > 1 || likes(w) > 1 ? 96 : 56);
 function loadInto(tab, url) {
   const view = tab.view, wc = view.webContents, own = PAGES.find(([is]) => is(url));

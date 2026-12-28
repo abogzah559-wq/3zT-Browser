@@ -64,8 +64,8 @@ try {
   await b.quit(); await sleep(1000);
   // (once in 38 runs, each on a fresh machine, the first socket did not open, and why is not known; 893 more on ten machines had none.
   // So what the engine says about it is in the message, and all it says is kept)
-  const right = went === 'yes,yes,no,no' && !seen.some(x => x.includes('doubleclick')); if (!right) fs.cpSync(NET, path.join(OUT, 'extrules-net.json'), { force: true });
-  ok("3zT's own blocker decides about requests, those of web sockets too", right, `${went} | ${seen.join(' ')}${right ? '' : ' | ' + netSays(NET, '/blockme-too')}`);
+  const right = went === 'yes,yes,no,no' && !seen.some(x => x.includes('doubleclick'));
+  ok("3zT's own blocker decides about requests, those of web sockets too", right, `${went} | ${seen.join(' ')}${right ? '' : ' | ' + netSays(NET, '/blockme-too')}`); if (!right) fs.cpSync(NET, path.join(OUT, 'extrules-net.json'), { force: true });
   b = open(app); await (await b.toolbar()).close(); w = await worker(b); await sleep(1000); const next = await js(w, 'return [await self.first, await d.getSessionRules(), await d.getEnabledRulesets()]'); ok('at the next start the lasting ones are there, those of a session are not', J(next) === J([[MADE[1]], [], ['b']]), J(next).slice(0, 300)); w.close();
 } catch (e) { ok('the test went to its end', false, e.stack); }
 await b.quit(); srv.close(); process.exit(report('extension rules'));

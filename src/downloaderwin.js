@@ -77,7 +77,7 @@ function previewLink(wc, url, headers) {
   previewLinks.set(tok, { url, headers, wc: wc.id, t: Date.now(), ses });
   return 'ztpv://p/' + tok;
 }
-/* where the files go: the chosen folder, or Downloads\3zT when that one can't be had any more (a USB stick that was taken out) */
+/* where the files go: the chosen folder, or Downloads\3zT when that one is gone (a USB stick that was taken out) */
 const ownFolder = () => path.join(app.getPath('downloads'), '3zT'), mediaFolder = () => settings.data.mediaDir || ownFolder();
 const mediaDir = () => { const d = mediaFolder(); try { fs.mkdirSync(d, { recursive: true }); return d; } catch (e) { return ownFolder(); } };
 function mediaEngine() {

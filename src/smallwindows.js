@@ -29,7 +29,7 @@ module.exports = host => {
     wc.on('did-fail-load', (e, code, desc, url, isMain) => { if (isMain && code !== -3 && desc) require('./failed')(wc, code, desc, url); });
     win.on('close', e => { if (host.quitting() || !tabIn(x)) return; e.preventDefault(); host.asks.leave([tab]).then(yes => { if (yes && !wc.isDestroyed()) wc.close(); }); });
   }
-  /* its right-click menu, in a view of its own over the page. The keyboard stays with the page, and what is typed goes to the menu */
+  /* its right-click menu, in a view of its own over the page: the keyboard stays there, and what is typed goes to the menu */
   function menuIn(win) {
     const wc = win.webContents; let view = null;
     const shut = () => { const v = view; view = null; if (!v || win.isDestroyed()) return; const had = v.webContents.isFocused(); win.contentView.removeChildView(v); v.webContents.close(); if (had) wc.focus(); };

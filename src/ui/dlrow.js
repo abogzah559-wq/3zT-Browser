@@ -1,5 +1,5 @@
 'use strict';
-/* What the bar's list of downloads (toolbar.js) and the page of the downloads (newtab/downloads.js) have in common; L is theirs */
+/* What the bar's list of downloads (toolbar.js) and the downloads page (newtab/downloads.js) have in common; L is theirs */
 function size(b) {
   if (!b && b !== 0) return '';
   const u = [L('بايت', 'B'), L('ك.ب', 'KB'), L('م.ب', 'MB'), L('ج.ب', 'GB')];
