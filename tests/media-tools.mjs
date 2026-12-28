@@ -3,6 +3,7 @@
 // checksum, never while in the way of what is running. No website and no browser is needed, but Linux: the tools
 // are scripts.   node tests/media-tools.mjs
 import { createRequire } from 'node:module';
+import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -168,5 +169,12 @@ c = c.filter(x => !x.read && !x.photos); ok('a lost connection is waited for, lo
   const page = { sender: wc, senderFrame: { url: pathToFileURL(need.resolve('../src/newtab/media.html')).href } }, went = {}; calls();
   for (const u of ['https://youtu.be/x?need=account', 'https://fb.watch/x/', 'https://twitter.com/a/status/1', 'https://redd.it/x', 'https://vm.tiktok.com/x/', 'https://m.youtube.com/watch?v=x&need=account', 'https://t.co/x']) { await doors['media:info'](page, u); went[new URL(u).host] = calls().pop().whose; }
   ok('a short link goes with the account of the site it leads to, and with no other', JSON.stringify(went) === JSON.stringify({ 'youtu.be': '.youtube.com', 'fb.watch': '.facebook.com', 'twitter.com': '.x.com', 'redd.it': '.reddit.com', 'vm.tiktok.com': '.tiktok.com', 'm.youtube.com': '.youtube.com', 't.co': '' }), JSON.stringify(went)); }
+// what the setup is built with (scripts/fetch_tools.mjs), every server answered for here: gallery-dl goes in with the checksum its release publishes
+{ const answers = `const R = (b, status = 200) => new Response(b, { status }), S = process.env.SUMS, file = (name, to) => ({ name, size: 1, browser_download_url: 'https://site/' + to });
+  globalThis.fetch = async p => p.endsWith('/yt-dlp/releases/latest') ? R(JSON.stringify({ tag_name: '1', assets: [file('yt-dlp.exe', 'yt-dlp.exe')] })) : p.endsWith('/gallery-dl/releases/latest') ? R(JSON.stringify({ tag_name: '1', assets: [file('gallery-dl.exe', 'g'), file('SHA256SUMS', 's')] }))
+    : p === 'https://site/yt-dlp.exe' ? R('y') : p === 'https://site/SHA2-256SUMS' ? R('${sha('y')}  yt-dlp.exe') : p === 'https://site/g' ? R(S === 'other' ? 'x' : 'g') : p === 'https://site/s' ? R(S === 'busy' ? 'busy' : S === 'short' ? 'x  other.exe' : '${sha('g')}  gallery-dl.exe', S === 'busy' ? 504 : 200) : R('', 404);`;
+  const build = SUMS => String(spawnSync(process.execPath, ['--import', 'data:text/javascript,' + encodeURIComponent(answers), new URL('../scripts/fetch_tools.mjs', import.meta.url).pathname, path.join(root, 'built')], { env: { ...process.env, SUMS } }).stderr);
+  const said = ['right', 'busy', 'short', 'other'].map(s => (/Error: (yt-dlp\/FFmpeg|gallery-dl)/.exec(build(s)) || [])[1]);   // (FFmpeg comes after it: that one is not there)
+  ok('the setup is not built with a gallery-dl whose checksum could not be compared', said.join() === 'yt-dlp/FFmpeg,gallery-dl,gallery-dl,gallery-dl', said.join()); }
 srv.close(); fs.rmSync(root, { recursive: true, force: true });
 process.exit(report('media tools'));

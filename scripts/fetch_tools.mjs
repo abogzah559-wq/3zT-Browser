@@ -53,10 +53,10 @@ async function download(url, dest) {
   const got = crypto.createHash('sha256').update(fs.readFileSync(dest)).digest('hex');
   let want = '', from = '';
   if (sums) {
-    const txt = await (await fetch(sums.browser_download_url)).text();
+    const s = await fetch(sums.browser_download_url), txt = s.ok ? await s.text() : '';
     want = (txt.split(/\r?\n/).find(l => /\sgallery-dl\.exe$/.test(l)) || '').split(/\s+/)[0]; from = 'SHA256SUMS';
-  }
-  if (!want) {
+    if (!want) throw new Error(`gallery-dl ${j.tag_name}: its SHA256SUMS can't be read (HTTP ${s.status})`);   // (a busy server: never taken unchecked)
+  } else {
     try {
       const g = await (await fetch(`https://api.github.com/repos/mikf/gallery-dl/releases/tags/${j.tag_name}`, { headers: H })).json();
       const a = (g.assets || []).find(x => x.name === 'gallery-dl.exe');
