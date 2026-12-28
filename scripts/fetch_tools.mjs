@@ -10,6 +10,7 @@ import { execFileSync } from 'node:child_process';
 const BIN = path.resolve(process.argv[2] || 'tools-cache');
 fs.rmSync(BIN, { recursive: true, force: true });
 fs.mkdirSync(path.join(BIN, 'ffmpeg'), { recursive: true });
+process.on('exit', code => { if (code) fs.rmSync(BIN, { recursive: true, force: true }); });   // (build_win.py takes what is there: a file that was refused must not be)
 const H = { 'User-Agent': '3zt-download-build', Accept: 'application/vnd.github+json', ...(process.env.GH_TOKEN ? { Authorization: 'Bearer ' + process.env.GH_TOKEN } : {}) };
 
 // newest release (of the last 15) that has an asset matching `re`
@@ -54,7 +55,7 @@ async function download(url, dest) {
   let want = '', from = '';
   if (sums) {
     const s = await fetch(sums.browser_download_url), txt = s.ok ? await s.text() : '';
-    want = (txt.split(/\r?\n/).find(l => /\sgallery-dl\.exe$/.test(l)) || '').split(/\s+/)[0]; from = 'SHA256SUMS';
+    want = (/^([0-9a-f]{64})[ \t]+\*?(?:\.\/)?gallery-dl\.exe[ \t\r]*$/im.exec(txt) || ['', ''])[1].toLowerCase(); from = 'SHA256SUMS';   // (each way sha256sum writes it)
     if (!want) throw new Error(`gallery-dl ${j.tag_name}: its SHA256SUMS can't be read (HTTP ${s.status})`);   // (a busy server: never taken unchecked)
   } else {
     try {
