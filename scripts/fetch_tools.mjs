@@ -11,6 +11,7 @@ const BIN = path.resolve(process.argv[2] || 'tools-cache');
 fs.rmSync(BIN, { recursive: true, force: true });
 fs.mkdirSync(path.join(BIN, 'ffmpeg'), { recursive: true });
 process.on('exit', code => { if (code) fs.rmSync(BIN, { recursive: true, force: true }); });   // (build_win.py takes what is there: a file that was refused must not be)
+process.on('SIGINT', () => process.exit(130));   // (stopped by hand: the same)
 const H = { 'User-Agent': '3zt-download-build', Accept: 'application/vnd.github+json', ...(process.env.GH_TOKEN ? { Authorization: 'Bearer ' + process.env.GH_TOKEN } : {}) };
 
 // newest release (of the last 15) that has an asset matching `re`

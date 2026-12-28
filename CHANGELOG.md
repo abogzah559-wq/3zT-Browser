@@ -22,30 +22,30 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
   needs and what Chromium keeps of websites' databases; the bar and the new tab page hold less; and lists of an ad blocker
   from the Chrome Web Store are no longer kept in memory where nothing asks for them (3zT's own blocker decides about
   requests).
-- What is typed is an address when its ending exists; everything else is searched for.
-- The address stays as it was typed while you correct it, look at another program or go to another tab. Arabic addresses are
-  shown in Arabic. The pages you were on are suggested without waiting for Google.
-- What the blocking lists let through because a website breaks without it is let through.
-- A link you click opens even when its address is on the list of pop-ups; "Off for this site" is for what the site opens, too.
-- A mail link opens the mail program when it was pressed, and asks otherwise. A site asks before it changes files it was given.
+- What is typed is an address when its ending exists; everything else is searched for. It stays as it was typed while you
+  correct it, look at another program or go to another tab. Arabic addresses are shown in Arabic. The pages you were on are
+  suggested without waiting for Google.
+- What the blocking lists let through because a website breaks without it is let through. A link you click opens even when
+  its address is on the list of pop-ups; "Off for this site" is for what the site opens, too.
+- A mail link opens the mail program when it was pressed, and asks otherwise. A site asks before it changes files it was
+  given, and one that was allowed a USB, HID or serial device has you pick the device once more.
 - Pages opened from the disk have the rights they have in Chrome.
 - Chrome Web Store: packages are checked before they are installed, every install and removal asks, updates arrive, and the
   new version works at once. Extensions have a `storage.sync` of their own, and those that follow where pages go run.
-- A website that was allowed a USB, HID or serial device is asked to pick it once more.
 
 ### Fixed
 - Settings, tabs, bookmarks and passwords that another program holds or that are damaged at the start are never written
   over: what cannot be read is kept beside the new file, and a note says so.
-- A setup that is cut off (no power, Windows switched off) is finished at the next sign-in.
-- What was opened or changed just before Windows shuts down is saved, and an update that was waiting goes in at the next start.
+- A setup that is cut off (no power, Windows switched off) is finished at the next sign-in. What was opened or changed just
+  before Windows shuts down is saved, and an update that was waiting goes in at the next start.
 - The tabs of last time come back also after only a private window, or the downloader, was left open.
 - Downloads: one that is stopped goes on from its place after a restart, small ones too; "Retry" does what it says; one the
   website refuses stays in the list; a file that was put together wrongly is never called finished; the next
   download never lands in the file of the one before it; "Replace" in the save window replaces the old file.
 - A large download that was there within a second or so could be called finished and be gone, when Windows was slow just then:
   it was seen once, right after an update. aria2 now waits until Chromium's own file is in its place.
-- Downloads of a private window stay in that window.
-- What a private window asks 3zT's own services for (suggestions, translation, ratings) goes out without your sign-ins.
+- Private windows: their downloads stay in them, and what they ask 3zT's own services for (suggestions, translation,
+  ratings) goes out without your sign-ins.
 - What Chromium keeps for an extension (which of its lists are on, what it was allowed) is no longer lost now and then: the bar
   and private windows wrote into the same file.
 - Downloader: a video that does not say its length is kept; of a link with several videos the first is taken; a connection
@@ -57,10 +57,9 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
 - TikTok: the layout and the eye button are there in both designs of its page of one video.
 - A tab with typed text, a file on its way, notifications or a camera in use does not go to sleep, also when they are in a frame.
 - Many tabs: the ✕ of the next one comes to where the last one was, the row stays where it was turned to, and a double click
-  on a small tab no longer closes it.
+  on a small tab no longer closes it. In a narrow window the address keeps its room beside pinned extensions.
 - Dark pages: on a website left as it was made, a frame one can see through no longer covers the page with white, and frames
   the page writes itself stay as they were made.
-- Narrow windows: the address keeps its room beside pinned extensions.
 - Menus and lists are not drawn anew under the mouse while a page works. The history, the downloads and the passwords that are
   open show what came since.
 - Bookmarks brought over from Chrome a second time do not come twice.
