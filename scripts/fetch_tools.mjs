@@ -63,13 +63,9 @@ async function download(url, dest) {
       if (a && /^sha256:/.test(a.digest || '')) { want = a.digest.slice(7); from = 'GitHub release ' + j.tag_name; }
     } catch (e) {}
   }
-  if (want) {
-    if (want !== got) throw new Error(`gallery-dl.exe checksum mismatch ${got} != ${want} (${from})`);
-    console.log('gallery-dl.exe sha256 ok (' + from + ')');
-  } else {
-    // neither place publishes a checksum for this version: the file came over HTTPS from the author's own release
-    console.log(`::warning title=gallery-dl::${j.tag_name}: no published checksum to compare with (sha256 ${got})`);
-  }
+  if (!want) throw new Error(`gallery-dl ${j.tag_name}: no published checksum to compare with`);   // (the browser itself takes none like that either)
+  if (want !== got) throw new Error(`gallery-dl.exe checksum mismatch ${got} != ${want} (${from})`);
+  console.log('gallery-dl.exe sha256 ok (' + from + ')');
 }
 // aria2 (the engine for big downloads): a fixed release, checked against its pinned SHA-256
 const ARIA2 = { url: 'https://github.com/aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0-win-64bit-build1.zip', sha256: '67d015301eef0b612191212d564c5bb0a14b5b9c4796b76454276a4d28d9b288' };
