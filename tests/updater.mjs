@@ -107,6 +107,13 @@ for (const [what, from, times, want] of [['the new folder is held for a moment',
   fs.writeFileSync(path.join(c.up, '3zT-Setup-0.1.1.exe'), 'old'); Object.assign(files, { [app]: light, [app + '.sig']: sign(app, light) });
   r = await ask(); ok('the same Electron: the light update waits, alone', r.state === 'ready' && pend()?.kind === 'app' && pend().sha === sha(light) && !fs.readdirSync(c.up).some(f => f.endsWith('.exe')), `${JSON.stringify(r)} ${fs.readdirSync(c.up)}`);
   none(); files[app + '.sig'] = sign(name, light); r = await ask(); ok('a light one signed as something else is not taken: the setup is', r.state === 'ready' && pend()?.version === V && !pend().kind && !fs.existsSync(path.join(c.up, `3zT-app-${V}.json`)), `${JSON.stringify(r)} ${fs.readdirSync(c.up)}`);
+
+  /* what is new, as "Details" lists it: the text of the release is made here by the release job's own lines (.github/workflows/build.yml) */
+  const ROOT = path.join(SRC, '..'), text = f => fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/\r/g, ''), now = JSON.parse(text('package.json')).version;
+  const lines = text('.github/workflows/build.yml').split('\n'), from = lines.findIndex(l => /^ *changes=/.test(l)), to = lines.findIndex(l => l.includes('<!-- 3zt-ar'));
+  const released = spawnSync('bash', ['-c', lines.slice(from, to + 1).join('\n') + '\nprintf %s "$notes"'], { cwd: ROOT, encoding: 'utf8' }), list = f => text(f).split(/^## /m).find(x => x.startsWith(now + '\n')).split('\n').filter(l => l.startsWith('- '));
+  const shown = lang => { fs.writeFileSync(path.join(c.up, 'updated.json'), JSON.stringify({ from: '0.0.9', to: '0.1.0', body: released.stdout.slice(0, 20000) })); return UPD.takeUpdated(lang).notes; };   // (20000: what is kept of it)
+  for (const [lang, f] of [['en', 'CHANGELOG.md'], ['ar', 'installer/notes-ar.md']]) { const all = list(f), got = shown(lang), cut = got.find((x, i) => !(all[i] || '').replace(/\*\*/g, '').startsWith('- ' + x.slice(0, 40)) || !/[.!?؟)]$/.test(x)); ok(`the notes of a release (${lang}): one line for each thing that is new, and none cut in two`, from > 0 && all.length > 0 && got.length === all.length && !cut, `${got.length} of ${all.length} ${cut || ''} ${released.stderr}`); }
   for (const [k, value] of Object.entries(real)) Object.defineProperty(process, k, { value, configurable: true });
 }
 process.exit(report('updater'));

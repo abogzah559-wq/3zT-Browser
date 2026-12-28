@@ -497,8 +497,8 @@ jobs:
           v="v$(node -p "require('./package.json').version")"
           if gh release view "$v" >/dev/null 2>&1; then echo "::notice title=release::$v already published"; exit 0; fi
           if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "$v" ]; then echo "::error title=release::the tag $GITHUB_REF_NAME is not the version in package.json ($v)"; exit 1; fi
-          # what's new (English) from CHANGELOG.md; the browser's "Details" button reads it
-          changes="$(node -e "const s=require('fs').readFileSync('CHANGELOG.md','utf8').replace(/\r/g,'');const v=require('./package.json').version;const p=s.split(/^## /m).find(x=>x.split('\n')[0].trim()===v);process.stdout.write(p?'## What\'s new in '+p.trim():'')")"
+          # what's new (English) from CHANGELOG.md; the browser's "Details" button reads it, a line for each: those that go on in the next one are put together
+          changes="$(node -e "const s=require('fs').readFileSync('CHANGELOG.md','utf8').replace(/\r/g,'');const v=require('./package.json').version;const p=s.split(/^## /m).find(x=>x.split('\n')[0].trim()===v);process.stdout.write(p?'## What\'s new in '+p.trim().replace(/\n {2}(?=[^\s-])/g,' '):'')")"
           notes="Download **3zT-Browser-Setup.exe** below and run it. Windows 10/11, 64-bit. No administrator rights needed. Installed copies update themselves."
           notes="$notes"$'\n\n'"$changes"
           # the Arabic notes for the browser's "Details" button, hidden in the release text (installer/notes-ar.md)
