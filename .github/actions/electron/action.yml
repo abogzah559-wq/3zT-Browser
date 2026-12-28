@@ -50,7 +50,13 @@ runs:
       working-directory: ${{ inputs.dir }}
       env:
         GH_TOKEN: ${{ github.token }}
-      run: node scripts/fetch_tools.mjs tools-cache
+      # the servers they come from answer with an error now and then
+      run: |
+        for wait in 30 60 120 180 0; do
+          if node scripts/fetch_tools.mjs tools-cache; then exit 0; fi
+          echo "not all there, again in $wait s"; sleep $wait
+        done
+        exit 1
     - name: Cookie-popup rules
       shell: bash
       working-directory: ${{ inputs.dir }}
