@@ -32,8 +32,8 @@ function referer(page, to) {
 
 /* when the file there was made: it tells a download's own file from one that got its name later */
 const made = p => { try { return fs.statSync(p).birthtimeMs; } catch (e) { return 0; } };
-/* a file's number on the disk (NaN: it can't be opened, Windows copies it still) */
-const opens = p => { try { const f = fs.openSync(p), { ino } = fs.fstatSync(f); fs.closeSync(f); return ino; } catch (e) { return NaN; } };
+/* a file's number (FAT gives it again) and size (NaN: it can't be opened) */
+const opens = p => { try { const f = fs.openSync(p), { ino, size } = fs.fstatSync(f); fs.closeSync(f); return ino + ' ' + size; } catch (e) { return NaN; } };
 const firstOf = r => (r.urlChain || [])[0] || r.url, samePart = (r, part) => (r.partition || null) === (part || null);
 
 class DownloadManager {
