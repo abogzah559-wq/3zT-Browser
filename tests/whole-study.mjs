@@ -10,10 +10,10 @@ const b = await start(side, 'whole'); await b.go(w.base + '/other'); await b.pag
 /* ms until it is so, or -1 */
 const when = async (f, ms) => { const t = Date.now(); while (Date.now() - t < ms) { if (await f()) return Date.now() - t; await sleep(20); } return -1; };
 for (let i = 0; i < ROUNDS; i++) for (const wait of WAITS) {
-  await p.ev('log.length = 0, 1'); await click(p, 60, 40); const on = await until(full, 4000) && await until(whole, 2000); await sleep(wait);
+  await p.ev('log.length = 0, 1'); await probe('whole-times'); await click(p, 60, 40); const on = await until(full, 4000) && await until(whole, 2000); await sleep(wait);
   await b.tab('/other', 'activate'); const win = await when(async () => !(await full()), 3000), hidden = await when(async () => !(await whole()), 2500), log = hidden === -1 || hidden > 400 ? await p.ev('log') : 0;
   await b.tab('film', 'activate'); const shown = await when(async () => !(await whole()), 3000), size = await p.ev(`innerWidth + 'x' + innerHeight + ' ' + document.visibilityState`);
-  console.log('ROW ' + JSON.stringify({ wait, on: !!on, win, hidden, shown, size, ...(log ? { log, after: await p.ev('log') } : {}) }));
+  console.log('ROW ' + JSON.stringify({ wait, on: !!on, win, hidden, shown, size, times: await probe('whole-times'), ...(log ? { log, after: await p.ev('log') } : {}) }));
   if (shown === -1) await p.ev('document.exitFullscreen().catch(() => {}), 1'); await sleep(300);
 }
 await b.stop(); process.exit(0);

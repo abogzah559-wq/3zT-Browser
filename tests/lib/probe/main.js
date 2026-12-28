@@ -168,6 +168,8 @@ const DO = {
   // the bar's DOM memory, as Chromium counts it (with TZT_PROBE_CLEAR)
   blink: () => new Promise(done => { ipcMain.once('probe:blink', (e, b) => done(b)); webContents.getAllWebContents().find(w => /ui\/toolbar\.html/.test(w.getURL())).send('probe:blink'); }),
   heap: q => { global.gc && global.gc(); return { file: v8.writeHeapSnapshot(q.get('file')) }; },
+  // how long the browser stood still for each change of the whole screen since the last time it was asked
+  'whole-times': () => { if (!BaseWindow.prototype.timed) { BaseWindow.prototype.timed = []; const was = BaseWindow.prototype.setFullScreen; BaseWindow.prototype.setFullScreen = function (on) { const t = Date.now(); was.call(this, on); BaseWindow.prototype.timed.push([on ? 'into' : 'out', Date.now() - t]); }; } return BaseWindow.prototype.timed.splice(0); },
   windows: () => ({ windows: BaseWindow.getAllWindows().map(w => ({ visible: w.isVisible(), bounds: w.getBounds(), title: w.getTitle() })), contents: webContents.getAllWebContents().map(w => ({ type: w.getType(), pid: w.getOSProcessId(), url: w.getURL().slice(0, 160) })) }),
   // what Windows tells every window when it shuts down (what=query-session-end | session-end). end=1: and it ends the browser there
   shutdown: q => { for (const w of BaseWindow.getAllWindows()) w.emit(q.get('what'), { preventDefault() {} }); if (q.get('end')) process.kill(process.pid, 'SIGKILL'); return {}; },

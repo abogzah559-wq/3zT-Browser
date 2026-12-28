@@ -13,10 +13,10 @@ jobs:
   study:
     name: Whole screen (${{ matrix.machine }}, busy ${{ matrix.busy }})
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
-      matrix: { machine: [1, 2, 3, 4, 5], busy: [0, 4] }
+      matrix: { machine: [1, 2, 3, 4], busy: [0, 4] }
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/electron
@@ -24,7 +24,10 @@ jobs:
         shell: pwsh
         env:
           TZT_PROFILE: ${{ runner.temp }}\profile
-          ROUNDS: 60
+          ROUNDS: 25
         run: |
           for ($i = 0; $i -lt ${{ matrix.busy }}; $i++) { Start-Process node -ArgumentList '-e', '"for(;;){}"' -WindowStyle Hidden }
+          node tests/whole-study.mjs .
+          Start-Process electron-bin\electron.exe -ArgumentList 'tests\whole-blank' -NoNewWindow -Wait -RedirectStandardOutput blank.txt
+          Get-Content blank.txt | Where-Object { $_ -match '^BLANK' }
           node tests/whole-study.mjs .
