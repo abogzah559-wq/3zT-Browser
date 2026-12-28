@@ -146,7 +146,9 @@ class DownloadManager {
       if (!announced) { announced = true; this.notify(rec, 'start'); }
       this.notify(rec, 'update');
       if (at - lastSave > 3000) { lastSave = at; this.store.save(); }
-      if (!rec.handing && this.wantsAria(item, rec, opts)) this.handOff(item, rec, opts);
+      // (not before Chromium's file has its name: Windows takes up to seconds to move it there, over what has that name by then, and
+      // Chromium deletes it by name when aria2 has the download: a finished one was gone)
+      if (!rec.handing && (rec.born || rec.over || fs.existsSync(sp)) && this.wantsAria(item, rec, opts)) this.handOff(item, rec, opts);
     });
     item.once('done', (e, state) => {
       if (this.live.get(rec.id) !== now) return;     // Chromium's copy that was stopped: aria2 has it, or it left the list
