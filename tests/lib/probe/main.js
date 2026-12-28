@@ -169,6 +169,8 @@ const DO = {
   blink: () => new Promise(done => { ipcMain.once('probe:blink', (e, b) => done(b)); webContents.getAllWebContents().find(w => /ui\/toolbar\.html/.test(w.getURL())).send('probe:blink'); }),
   heap: q => { global.gc && global.gc(); return { file: v8.writeHeapSnapshot(q.get('file')) }; },
   windows: () => ({ windows: BaseWindow.getAllWindows().map(w => ({ visible: w.isVisible(), bounds: w.getBounds(), title: w.getTitle() })), contents: webContents.getAllWebContents().map(w => ({ type: w.getType(), pid: w.getOSProcessId(), url: w.getURL().slice(0, 160) })) }),
+  // which process belongs to which page: { pid: [what, the page it is in] }
+  who: () => { const o = {}; for (const w of webContents.getAllWebContents()) for (const f of w.mainFrame.framesInSubtree) { const main = !f.parent; if (main || !o[f.osProcessId]) o[f.osProcessId] = [main ? 'page' : 'frame', w.getURL().slice(0, 120)]; } return o; },
   // what Windows tells every window when it shuts down (what=query-session-end | session-end). end=1: and it ends the browser there
   shutdown: q => { for (const w of BaseWindow.getAllWindows()) w.emit(q.get('what'), { preventDefault() {} }); if (q.get('end')) process.kill(process.pid, 'SIGKILL'); return {}; },
   // what the browser goes through when it closes is written into this file
