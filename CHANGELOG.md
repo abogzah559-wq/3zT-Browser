@@ -17,7 +17,8 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
 
 ### Changed
 - The first picture of a new tab page has the bookmarks in it, with their names and icons: they came a moment later.
-- Less memory: after the last website is closed 3zT gives back what it no longer needs, what Chromium keeps of websites'
+- Less memory (just opened: 150 MB instead of 185, with two extensions 210 instead of 265, measured on GitHub's Windows
+  machines): after the last website is closed 3zT gives back what it no longer needs, what Chromium keeps of websites'
   databases is let go after tabs were closed, the bar and the new tab page hold less, and lists of an ad blocker from the
   Chrome Web Store are no longer kept in memory where nothing asks for them (3zT's own blocker decides about requests).
 - What is typed is an address when its ending exists; everything else is searched for.
@@ -33,7 +34,7 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
 
 ### Fixed
 - Settings, tabs, bookmarks and passwords that another program holds or that are damaged at the start are never written
-  over: what can not be read is kept beside the new file, and a note says so.
+  over: what cannot be read is kept beside the new file, and a note says so.
 - A setup that is cut off (no power, Windows switched off) is finished at the next sign-in.
 - What was opened or changed just before Windows shuts down is saved, and an update that was waiting goes in at the next start.
 - The tabs of last time come back also after only a private window, or the downloader, was left open.
