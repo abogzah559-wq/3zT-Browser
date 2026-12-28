@@ -16,7 +16,7 @@ jobs:
     timeout-minutes: 200
     strategy:
       fail-fast: false
-      matrix: { machine: [1, 2, 3, 4, 5, 6, 7, 8] }
+      matrix: { machine: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] }
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/electron
@@ -37,5 +37,5 @@ jobs:
         shell: pwsh
         env:
           TZT_PROFILE: ${{ runner.temp }}\profile
-          ROUNDS: 10
-        run: node tests/ten-websites.mjs . base noexcept
+          ROUNDS: 12
+        run: node tests/ten-websites.mjs . base
