@@ -40,6 +40,8 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
 - Downloads: one that is stopped goes on from its place after a restart, small ones too; "Retry" does what it says; one the
   website refuses stays in the list; a file that was put together wrongly is never called finished; the next
   download never lands in the file of the one before it; "Replace" in the save window replaces the old file.
+- A large download that was there within a second or so could be called finished and be gone, when Windows was slow just then:
+  it was seen once, right after an update. aria2 now waits until Chromium's own file is in its place.
 - Downloads of a private window stay in that window.
 - What a private window asks 3zT's own services for (suggestions, translation, ratings) goes out without your sign-ins.
 - What Chromium keeps for an extension (which of its lists are on, what it was allowed) is no longer lost now and then: the bar

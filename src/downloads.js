@@ -32,6 +32,7 @@ function referer(page, to) {
 
 /* when the file there was made: it tells a download's own file from one that got its name later */
 const made = p => { try { return fs.statSync(p).birthtimeMs; } catch (e) { return 0; } };
+const opens = p => { try { fs.closeSync(fs.openSync(p)); return true; } catch (e) { return false; } };
 const firstOf = r => (r.urlChain || [])[0] || r.url, samePart = (r, part) => (r.partition || null) === (part || null);
 
 class DownloadManager {
@@ -146,9 +147,9 @@ class DownloadManager {
       if (!announced) { announced = true; this.notify(rec, 'start'); }
       this.notify(rec, 'update');
       if (at - lastSave > 3000) { lastSave = at; this.store.save(); }
-      // (not before Chromium's file has its name: Windows takes up to seconds to move it there, over what has that name by then, and
-      // Chromium deletes it by name when aria2 has the download: a finished one was gone)
-      if (!rec.handing && (rec.born || rec.over || fs.existsSync(sp)) && this.wantsAria(item, rec, opts)) this.handOff(item, rec, opts);
+      // (Windows moves Chromium's file there in its own time, over what has the name by then, and it is deleted by name: before that
+      // is done, a finished one would be gone)
+      if (!rec.handing && this.wantsAria(item, rec, opts) && (rec.over || opens(sp))) this.handOff(item, rec, opts);
     });
     item.once('done', (e, state) => {
       if (this.live.get(rec.id) !== now) return;     // Chromium's copy that was stopped: aria2 has it, or it left the list

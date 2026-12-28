@@ -105,16 +105,19 @@ again.length = 0; d = await give('signed', 'signed.bin', SITE + 'get', { chain: 
 ok('its address has ended: it goes on from its place, with the one the first address leads to now', r.fine && r.twice < 3 && again.join() === SITE + 'get', `${r.how}, asked ${again.length}`); ses.downloadURL = plainAgain;
 from = sent; d = await give('plain', 'begun.bin', SITE + 'plain', { had: 9 * MB + 12345 }); ok('what Chromium has already does not come a second time', await whole(d) && sent - from < 16.5 * MB, `${say(d)}, ${((sent - from) / MB).toFixed(1)} MB came of ${FILE.length / MB}`);
 /* Windows moves Chromium's file to its place in its own time (up to a second was measured after a start), over whatever has the name by then. And
-   what is asked of it meanwhile, like taking its file away, comes after that. The end of a big download must not come in between */
-const slowly = async (name, ms) => {
+   what is asked of it meanwhile, like taking its file away, comes after that. The end of a big download must not come in between.
+   `copies`: it goes to another disk. The name is there for that long, and nobody can open the file (as seen in Windows). `had`: what Chromium has of it */
+const slowly = async (name, ms, { copies = 0, had = 65536 } = {}) => {
   const on = {}; let state = 'progressing', paused = false, save = '', there = false; const away = () => fs.rmSync(save, { force: true }), url = SITE + 'plain';
-  const i = { on: (k, f) => { on[k] = f; }, once: (k, f) => { on[k] = f; }, getURL: () => url, getURLChain: () => [url], getFilename: () => name, getContentDisposition: () => '', getMimeType: () => '', getTotalBytes: () => FILE.length, getReceivedBytes: () => 65536, getState: () => state, isPaused: () => paused,
+  const i = { on: (k, f) => { on[k] = f; }, once: (k, f) => { on[k] = f; }, getURL: () => url, getURLChain: () => [url], getFilename: () => name, getContentDisposition: () => '', getMimeType: () => '', getTotalBytes: () => FILE.length, getReceivedBytes: () => had, getState: () => state, isPaused: () => paused,
     canResume: () => true, getETag: () => '', getLastModifiedTime: () => '', getStartTime: () => Date.now() / 1000, setSavePath: v => { save = v; }, getSavePath: () => save, cancel() { state = 'cancelled'; if (there) setTimeout(away, 20); }, pause() { paused = true; }, resume() { paused = false; } };
   const rec = dl.handle(i, { ses, referrer: '' }), tell = () => { if (state === 'progressing') on.updated({}, state); }; tell(); setTimeout(tell, 100);
-  setTimeout(() => { there = true; fs.writeFileSync(save, FILE.subarray(0, 65536)); if (state === 'cancelled') away(); else tell(); }, ms); return { rec, id: rec.id };
+  setTimeout(() => { fs.writeFileSync(save, FILE.subarray(0, had)); if (copies) { shut = save; tell(); } setTimeout(() => { shut = ''; there = true; if (state === 'cancelled') away(); else tell(); }, copies); }, ms); return { rec, id: rec.id };
 };
+let shut = ''; for (const k of ['openSync', 'open']) { const f = fs[k]; fs[k] = (p, ...a) => { if (!shut || p !== shut) return f(p, ...a); const e = Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); if (k === 'open') return void a.at(-1)(e); throw e; }; }
 { const was = rate; rate = 0;   // (aria2 has all of it at once)
 for (const ms of [0, 700, 1500, 4000]) { d = await slowly(`slowly${ms}.bin`, ms); const end = Date.now() + ms + 2500, fine = await whole(d); await sleep(Math.max(1000, end - Date.now())); const l = fs.readdirSync(dir).filter(f => f.startsWith(`slowly${ms}`)); ok(`Windows takes ${ms} ms to put Chromium's file in its place: the finished one stays`, fine && same(d.rec.path) && l.join() === `slowly${ms}.bin`, `${say(d)}; there: ${l}`); }
+rate = 6 * MB; from = sent; d = await slowly('copied.bin', 100, { copies: 1500, had: 9 * MB + 12345 }); { const fine = await whole(d); await sleep(1000); ok('it copies it to another disk: aria2 waits for that, and what is there does not come a second time', fine && same(d.rec.path) && path.basename(d.rec.path) === 'copied.bin' && sent - from < 16.5 * MB, `${say(d)}, ${path.basename(d.rec.path)}, ${((sent - from) / MB).toFixed(1)} MB came of ${FILE.length / MB}`); }
 rate = was; }
 const told = async page => { seen.length = 0; const x = await give('plain', 'page.bin', SITE + 'plain', { page }); await ends(x); return [...new Set(seen.map(s => s.referer))].join(); };
 { const l = [await told('https://page.test/a?b=1#c'), await told('http://page.test/a?b=1#c'), await told(SITE + 'list?b=1#c')]; ok('the page it came from is told as Chrome tells it', l.join(' ') === ` http://page.test/ ${SITE}list?b=1`, l.join(' ')); }
