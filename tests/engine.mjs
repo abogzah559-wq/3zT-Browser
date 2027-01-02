@@ -90,7 +90,7 @@ dl.action(d.id, 'pause', ses); await sleep(1200); const at1 = sent; await sleep(
 rate = 2.5 * MB; d = await give('plain', 'killed.bin'); const put = Date.now(); await until(() => written(d) > put + 2000, 15000); await sleep(1500); process.kill(pids.at(-1), 'SIGKILL'); await ends(d);
 let r = await goOn(d); ok('the engine is killed: the download says it stopped, and goes on from there', r.was === 'interrupted' && r.fine && r.twice < 9, r.how);
 // (0.25.2 had parts of 1 MB there too)
-way = `PROXY 127.0.0.1:${proxy.address().port}`; { const now = dl.ariaOptions; dl.ariaOptions = (...a) => { const o = now.apply(dl, a); delete o['piece-length']; return o; }; rate = 50 * MB; d = await give('older', 'older.bin', 'http://drive.usercontent.google.com/older', { total: BIG }); const put2 = Date.now(); await until(() => written(d) > put2 + 2000, 15000); await sleep(500); process.kill(pids.at(-1), 'SIGKILL'); await ends(d); dl.ariaOptions = now; rate = 0; }
+way = `PROXY 127.0.0.1:${proxy.address().port}`; { const now = dl.ariaOptions; dl.ariaOptions = (...a) => { const o = now.apply(dl, a); delete o['piece-length']; return o; }; rate = 30 * MB; d = await give('older', 'older.bin', 'http://drive.usercontent.google.com/older', { total: BIG }); const put2 = Date.now(); await until(() => written(d) > put2 + 2000, 15000); await sleep(500); process.kill(pids.at(-1), 'SIGKILL'); await ends(d); dl.ariaOptions = now; rate = 0; }
 r = await goOn(d); ok('left half way by an older version, with parts of another size: it goes on from there', r.was === 'interrupted' && r.fine && r.twice < 100, r.how); way = 'DIRECT'; rate = 2.5 * MB;
 
 // (three times: the disk of a test machine stands still for a second or two now and then, and the engine waits for it)
