@@ -70,8 +70,9 @@ if (early.hwAccel !== false) {
   app.userAgentFallback = `Mozilla/5.0 (${plat}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`;
 })();
 
+const log = (...a) => console.log('[3zT]', ...a), userDir = (...name) => path.join(app.getPath('userData'), ...name);
 /* never block the browser with an error box: log it (console + logs/3zt.log, kept small) and keep going */
-const LOG_FILE = path.join(app.getPath('userData'), 'logs', '3zt.log');
+const LOG_FILE = userDir('logs', '3zt.log');
 function logError(kind, err) {
   const text = `${new Date().toISOString()} ${kind} ${(err && err.stack) || err}\n`;
   console.error('[3zT]', kind, (err && err.stack) || err);
@@ -90,20 +91,11 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'ztpv', privileges: { standard: 
 
 /* ---------- paths ---------- */
 const SRC = __dirname;
-const NEWTAB_FILE = path.join(SRC, 'newtab', 'newtab.html');
-const HISTORY_FILE = path.join(SRC, 'newtab', 'history.html');
-const TASKS_FILE = path.join(SRC, 'newtab', 'tasks.html');
-const PASSWORDS_FILE = path.join(SRC, 'newtab', 'passwords.html');
-const SETTINGS_FILE = path.join(SRC, 'newtab', 'settings.html');
-const DOWNLOADS_FILE = path.join(SRC, 'newtab', 'downloads.html');
-const READER_FILE = path.join(SRC, 'newtab', 'reader.html');
-const NEWTAB_URL = pathToFileURL(NEWTAB_FILE).href;
-const HISTORY_URL = pathToFileURL(HISTORY_FILE).href;
-const TASKS_URL = pathToFileURL(TASKS_FILE).href;
-const PASSWORDS_URL = pathToFileURL(PASSWORDS_FILE).href;
-const SETTINGS_URL = pathToFileURL(SETTINGS_FILE).href;
-const DOWNLOADS_URL = pathToFileURL(DOWNLOADS_FILE).href;
-const READER_URL = pathToFileURL(READER_FILE).href;
+const pageFile = name => path.join(SRC, 'newtab', name + '.html'), pageUrl = name => pathToFileURL(pageFile(name)).href;
+const NEWTAB_URL = pageUrl('newtab'), READER_URL = pageUrl('reader');
+// the others: 3zt://<name>, and the name of its tab until the page has said its own
+const OWN = { history: ['السجل', 'History'], tasks: ['مدير المهام', 'Task manager'], passwords: ['كلمات السر', 'Passwords'], settings: ['الإعدادات', 'Settings'], downloads: ['التنزيلات', 'Downloads'] };
+const OWN_URL = {}; for (const name in OWN) OWN_URL[name] = pageUrl(name);
 const UI_FILE = path.join(SRC, 'ui', 'toolbar.html');
 const PRELOAD_UI = path.join(SRC, 'preload-ui.js');
 const PIP_FILE = path.join(SRC, 'ui', 'pip.html');
@@ -114,35 +106,34 @@ const ICON_OPT = fs.existsSync(ICON) ? { icon: ICON } : {};
 
 const same = (u, base) => !!u && (u === base || u.startsWith(base + '#') || u.startsWith(base + '?'));
 const isNewtab = u => !u || same(u, NEWTAB_URL);
-const isHistory = u => same(u, HISTORY_URL);
-const isTasks = u => same(u, TASKS_URL);
-const isPasswords = u => same(u, PASSWORDS_URL);
-const isSettings = u => same(u, SETTINGS_URL);
-const isDownloads = u => same(u, DOWNLOADS_URL);
+const ownPage = u => Object.keys(OWN_URL).find(name => same(u, OWN_URL[name]));   // (its name)
+const isSettings = u => ownPage(u) === 'settings', isDownloads = u => ownPage(u) === 'downloads';
 const isReader = u => same(u, READER_URL);
 // the browser's own trusted pages (the reader view is not one: it shows a website's text, so it gets no special rights)
-const isInternal = u => isNewtab(u) || isHistory(u) || isTasks(u) || isPasswords(u) || isSettings(u) || isDownloads(u);
+const isInternal = u => isNewtab(u) || !!ownPage(u);
 // reader view: the article's own address is shown (it is in the page's address: reader.html?k=…&u=<address>)
 const readerSrc = u => { try { const x = new URL(u).searchParams.get('u') || ''; return /^https?:\/\//i.test(x) ? x : ''; } catch (e) { return ''; } };
-const shownUrl = u => (isNewtab(u) ? '' : isHistory(u) ? '3zt://history' : isTasks(u) ? '3zt://tasks' : isPasswords(u) ? '3zt://passwords' : isSettings(u) ? '3zt://settings' : isDownloads(u) ? '3zt://downloads' : isReader(u) ? readerSrc(u) : u);
+const shownUrl = u => (isNewtab(u) ? '' : ownPage(u) ? '3zt://' + ownPage(u) : isReader(u) ? readerSrc(u) : u);
 
 /* what is kept between runs: the windows need only the last session, the rest is read while they open */
 const sessionStore = makeStore('session.json', { windows: [] });
 const bookmarks = makeStore('bookmarks.json', { children: [] }, { later: true });
+// those of our own pages that are open, and word to them
+const pagesOf = is => allTabs().filter(t => t.view && is(t.url) && !t.view.webContents.isDestroyed()).map(t => t.view.webContents);
+const tellPages = (is, ...a) => { for (const wc of pagesOf(is)) wc.send(...a); };
 // the stars of all windows, and the shortcuts of the new tab pages that are open
-const newtabs = () => allTabs().filter(t => t.view && isNewtab(t.url) && !t.view.webContents.isDestroyed()).map(t => t.view.webContents);
-const tellNewtabs = () => { for (const wc of newtabs()) wc.send('bookmarks'); };
+const tellNewtabs = () => tellPages(isNewtab, 'bookmarks');
 const BM = new Bookmarks(bookmarks, () => { ICONS.soon(); pushAll(); tellNewtabs(); });
 const ICONS = require('./icons')(BM, tellNewtabs), cachedFavicon = ICONS.of;
 const history = new (require('./history').History)();
 const stores = () => [settings, bookmarks, history, sessionStore, ...ICONS.stores, DARK.store, ...(dl ? [dl.store] : []), ...(passwordStore ? [passwordStore.disk] : [])];
-const adblock = new AdBlocker(path.join(app.getPath('userData'), 'adblock'));
+const adblock = new AdBlocker(userDir('adblock'));
 let dl = null;             // downloads (src/downloads.js)
 let socialLayout = null;   // where TikTok's parts are (src/sociallayout.js)
 let linkCleaner = null;    // tracking parts off addresses (src/cleanlinks.js)
 let passwordStore = null, opening = null;
 /* read when first needed; one that could not be read is tried again by the next who needs it */
-const passwords = () => opening || (opening = require('./passwords').PasswordStore.open(path.join(app.getPath('userData'), 'passwords.json'), safeStorage).then(s => (passwordStore = s), e => { opening = null; throw e; }));
+const passwords = () => opening || (opening = require('./passwords').PasswordStore.open(userDir('passwords.json'), safeStorage).then(s => (passwordStore = s), e => { opening = null; throw e; }));
 
 /* websites wait for this at the start: the full block lists, the extensions and the cookie popup rules are there for
    the very first page. The browser's own pages do not wait */
@@ -220,8 +211,7 @@ class Win {
       if (DRAG.active() || this.tabs.length !== 1) return;
       const p = screen.getCursorScreenPoint();
       const hit = DRAG.snapZone(p) ? null : DRAG.stripHit(p, this);
-      if (hit !== this.nativeHover) { if (this.nativeHover && !this.nativeHover.ui.webContents.isDestroyed()) this.nativeHover.ui.webContents.send('drop-hint', null); this.nativeHover = hit; }
-      if (hit) hit.ui.webContents.send('drop-hint', p.x - hit.win.getContentBounds().x);
+      this.nativeHover = DRAG.hint(this.nativeHover, hit, p);
     });
     w.on('moved', async () => {
       const target = this.nativeHover; this.nativeHover = null;
@@ -229,9 +219,7 @@ class Win {
       target.ui.webContents.send('drop-hint', null);
       const p = screen.getCursorScreenPoint();
       if (DRAG.stripHit(p, this) !== target || this.tabs.length !== 1) return;
-      const t = this.tabs[0];
-      let index = target.tabs.length;
-      try { index = await target.ui.webContents.executeJavaScript(`tabIndexAt(${p.x - target.win.getContentBounds().x})`); } catch (err) {}
+      const t = this.tabs[0], index = await DRAG.placeIn(target, p);
       this.releaseTab(t); target.adoptTab(t, index); this.win.close(); target.win.focus(); saveSessionSoon();
     });
     for (const ev of ['maximize', 'unmaximize', 'enter-full-screen']) w.on(ev, () => { if (ev !== 'enter-full-screen') this.max = ev === 'maximize'; this.layout(); this.pushState(); });
@@ -258,7 +246,7 @@ class Win {
       this.tabs = [];
       destroyView(this.ui);   // a closed BaseWindow does not free its views by itself
       const i = wins.indexOf(this); if (i >= 0) wins.splice(i, 1);
-      for (const x of wins) x.pushState();   // window count changed
+      pushAll();   // window count changed
       if (lastFocused === this) lastFocused = wins[0] || null;
       if (!quitting) saveSessionSoon();
       if (!wins.length && !MEDIA.windows().length) app.quit();
@@ -306,10 +294,10 @@ class Win {
   uiRow(x) {
     return {
       id: x.id,
-      title: x.title || (isNewtab(x.url) ? T('تبويب جديد', 'New tab') : isHistory(x.url) ? T('السجل', 'History') : isTasks(x.url) ? T('مدير المهام', 'Task manager') : isPasswords(x.url) ? T('كلمات السر', 'Passwords') : isSettings(x.url) ? T('الإعدادات', 'Settings') : isDownloads(x.url) ? T('التنزيلات', 'Downloads') : shownUrl(x.url)),
+      title: x.title || (isNewtab(x.url) ? T('تبويب جديد', 'New tab') : ownPage(x.url) ? T(...OWN[ownPage(x.url)]) : shownUrl(x.url)),
       url: shownUrl(x.url), favicon: isInternal(x.url) ? 'app' : (x.favicon || ''),
       loading: !!x.loading, discarded: !!x.discarded, muted: !!x.muted, pinned: !!x.pinned,
-      audible: !!(x.view && !x.view.webContents.isDestroyed() && x.view.webContents.isCurrentlyAudible())
+      audible: audibleTab(x)
     };
   }
   uiPage() {
@@ -628,13 +616,12 @@ function makeView(tab, fromOpener) {
   return view;
 }
 
-const PAGES = [[isNewtab, NEWTAB_FILE], [isHistory, HISTORY_FILE], [isTasks, TASKS_FILE], [isPasswords, PASSWORDS_FILE], [isSettings, SETTINGS_FILE], [isDownloads, DOWNLOADS_FILE]];
 /* the height of the bar over a new tab page (updateFull in ui/toolbar.js), known before the bar has it: the shortcuts do not move later */
 const likes = w => wins.filter(x => !x.win.isDestroyed() && x.private === w.private).length, overNewtab = w => (w.tabs.length > 1 || likes(w) > 1 ? 96 : 56);
 function loadInto(tab, url) {
-  const view = tab.view, wc = view.webContents, own = PAGES.find(([is]) => is(url));
+  const view = tab.view, wc = view.webContents, own = isInternal(url);
   tab.want = url; tab.waiting = '';
-  if (own || webOpen || isReader(url)) SLEEP.wake(tab, wc, () => (own ? wc.loadFile(own[1]) : wc.loadURL(url)).catch(() => {}));
+  if (own || webOpen || isReader(url)) SLEEP.wake(tab, wc, () => (own ? wc.loadFile(pageFile(ownPage(url) || 'newtab')) : wc.loadURL(url)).catch(() => {}));
   else {
     tab.waiting = url; tab.loading = true; askWeb();
     web.then(() => { if (tab.view === view && tab.waiting === url && !wc.isDestroyed()) loadInto(tab, url); });
@@ -668,7 +655,7 @@ function prepareNewtabImport() {
       const b = blobs[k]; if (!b) continue;
       try { pendingImport.blobs[k] = { type: b.type, data: fs.readFileSync(b.file) }; } catch (e) {}
     }
-    for (const w of wins) for (const t of w.tabs) if (t.view && isNewtab(t.url)) t.view.webContents.send('import-ready');
+    tellPages(isNewtab, 'import-ready');
     return true;
   } catch (e) { return false; }
 }
@@ -829,11 +816,8 @@ const safeDecode = u => { try { return decodeURIComponent(u); } catch (e) { retu
 function toUrl(text) {
   const t = (text || '').trim();
   if (!t) return null;
-  if (/^3zt:\/\/history/i.test(t)) return HISTORY_URL;
-  if (/^3zt:\/\/tasks/i.test(t)) return TASKS_URL;
-  if (/^3zt:\/\/passwords/i.test(t)) return PASSWORDS_URL;
-  if (/^3zt:\/\/settings/i.test(t)) return SETTINGS_URL;
-  if (/^3zt:\/\/downloads/i.test(t)) return DOWNLOADS_URL;
+  const own = /^3zt:\/\/(history|tasks|passwords|settings|downloads)/i.exec(t);
+  if (own) return OWN_URL[own[1].toLowerCase()];
   return addressOf(t) || search(t);
 }
 function navigate(w, text, newTab) {
@@ -944,7 +928,7 @@ const MENUS = require('./menus')({ windows: () => [lastFocused, ...wins].filter(
   clean: u => (linkCleaner && settings.data.cleanLinks !== false ? linkCleaner.clean(u) : u), pip: (wc, x, y) => togglePip(wc, x, y), search, external: isExternalUrl, translate, newtab: NEWTAB_URL, togglePin, toggleMute, detach: t => detachToNewWindow(t) });
 const COMMANDS = require('./commands')({ wins: () => wins, menus: MENUS, bookmarks: BM, newWindow, navigate, toUrl, load: (t, url) => { if (!t.view) makeView(t); loadInto(t, url); }, reopen: SESSION.reopen, saveSoon: saveSessionSoon, translate, mute: toggleMute, pip: wc => togglePip(wc), adSite, darkSite,
   saveFile: (wc, u) => { dlAskFor.set(u, true); wc.downloadURL(u); }, folder: () => (dl ? dl.folder() : app.getPath('downloads')), logError: (...a) => logError(...a),
-  url: { newtab: NEWTAB_URL, history: HISTORY_URL, tasks: TASKS_URL, passwords: PASSWORDS_URL, settings: SETTINGS_URL, downloads: DOWNLOADS_URL, store: EXT.STORE_URL }, is: { newtab: isNewtab, history: isHistory, tasks: isTasks, passwords: isPasswords, settings: isSettings, downloads: isDownloads } });
+  url: { newtab: NEWTAB_URL, ...OWN_URL, store: EXT.STORE_URL }, isNewtab, ownPage });
 const DRAG = require('./tabdrag')({ windows: () => [lastFocused, ...wins], uiWin: e => uiWin(e), detach: detachToNewWindow, moved: saveSessionSoon });
 
 /* ---------- task manager: memory + CPU of every process ---------- */
@@ -1089,7 +1073,7 @@ function partitionOfSession(ses) {
   const w = wins.find(x => x.private && x.tabs.some(t => t.view && !t.view.webContents.isDestroyed() && t.view.webContents.session === ses));
   return w ? w.partition : null;
 }
-function partOfSender(e) { const t = tabOfWc(e.sender); return t && t.win.private ? t.win.partition : null; }
+const partOfSender = e => partOf(tabOfWc(e.sender));
 const samePart = (r, part) => (r.partition || null) === (part || null);
 const dlBlankTabs = new Map();   // download id -> empty tab that only started it
 /* names pages give their downloads (<a download="ملف.pdf">): Electron loses names that are not plain English */
@@ -1117,10 +1101,10 @@ function dlNotify(rec, ev) {
   if ((ev === 'start' || ev === 'done') && w && !w.ui.webContents.isDestroyed()) {
     w.ui.webContents.send('download', { id: rec.id, name: rec.name, path: rec.path, state: ev === 'start' ? 'started' : rec.state });
   }
-  for (const x of wins) x.pushState();
+  pushAll();
   if (!dlPageTimer) dlPageTimer = setTimeout(() => {
     dlPageTimer = null;
-    for (const t of allTabs()) if (t.view && isDownloads(t.url) && !t.view.webContents.isDestroyed()) t.view.webContents.send('dl:changed');
+    tellPages(isDownloads, 'dl:changed');
   }, ev === 'update' ? 400 : 0);
 }
 function dlSummary(w) {
@@ -1387,7 +1371,7 @@ const YTR = {
   OLD: ['scriptlets.js', 'scriptlets-isolated.js'],   // uBlock Origin Lite's files from 0.18.0
   EVERY: 12 * 3600 * 1000,
   _code: {}, busy: null,
-  dir() { return path.join(app.getPath('userData'), 'yt-rules'); },
+  dir() { return userDir('yt-rules'); },
   file(host) { return path.join(this.dir(), 'adg-' + host + '.js'); },
   // the five hosts have their own script; any other YouTube host uses the closest one
   hostFor(h) {
@@ -1509,7 +1493,7 @@ const SONG_FILE = path.join(SRC, 'ui', 'songid.html');
 const songRec = new Map();            // hidden listener webContents id -> { target: the tab webContents it may hear, shown }
 let songId = null, songBusy = false;
 const songid = () => require('./songid');
-const songLib = () => songId || (songId = new (songid().SongId)(path.join(app.getPath('userData'), 'songid'), (...a) => console.log('[3zT]', ...a)));
+const songLib = () => songId || (songId = new (songid().SongId)(userDir('songid'), log));
 const audibleTab = t => !!(t && t.view && !t.view.webContents.isDestroyed() && t.view.webContents.isCurrentlyAudible());
 // the tab to listen to: this one if it plays sound, else another playing tab of this window, else of another
 // window of the same kind (a private window only looks at its own tabs)
@@ -1607,7 +1591,7 @@ const internalPage = e => { try { return isInternal(e.senderFrame.url); } catch 
 require('./presence')({ internalPage });
 const stirred = require('./giveback')({ bars: () => wins.map(w => w.ui.webContents).filter(wc => !wc.isDestroyed()), unused: () => { if (!allTabs().some(t => t.view && /^http/.test(t.url))) AC.rest(); } });
 // the passwords page itself, in the main frame of its tab: the only page that may list, show or delete passwords
-const passwordsPage = e => { try { return e.senderFrame === e.sender.mainFrame && !!e.senderFrame.url && isPasswords(e.senderFrame.url); } catch (x) { return false; } };
+const passwordsPage = e => { try { return e.senderFrame === e.sender.mainFrame && ownPage(e.senderFrame.url) === 'passwords'; } catch (x) { return false; } };
 const newtabPage = e => { try { return e.senderFrame === e.sender.mainFrame && !!e.senderFrame.url && isNewtab(e.senderFrame.url); } catch (x) { return false; } };
 const settingsPage = e => { try { return isSettings(e.senderFrame.url); } catch (x) { return false; } };
 
@@ -1680,10 +1664,10 @@ function setupIpc() {
     if (key === 'memorySaverMin' && [0, 5, 15, 30, 60].includes(+val)) settings.data.memorySaverMin = +val;
     if (key === 'siteFont') { settings.data.siteFont = !!val; for (const t of allTabs()) applySiteFont(t); }
     settings.save(); if (key !== 'winY') settings.flush();   // (a slider sends many)
-    for (const w of wins) w.pushState();
+    pushAll();
     for (const mw of MEDIA.windows()) sendWinLook(mw);
     settingsChanged();
-    if (key === 'lang') { for (const t of allTabs()) if (t.view && isInternal(t.url)) t.view.webContents.send('lang', settings.data.lang); for (const mw of MEDIA.windows()) mw.webContents.send('lang', settings.data.lang); if (pip) pip.lang(); }
+    if (key === 'lang') { tellPages(isInternal, 'lang', settings.data.lang); for (const mw of MEDIA.windows()) mw.webContents.send('lang', settings.data.lang); if (pip) pip.lang(); }
   });
 
   ipcMain.handle('ext:list', e => (uiWin(e) ? EXT.listExtensions() : []));
@@ -1702,12 +1686,12 @@ function setupIpc() {
     if (!uiWin(e)) return;
     const l = settings.data.pinnedExt || (settings.data.pinnedExt = []);
     const i = l.indexOf(id); if (i >= 0) l.splice(i, 1); else l.push(id);
-    settings.save(); for (const w of wins) w.pushState();
+    settings.save(); pushAll();
   });
   ipcMain.handle('ext:importChrome', e => (uiWin(e) ? EXT.importAgain() : null));
   ipcMain.on('ext:options', (e, url) => { const w = uiWin(e); if (w && /^chrome-extension:\/\//.test(url)) w.createTab(url); });
 
-  NOTES.setup({ windowOf: e => uiWin(e), tabOf: e => (internalPage(e) ? tabOfWc(e.sender) : null), restore: id => BM.restore(id), newtabs });
+  NOTES.setup({ windowOf: e => uiWin(e), tabOf: e => (internalPage(e) ? tabOfWc(e.sender) : null), restore: id => BM.restore(id), newtabs: () => pagesOf(isNewtab) });
   ipcMain.handle('bm:remove', async (e, urls) => { if (!newtabPage(e) || !Array.isArray(urls)) return 0; await bookmarks.ready; return BM.remove(urls.map(String)); });
   ipcMain.handle('bm:removeFolder', async (e, way, title) => { if (!newtabPage(e) || !Array.isArray(way)) return null; await bookmarks.ready; return BM.removeFolder(way, title); });
   ipcMain.handle('bm:get', async e => { await bookmarks.ready; return internalPage(e) || uiWin(e) ? bookmarks.data : { children: [] }; });
@@ -1830,9 +1814,7 @@ async function runMisc(w, cmd) {
 }
 
 /* ---------- settings page (3zt://settings) ---------- */
-function settingsChanged() {
-  for (const t of allTabs()) if (t.view && isSettings(t.url) && !t.view.webContents.isDestroyed()) t.view.webContents.send('settings:changed');
-}
+function settingsChanged() { tellPages(isSettings, 'settings:changed'); }
 function setupSettingsIpc() {
   ipcMain.handle('settings:get', async e => {
     if (!settingsPage(e)) return null;
@@ -1876,7 +1858,7 @@ function setupSettingsIpc() {
       }
       case 'permClear': { const o = PERM.originOf(arg || ''); if (!o) return false; perms.clearSite(o); settingsChanged(); return true; }
       case 'extOptions': if (w && /^chrome-extension:\/\//.test(arg || '')) w.createTab(arg); return true;
-      case 'unallow': settings.data.adAllow = settings.data.adAllow.filter(x => x !== arg); settings.save(); settingsChanged(); for (const x of wins) x.pushState(); return true;
+      case 'unallow': settings.data.adAllow = settings.data.adAllow.filter(x => x !== arg); settings.save(); settingsChanged(); pushAll(); return true;
       case 'open': {
         if (!w) return false;
         if (['tasks', 'history', 'passwords'].includes(arg)) COMMANDS.run(w, arg);
@@ -1924,7 +1906,6 @@ app.on('before-quit', e => {
 // a downloaded update is installed silently once the browser has closed (one that takes long not while somebody waits for it to open again)
 app.on('will-quit', () => { try { UPD.install(restarting); } catch (e) {} });
 
-const log = (...a) => console.log('[3zT]', ...a), userDir = name => path.join(app.getPath('userData'), name);
 const pushAll = () => { for (const w of wins) w.pushState(); };
 const HOUR = 3600 * 1000;
 /* `job` some time after the start, then again and again */

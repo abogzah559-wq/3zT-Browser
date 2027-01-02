@@ -18,19 +18,21 @@ function stripHit(p, except) {
   }
   return null;
 }
+/* the strip under the mouse shows where the tab would go in, the one it came from does not any more */
+function hint(from, to, p) {
+  if (from !== to && from && !from.ui.webContents.isDestroyed()) from.ui.webContents.send('drop-hint', null);
+  if (to) to.ui.webContents.send('drop-hint', p.x - to.win.getContentBounds().x);
+  return to;
+}
+/* its place among the tabs there (none when that bar does not answer: at the end) */
+const placeIn = async (w, p) => { try { return await w.ui.webContents.executeJavaScript(`tabIndexAt(${p.x - w.win.getContentBounds().x})`); } catch (e) {} };
 /* Windows-style snapping for a window we move ourselves: screen edges = halves, corners = quarters, top = maximize */
 function snapZone(p) {
   const d = screen.getDisplayNearestPoint(p), b = d.bounds, wa = d.workArea, E = 6;
   const L = p.x <= b.x + E, R = p.x >= b.x + b.width - 1 - E, T = p.y <= b.y + E, B = p.y >= b.y + b.height - 1 - E;
+  if (!L && !R) return T ? { max: true, ...wa } : null;
   const hw = Math.max(560, Math.round(wa.width / 2)), hh = Math.max(320, Math.round(wa.height / 2));   // (a window is never smaller: on a small screen it would stick out)
-  if (T && L) return { x: wa.x, y: wa.y, width: hw, height: hh };
-  if (T && R) return { x: wa.x + wa.width - hw, y: wa.y, width: hw, height: hh };
-  if (B && L) return { x: wa.x, y: wa.y + wa.height - hh, width: hw, height: hh };
-  if (B && R) return { x: wa.x + wa.width - hw, y: wa.y + wa.height - hh, width: hw, height: hh };
-  if (L) return { x: wa.x, y: wa.y, width: hw, height: wa.height };
-  if (R) return { x: wa.x + wa.width - hw, y: wa.y, width: hw, height: wa.height };
-  if (T) return Object.assign({ max: true }, wa);
-  return null;
+  return { x: L ? wa.x : wa.x + wa.width - hw, y: B ? wa.y + wa.height - hh : wa.y, width: hw, height: T || B ? hh : wa.height };
 }
 /* where the window would go, shown under it. The window that shows it is made when it is needed, and ended 30 seconds
    after it was last */
@@ -56,18 +58,14 @@ function dragTick() {
   const hit = stripHit(p, mw);
   tabDrag.snap = hit ? null : snapZone(p);
   showGhost(tabDrag.snap);
-  if (hit !== tabDrag.hover) {
-    if (tabDrag.hover && !tabDrag.hover.ui.webContents.isDestroyed()) tabDrag.hover.ui.webContents.send('drop-hint', null);
-    tabDrag.hover = hit;
-  }
-  if (hit) hit.ui.webContents.send('drop-hint', p.x - hit.win.getContentBounds().x);
+  tabDrag.hover = hint(tabDrag.hover, hit, p);
 }
 function stopTabDrag() {
   if (!tabDrag) return null;
   clearInterval(tabDrag.timer);
   showGhost(null);
   try { if (!tabDrag.mover.ui.webContents.isDestroyed()) tabDrag.mover.ui.webContents.send('being-moved', false); } catch (e) {}
-  if (tabDrag.hover && !tabDrag.hover.ui.webContents.isDestroyed()) tabDrag.hover.ui.webContents.send('drop-hint', null);
+  hint(tabDrag.hover);
   const d = tabDrag; tabDrag = null; return d;
 }
 
@@ -102,8 +100,7 @@ ipcMain.on('tab:dragend', async e => {
   const target = stripHit(p, d.mover);
   const t = d.mover.tab(d.tabId);
   if (target && t && d.mover.tabs.length === 1) {
-    let index = target.tabs.length;
-    try { index = await target.ui.webContents.executeJavaScript(`tabIndexAt(${p.x - target.win.getContentBounds().x})`); } catch (err) {}
+    const index = await placeIn(target, p);
     if (target.win.isDestroyed() || d.mover.tab(t.id) !== t) return;   // (closed in the meantime: it stays where it is)
     d.mover.releaseTab(t);
     target.adoptTab(t, index);
@@ -112,7 +109,7 @@ ipcMain.on('tab:dragend', async e => {
   } else if (!d.mover.win.isDestroyed()) {
     const z = snapZone(p);
     if (z && z.max) d.mover.win.maximize();
-    else if (z) d.mover.win.setBounds({ x: z.x, y: z.y, width: z.width, height: z.height });
+    else if (z) d.mover.win.setBounds(z);
     d.mover.win.show(); d.mover.win.focus();
   }
   moved();
@@ -129,5 +126,5 @@ function key(i) {
 /* the bar that says when the button is let go is not there any more */
 const gone = w => { if (tabDrag && (tabDrag.source === w || tabDrag.mover === w)) stopTabDrag(); };
 
-return { active: () => !!tabDrag, key, ready, stripHit, snapZone, gone };
+return { active: () => !!tabDrag, key, ready, stripHit, snapZone, hint, placeIn, gone };
 };

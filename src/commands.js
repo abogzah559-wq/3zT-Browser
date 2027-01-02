@@ -44,17 +44,18 @@ const STEP = d => (d === 'in' ? 0.1 : -0.1);
 
 /* host: what the rest of the browser gives (main.js)
      wins()                         the windows
-     url, is                        the addresses of our own pages, and what tells them
+     url, isNewtab, ownPage         the addresses of our own pages, and what tells them
      the others do what their names say */
 module.exports = host => {
-  const { url, is } = host, web = t => !!t && /^https?:/i.test(t.url || '');
+  const { url, isNewtab, ownPage } = host, web = t => !!t && /^https?:/i.test(t.url || '');
   const pageOf = w => { const t = w.active(), wc = t && t.view && t.view.webContents; return wc && !wc.isDestroyed() ? wc : null; };
   const say = (w, ...a) => { const wc = w.ui.webContents; if (!wc.isDestroyed()) { wc.focus(); wc.send(...a); } };
   const all = () => host.wins().flatMap(w => w.tabs);
 
   /* one of our own pages: the tab that has it already, or a new one (a private window has downloads of its own) */
+  const own = name => w => show(w, x => ownPage(x.url) === name && (name !== 'downloads' || x.win.partition === w.partition), url[name]);
   function show(w, isIt, address) {
-    const t = all().find(x => isIt(x.url) && (isIt !== is.downloads || x.win.partition === w.partition)); if (!t) return void w.createTab(address);
+    const t = all().find(isIt); if (!t) return void w.createTab(address);
     t.win.activate(t.id); if (t.win.win.isMinimized()) t.win.win.restore(); t.win.win.focus();
   }
   /* the page this many steps from here */
@@ -96,7 +97,7 @@ module.exports = host => {
     // the pages before or after this one, to choose from: { x, y, d: -1 | 1 }
     pages: (w, t, wc, { x, y, d }) => {
       const h = wc && wc.navigationHistory, now = h ? h.getActiveIndex() : 0, l = []; if (!h) return;
-      for (let i = now + d; l.length < 12 && i >= 0 && i < h.length(); i += d) { const e = h.getEntryAtIndex(i); l.push({ label: is.newtab(e.url) ? T('تبويب جديد', 'New tab') : (e.title || e.url).slice(0, 80), click: () => { if (!wc.isDestroyed()) h.goToIndex(i); } }); }
+      for (let i = now + d; l.length < 12 && i >= 0 && i < h.length(); i += d) { const e = h.getEntryAtIndex(i); l.push({ label: isNewtab(e.url) ? T('تبويب جديد', 'New tab') : (e.title || e.url).slice(0, 80), click: () => { if (!wc.isDestroyed()) h.goToIndex(i); } }); }
       if (l.length) host.menus.popup(w, [...l, null, { label: T('كل السجل', 'Show full history'), keys: 'Ctrl+H', click: () => DO.history(w) }], { x: +x, y: +y }, wc);
     },
     // the page before (-1), after (1), or this one (0) once more, in a tab behind this one
@@ -108,7 +109,7 @@ module.exports = host => {
       const at = a && a.tab && w.tab(a.tab); if (at) w.activate(at.id);
       if (a && a.newWindow) { const to = host.toUrl(a.text); if (to) host.newWindow({ url: to, like: w }); } else host.navigate(w, a && a.text, a && a.newTab);
     },
-    address: w => w.focusAddress(), focusPage: (w, t, wc) => wc && wc.focus(), giveBack: (w, t, wc) => { if (wc && !is.newtab(t.url) && w.ui.webContents.isFocused()) wc.focus(); },
+    address: w => w.focusAddress(), focusPage: (w, t, wc) => wc && wc.focus(), giveBack: (w, t, wc) => { if (wc && !isNewtab(t.url) && w.ui.webContents.isFocused()) wc.focus(); },
     pane: (w, t, wc) => (w.ui.webContents.isFocused() ? wc && wc.focus() : w.focusAddress()),
     bar: (w, t, wc, what) => say(w, what === 'tabs' ? 'tab-search' : 'bar', what),
     find: w => say(w, 'find-open'),
@@ -121,8 +122,8 @@ module.exports = host => {
       const id = host.bookmarks.folder(title, l.map(t => ({ title: t.title || t.url, url: t.url })));
       w.note.say(T(`انحفظت ${l.length} في مجلد «${title}»`, `${l.length} saved in the folder "${title}"`), { id });
     },
-    bookmarks: w => w.createTab(), history: w => show(w, is.history, url.history), downloads: w => show(w, is.downloads, url.downloads), tasks: w => show(w, is.tasks, url.tasks),
-    passwords: w => show(w, is.passwords, url.passwords), settings: w => show(w, is.settings, url.settings), store: w => show(w, u => String(u).startsWith(url.store), url.store),
+    bookmarks: w => w.createTab(), history: own('history'), downloads: own('downloads'), tasks: own('tasks'), passwords: own('passwords'), settings: own('settings'),
+    store: w => show(w, x => String(x.url).startsWith(url.store), url.store),
     print: (w, t, wc) => wc && wc.print({}, () => {}), save, open,
     source: (w, t) => { if (web(t)) w.createTab('view-source:' + t.url, { after: t.id }); },
     pip: (w, t, wc) => { if (wc && web(t)) host.pip(wc); }, translate: w => host.translate(w), mute: (w, t, wc, id) => { const x = w.tab(id); if (x) host.mute(x); },
@@ -164,6 +165,6 @@ module.exports = host => {
     const { win } = w, wc = win.webContents;
     win.autoHideMenuBar = false; win.setMenu(menuOf(() => w, SMALL)); win.setMenuBarVisibility(false); wheel(wc, () => w);
   }
-  return { run, key, keys, wheel, small, show };
+  return { run, key, keys, wheel, small };
 };
 module.exports.nameOf = nameOf; module.exports.KEYS = KEYS;
