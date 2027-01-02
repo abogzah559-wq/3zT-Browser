@@ -12,7 +12,7 @@ const dlDone = r => (r.exists === false ? L('الملف انحذف أو انتق
 /* one that stands still: why, and what can be done with it ('page': it came from a form, only its page can send that again) */
 const dlWhy = r => (r.state === 'cancelled' ? L('انلغى', 'Cancelled') : r.error === 'proxy' ? L('ما يكمل مع هذا البروكسي، يبدأ من الصفر', 'Cannot resume with this proxy, start over')
   : r.torn ? L('ما فيه مساحة كافية، أو القرص رفض الكتابة', 'Not enough room, or the disk refused')
-  : /not the file|status=4|not-found|control file|Authoriz/.test(r.error) ? L('الموقع ما يعطيه الحين، جرّب بعدين', 'The website does not give it now, try later') : L('توقف التنزيل', 'Download stopped'));
+  : /not the file|Response: 0-\d{1,5}\/|status=4|not-found|control file|Authoriz/.test(r.error) ? L('الموقع ما يعطيه الحين، جرّب بعدين', 'The website does not give it now, try later') : L('توقف التنزيل', 'Download stopped'));
 const dlNext = r => (r.posted ? (r.page ? 'page' : '') : r.state === 'interrupted' && r.canResume !== false && r.received ? 'resume' : 'retry');
 const DL_SAY = { page: () => L('فتح صفحته', 'Open its page'), resume: () => L('استئناف', 'Resume'), retry: () => L('إعادة المحاولة', 'Retry') };
 /* `html` is drawn only when it is another one: a button that is pressed must not be taken away under the mouse. What changes all

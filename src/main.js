@@ -1212,9 +1212,8 @@ function setupDownloadIpc() {
     return u;
   };
   ipcMain.handle('dl:session', async e => {
-    if (!uiWin(e) || !dl) return [];
-    const part = uiWin(e).private ? uiWin(e).partition : null;
-    return Promise.all(dl.sessionList().filter(r => samePart(r, part)).slice(0, 30).map(async r => ({
+    const w = uiWin(e); if (!w || !dl) return [];
+    return Promise.all(dl.sessionList().filter(r => samePart(r, w.partition)).slice(0, 30).map(async r => ({
       id: r.id, name: r.name, state: r.state, paused: !!r.paused, received: r.received || 0, total: r.total || 0, speed: r.speed || 0,
       canResume: r.canResume !== false, error: r.error, torn: r.torn, posted: r.posted, page: !!r.page, exists: r.state === 'completed' && r.path ? fs.existsSync(r.path) : true, icon: await fileIcon(r)
     })));

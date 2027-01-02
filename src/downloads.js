@@ -19,10 +19,10 @@ const { pickName } = require('./dlnames');
    not gone on with (such a file would end "complete", with holes in it). Its numbers: 9 no room, 17 could not write */
 const UNWRITTEN = (code, text) => /^(9|17)$/.test(code) || /disk cache flush|write into the file|disk space/i.test(text);
 /* the site does not give the file at this address (any more): signed addresses end after a while */
-const REFUSED = (code, text) => /^(3|24)$/.test(code) || /status=4(0[134]|10)/.test(text);
+const REFUSED = (code, text) => /^(3|4|24)$/.test(code) || /status=4(0[134]|10)/.test(text);
 /* Google Drive counts what is asked for: how big a big file is is asked there without asking for the file, unless that was refused */
 const asksSize = rec => !rec.whole && Math.max(rec.total, rec.received) >= 256 << 20 && /^https?:\/\/drive\.usercontent\./.test(rec.ariaUrl);
-const sizeRefused = (rec, s) => asksSize(rec) && !+s.totalLength && /^(3|2[24])$/.test(s.errorCode) && (rec.whole = true);
+const sizeRefused = (rec, s) => asksSize(rec) && !+s.totalLength && /^(3|4|2[249])$/.test(s.errorCode) && (rec.whole = true);
 /* aria2 goes on in the file that is there */
 const AS_IT_IS = { 'allow-overwrite': 'false', continue: 'true' };
 /* what a site is told of the page a download came from, as Chromium does (another site only the page's site) */
@@ -343,7 +343,7 @@ class DownloadManager {
       case 'resume':
         if (gid) { clearTimeout(this.resting); try { await this.aria.call('unpause', gid); rec.paused = false; this.ariaWatch(); } catch (e) { this.ariaRest(); } }
         else if (begins) rec.paused = false;
-        else if (rec.state === 'interrupted' || rec.paused) { rec.asked = rec.got = -1; await this.ariaRestart(rec, ses); }
+        else if (rec.state === 'interrupted' || rec.paused) { rec.asked = rec.got = -1; rec.whole = false; await this.ariaRestart(rec, ses); }
         break;
       case 'cancel': case 'remove':
         if (gid) { this.ariaLive.delete(rec.id); await this.ariaDrop(gid, rec); }
@@ -407,7 +407,7 @@ class DownloadManager {
     if (rec.hint) this.names.set(url, rec.hint); this.ask(url, ses);
   }
   /* it is not: the link itself leads to one that works (handle() goes on from there) */
-  askFirst(rec, ses) { rec.state = 'progressing'; this.renews.set(firstOf(rec), rec); this.ask(firstOf(rec), ses); }
+  askFirst(rec, ses) { rec.state = 'progressing'; rec.whole = false; this.renews.set(firstOf(rec), rec); this.ask(firstOf(rec), ses); }
   // continue a download of Chromium's that stopped before the browser was closed (renewed: its address is a new one)
   async resumeLater(rec, ses, renewed) {
     if (rec.inOrder && rec.part && fs.existsSync(rec.part)) try {
