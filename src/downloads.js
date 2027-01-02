@@ -348,7 +348,7 @@ class DownloadManager {
         break;
       case 'retry': if (!gid) this.again(rec, ses); break;
     }
-    if (begins && begins.now && !rec.paused) begins.now();   // (it waits no longer for its next turn)
+    if (begins && begins.now && cmd !== 'pause') begins.now();   // (it waits no longer for its next turn)
     this.store.save();
     this.notify(rec, 'refresh');
     return true;
