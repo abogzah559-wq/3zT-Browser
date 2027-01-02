@@ -15,8 +15,9 @@ const { DownloadManager } = require('../src/downloads.js'), { Aria2 } = require(
 const sleep = ms => new Promise(r => setTimeout(r, ms)), until = async (f, ms = 40000) => { const end = Date.now() + ms; for (;;) { const v = await f(); if (v || Date.now() > end) return v; await sleep(50); } };
 
 /* the server: what is behind each address is written beside it */
-const MB = 1 << 20, FILE = crypto.randomBytes(24 * MB), same = f => { try { return fs.readFileSync(f).equals(FILE); } catch (e) { return false; } };
-let open = 0, most = 0, sent = 0, refused = 0, through = 0, rate = 0, still = null, sign = 1; const seen = [];
+const MB = 1 << 20, FILE = crypto.randomBytes(24 * MB), BIG = 13 * FILE.length;   // (the big one is the same piece thirteen times, 312 MB: nothing smaller is given out as a big one is)
+const same = f => { try { const all = fs.readFileSync(f); for (let i = 0; i < all.length; i += FILE.length) if (!all.subarray(i, i + FILE.length).equals(FILE)) return false; return all.length > 0; } catch (e) { return false; } };
+let open = 0, most = 0, sent = 0, refused = 0, through = 0, rate = 0, still = null, sign = 1, asked = 0, down = false; const seen = [];
 const site = http.createServer(async (q, r) => {
   const kind = q.url.split(/[/?]/)[1]; seen.push({ kind, cookie: q.headers.cookie, referer: q.headers.referer, range: q.headers.range });
   if (kind === 'moved') { r.writeHead(302, { Location: '/moved2' }); return r.end(); } if (kind === 'moved2') { r.writeHead(307, { Location: '/plain' }); return r.end(); }
@@ -24,12 +25,16 @@ const site = http.createServer(async (q, r) => {
   if (kind === 'get') { r.writeHead(302, { Location: '/signed?' + sign }); return r.end(); }
   if (kind === 'signed' && q.url !== '/signed?' + sign) { r.writeHead(403); return r.end(); }
   if (kind === 'few' && open >= 4) { refused++; r.writeHead(503); return r.end(); }
+  if (kind === 'strict' && open >= 3) { refused++; r.writeHead(403); return r.end(); }
+  if (kind === 'down' && down) return r.destroy();
   open++; most = Math.max(most, open); let gone = false, wake = null; r.on('close', () => { open--; gone = true; if (wake) wake(); });
-  const m = kind !== 'whole' && /^bytes=(\d+)-(\d*)$/.exec(q.headers.range || ''), from = m ? +m[1] : 0, to = m && m[2] ? +m[2] : FILE.length - 1;
-  r.writeHead(m ? 206 : 200, { 'Content-Type': 'application/octet-stream', 'Content-Length': to - from + 1, ...(kind === 'whole' ? {} : { 'Accept-Ranges': 'bytes', ETag: '"one"' }), ...(m ? { 'Content-Range': `bytes ${from}-${to}/${FILE.length}` } : {}) });
+  const size = kind === 'counts' || kind === 'older' ? BIG : FILE.length, m = kind !== 'whole' && /^bytes=(\d+)-(\d*)$/.exec(q.headers.range || ''), from = m ? +m[1] : 0, to = m && m[2] ? +m[2] : size - 1;
+  // (Google Drive counts what is asked for, not what is sent. After that, whoever asks for much gets a page that says so: measured on a real file)
+  if (kind === 'counts' && (asked += to - from + 1) > 8 * size && to - from > 64 * MB) { refused++; r.writeHead(200, { 'Content-Type': 'text/html', 'Content-Length': 2040 }); return r.end('<title>Google Drive - Quota exceeded</title>'.padEnd(2040)); }
+  r.writeHead(m ? 206 : 200, { 'Content-Type': 'application/octet-stream', 'Content-Length': to - from + 1, ...(kind === 'whole' ? {} : { 'Accept-Ranges': 'bytes', ETag: '"one"' }), ...(m ? { 'Content-Range': `bytes ${from}-${to}/${size}` } : {}) });
   for (let i = from, n = 0; i <= to && !gone;) {
     if (still) { r.flushHeaders(); await still; }
-    const part = FILE.subarray(i, Math.min(i + 64 * 1024, to + 1)); i += part.length; n += part.length;
+    const at = i % FILE.length, part = FILE.subarray(at, Math.min(at + 64 * 1024, at + to + 1 - i)); i += part.length; n += part.length;
     if (kind === 'cuts' && n > 3 * MB) return r.destroy();
     await new Promise(y => { wake = y; if (r.write(part)) y(); else r.once('drain', y); }); sent += part.length;
     if (rate) await sleep(part.length / rate * 1000 * Math.max(1, open));
@@ -48,20 +53,20 @@ const manager = () => {
 };
 let dl = manager();
 /* a download Chromium has begun, given to aria2; `kept`: Chromium went on with it. `had`: what Chromium has of it already */
-const give = async (kind, name = kind + '.bin', url = SITE + kind, { chain = [url], had = 0, page = 'http://page.test/' } = {}) => {
+const give = async (kind, name = kind + '.bin', url = SITE + kind, { chain = [url], had = 0, page = 'http://page.test/', total = FILE.length } = {}) => {
   const on = {}; let state = 'progressing', paused = false, save = path.resolve(dir, name), kept = false;
-  const i = { on: (k, f) => { on[k] = f; }, once: (k, f) => { on[k] = f; }, getURL: () => chain.at(-1), getURLChain: () => chain, getFilename: () => path.basename(name), getContentDisposition: () => '', getMimeType: () => '', getTotalBytes: () => FILE.length, getReceivedBytes: () => had, getState: () => state, isPaused: () => paused,
+  const i = { on: (k, f) => { on[k] = f; }, once: (k, f) => { on[k] = f; }, getURL: () => chain.at(-1), getURLChain: () => chain, getFilename: () => path.basename(name), getContentDisposition: () => '', getMimeType: () => '', getTotalBytes: () => total, getReceivedBytes: () => had, getState: () => state, isPaused: () => paused,
     canResume: () => true, getETag: () => '', getLastModifiedTime: () => '', getStartTime: () => 1, setSavePath: v => { save = v; }, getSavePath: () => save, cancel() { state = 'cancelled'; fs.rmSync(save, { force: true }); }, pause() { paused = true; }, resume() { paused = false; kept = true; } };
-  const rec = dl.handle(i); rec.path = save = path.resolve(dir, name); rec.total = FILE.length; if (had) fs.writeFileSync(save, FILE.subarray(0, had)); await dl.handOff(i, rec, { ses, referrer: page }); return Object.assign(() => kept, { rec, id: rec.id });
+  const rec = dl.handle(i); rec.path = save = path.resolve(dir, name); rec.total = total; if (had) fs.writeFileSync(save, FILE.subarray(0, had)); await dl.handOff(i, rec, { ses, referrer: page }); return Object.assign(() => kept, { rec, id: rec.id });
 };
-const ends = (d, ms) => until(() => { const r = dl.get(d.id); return r && r.state !== 'progressing' && r; }, ms), whole = async (d, ms) => { const r = await ends(d, ms); return !!r && r.engine === 'aria2' && r.state === 'completed' && same(r.path) && !fs.existsSync(r.part) && !fs.existsSync(r.part + '.aria2'); };
+const ends = (d, ms) => until(() => { const r = dl.get(d.id); return r && r.state !== 'progressing' && r; }, ms), whole = async (d, ms) => { const r = await ends(d, ms); return !!r && r.engine === 'aria2' && r.state === 'completed' && r.total === fs.statSync(r.path).size && same(r.path) && !fs.existsSync(r.part) && !fs.existsSync(r.part + '.aria2'); };
 const say = d => { const r = dl.get(d.id) || {}; return `${r.engine || 'chromium'}, ${r.state}${r.error ? ', ' + r.error : ''}`; };
 const written = d => { try { return fs.statSync(dl.get(d.id).part + '.aria2').mtimeMs; } catch (e) { return 0; } };   // (when aria2 last wrote down where it is: at once, then every five seconds, later when the disk stands still for a moment)
 /* gone on with after it was cut: what came a second time (what the server had sent when the engine stopped says nothing: some
    of it was still on the way, more the longer the engine stood still) */
 const goOn = async d => {
   const r = dl.get(d.id), was = r && r.state, had = r ? r.received : 0, from = sent; dl.action(d.id, 'resume', ses); await until(() => dl.get(d.id).state === 'progressing', 5000);
-  const fine = await whole(d), twice = (sent - from - (FILE.length - had)) / MB; return { was, fine, twice, how: `${was} at ${(had / MB).toFixed(1)} MB, ${say(d)}, ${twice.toFixed(1)} MB came twice` };
+  const fine = await whole(d), twice = (sent - from - ((r && r.total || FILE.length) - had)) / MB; return { was, fine, twice, how: `${was} at ${(had / MB).toFixed(1)} MB, ${say(d)}, ${twice.toFixed(1)} MB came twice` };
 };
 const alive = pid => { try { process.kill(pid, 0); return true; } catch (e) { return false; } };
 
@@ -71,6 +76,10 @@ d = await give('moved'); ok('a link that leads to another and that one to a thir
 d = await give('whole'); ok('a server that gives only the whole file', await whole(d), say(d));
 d = await give('cuts'); ok('a server that breaks off again and again', await whole(d, 90000), say(d));
 rate = 12 * MB; d = await give('few'); ok('a server that takes four connections and refuses the rest', await whole(d, 90000) && refused > 0, `${say(d)}, ${refused} refused`);
+rate = 0; refused = 0; way = `PROXY 127.0.0.1:${proxy.address().port}`; d = await give('counts', 'counts.bin', 'http://drive.usercontent.google.com/counts', { total: BIG }); ok('a big one from a server that counts what is asked for (Google Drive): no part is asked for twice', await whole(d) && asked < 2.2 * BIG, `${say(d)}, ${(asked / BIG).toFixed(1)} times the file was asked for, ${refused} refused`); way = 'DIRECT';
+rate = 12 * MB; refused = 0; for (let i = 0; i < 6 && !(i && dl.get(d.id).engine === 'aria2'); i++) d = await give('strict', `strict${i}.bin`);   // (refused before it has any of it, the engine gives it back and Chromium goes on: that is not what this is about)
+ok('a server that takes three connections and forbids the rest', await whole(d, 90000) && refused > 0, `${say(d)}, ${refused} refused`);
+d = await give('down'); await until(() => dl.get(d.id).received > 6 * MB); down = true; site.closeAllConnections(); await sleep(14000); { const r = dl.get(d.id), was = r.state, from = sent, had = r.received; down = false; const fine = await whole(d, 60000), twice = (sent - from - FILE.length + had) / MB; ok('the network is gone for a quarter of a minute: it goes on by itself, from there', fine && was === 'progressing' && twice < 9, `${was}, ${say(d)}, ${twice.toFixed(1)} MB came twice`); }
 
 // (on the way the middle one counts: what the server has sent and what has arrived are not the same while the disk is busy. Three times the server stands still, and then they are)
 rate = 4 * MB; most = 0; const far = () => Math.abs(dl.get(d.id).received - (sent - before)) / FILE.length * 100, off = [], stands = []; watch = r => { if (!still && r.id === d.id && r.state === 'progressing' && r.received > 2 * MB) off.push(far()); };
@@ -80,6 +89,9 @@ dl.action(d.id, 'pause', ses); await sleep(1200); const at1 = sent; await sleep(
 
 rate = 2.5 * MB; d = await give('plain', 'killed.bin'); const put = Date.now(); await until(() => written(d) > put + 2000, 15000); await sleep(1500); process.kill(pids.at(-1), 'SIGKILL'); await ends(d);
 let r = await goOn(d); ok('the engine is killed: the download says it stopped, and goes on from there', r.was === 'interrupted' && r.fine && r.twice < 9, r.how);
+// (0.25.2 had parts of 1 MB there too)
+way = `PROXY 127.0.0.1:${proxy.address().port}`; { const now = dl.ariaOptions; dl.ariaOptions = (...a) => { const o = now.apply(dl, a); delete o['piece-length']; return o; }; rate = 50 * MB; d = await give('older', 'older.bin', 'http://drive.usercontent.google.com/older', { total: BIG }); const put2 = Date.now(); await until(() => written(d) > put2 + 2000, 15000); await sleep(500); process.kill(pids.at(-1), 'SIGKILL'); await ends(d); dl.ariaOptions = now; rate = 0; }
+r = await goOn(d); ok('left half way by an older version, with parts of another size: it goes on from there', r.was === 'interrupted' && r.fine && r.twice < 100, r.how); way = 'DIRECT'; rate = 2.5 * MB;
 
 // (three times: the disk of a test machine stands still for a second or two now and then, and the engine waits for it)
 const took = [], went = []; let left = false; rate = 6 * MB;

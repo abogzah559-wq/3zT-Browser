@@ -260,6 +260,8 @@ delete it.
   that refuse a second request — simply continue in Chromium. aria2 runs hidden, only while it has work,
   listens on `127.0.0.1` behind a random secret, and closes with the browser after saving its progress.
   Smaller files are downloaded by Chromium.
+  One of these that breaks off (the network was gone, the website ended it) goes on by itself from its place, and is tried
+  again for two minutes as long as nothing more of it comes.
 - Toolbar list for the current session and a downloads page (`3zt://downloads`, `Ctrl+J`) with history
   and search.
 - Drag a finished file onto a website, the desktop or a folder.

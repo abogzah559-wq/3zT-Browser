@@ -192,9 +192,11 @@ class DownloadManager {
       dir: path.dirname(part), out: path.basename(part), header, 'user-agent': rec.ua || '', ...(proxy ? { 'all-proxy': proxy } : {}),
       split: '16', 'max-connection-per-server': '16', 'min-split-size': '1M',
       // big ones: every part right after the last one that was begun, so no connection runs out of work early (measured on
-      // seven networks: up to 39% less time, where the line leaves room for it)
-      ...(rec.total >= 256 << 20 ? { 'min-split-size': '4M', 'stream-piece-selector': 'inorder' } : {}),
-      'allow-overwrite': 'true', 'auto-file-renaming': 'false', 'max-tries': '5', 'retry-wait': '2',
+      // seven networks: up to 39% less time, where the line leaves room for it). Each is asked for up to the end of the file,
+      // 45 times the file in all. Google counts that, and gives nothing more for a day: there each is asked for by its length
+      ...(rec.total >= 256 << 20 ? { 'min-split-size': '4M', 'stream-piece-selector': 'inorder',
+        ...(/^https?:\/\/[^/]+\.google\w*\.com\//.test(rec.ariaUrl) ? { 'piece-length': '4M', 'enable-http-pipelining': 'true' } : {}) } : {}),
+      'allow-piece-length-change': 'true', 'allow-overwrite': 'true', 'auto-file-renaming': 'false', 'max-tries': '5', 'retry-wait': '2',
       'connect-timeout': '15', timeout: '30', 'max-file-not-found': '2'
     };
   }
@@ -254,10 +256,11 @@ class DownloadManager {
     if (rec.part) for (const f of [rec.part, rec.part + '.aria2']) { try { fs.unlinkSync(f); } catch (e) {} }
   }
   // continue an aria2 download (after a restart or a broken connection): its .aria2 file says what is left
-  async ariaRestart(rec, ses) {
+  async ariaRestart(rec, ses, wait = 0) {
     Object.assign(rec, { state: 'progressing', paused: false, error: '', torn: rec.torn || UNWRITTEN(0, rec.error) });
-    const own = { id: rec.id, part: rec.part }, stopped = () => rec.state !== 'progressing' || !this.get(rec.id); this.beginning.add(own);
+    const own = { id: rec.id, part: rec.part, rec }, stopped = () => rec.state !== 'progressing' || !this.get(rec.id); this.beginning.add(own);
     try {
+      if (wait) await new Promise(r => { own.now = r; setTimeout(r, wait); });
       const proxy = await this.wayOut(ses, rec.ariaUrl || rec.url); if (stopped()) return this.dropPart(rec);
       if (proxy === null) throw new Error('proxy');   // (begun without it: what is there stays, and the list says that only "Retry" gets it through this proxy, from the start)
       await this.aria.start();
@@ -288,8 +291,10 @@ class DownloadManager {
             continue;
           }
           if (!this.ariaLive.has(id)) continue;   // cancelled while aria2 was answering
-          rec.total = +s.totalLength || rec.total; rec.received = +s.completedLength || rec.received;   // (0: it ended before it had read what is there)
+          rec.total ||= +s.totalLength; rec.received = +s.completedLength || rec.received;   // (0: it ended before it had read what is there)
           rec.paused = s.status === 'paused'; rec.speed = rec.paused ? 0 : +s.downloadSpeed;
+          // (a page that says why there is no file, in its place: it came whole, and is not it)
+          if (s.status === 'complete' && +s.totalLength !== rec.total) { s.status = 'error'; s.errorMessage = 'not the file'; this.dropPart(rec); rec.received = 0; }
           if (s.status === 'complete') {
             // Chromium deletes its own copy by name, a moment after it was stopped: the file gets the name after that (over: the copy is beside it)
             const used = this.running(rec.path, id) || (!rec.over && fs.existsSync(rec.path)); if (used && leaving > Date.now()) continue;
@@ -310,6 +315,8 @@ class DownloadManager {
             const why = s.errorMessage || '', first = firstOf(rec);
             if (s.status === 'removed') { /* asked for */ }
             else if (REFUSED(s.errorCode, why) && first !== rec.ariaUrl && rec.asked !== rec.received && this.get(id)) { rec.asked = rec.received; this.askFirst(rec, x.ses); }   // (once, unless more of it came since)
+            // the network was gone, or the site wants to see the cookies of now: from its place, for two minutes or as long as more of it comes
+            else if (this.get(id) && !UNWRITTEN(s.errorCode, why) && (rec.tries = rec.received > (rec.got ?? -1) ? 0 : rec.tries + 1) < (REFUSED(s.errorCode, why) ? 1 : 7)) { rec.got = Math.max(rec.got ?? 0, rec.received); this.ariaRestart(rec, x.ses, 1000 << rec.tries); }
             else {
               Object.assign(rec, { canResume: true, error: why, torn: UNWRITTEN(s.errorCode, why) });
               if (rec.torn) { this.dropPart(rec); rec.received = 0; }   // (at once: the list may not fit on that disk either)
@@ -324,13 +331,13 @@ class DownloadManager {
     }, 700);
   }
   async ariaAction(rec, cmd, ses) {
-    const gid = (this.ariaLive.get(rec.id) || {}).gid, begins = [...this.beginning].some(x => x.id === rec.id);
+    const gid = (this.ariaLive.get(rec.id) || {}).gid, begins = [...this.beginning].find(x => x.id === rec.id);
     switch (cmd) {
-      case 'pause': if (!gid) rec.paused = begins; else { try { await this.aria.call('forcePause', gid); rec.paused = true; rec.speed = 0; } catch (e) {} } break;
+      case 'pause': if (!gid) rec.paused = !!begins; else { try { await this.aria.call('forcePause', gid); rec.paused = true; rec.speed = 0; } catch (e) {} } break;
       case 'resume':
         if (gid) { clearTimeout(this.resting); try { await this.aria.call('unpause', gid); rec.paused = false; this.ariaWatch(); } catch (e) { this.ariaRest(); } }
-        else if (begins) rec.paused = false;
-        else if (rec.state === 'interrupted' || rec.paused) { rec.asked = -1; await this.ariaRestart(rec, ses); }
+        else if (begins) { rec.paused = false; if (begins.now) begins.now(); }
+        else if (rec.state === 'interrupted' || rec.paused) { rec.asked = rec.got = -1; await this.ariaRestart(rec, ses); }
         break;
       case 'cancel': case 'remove':
         if (gid) { this.ariaLive.delete(rec.id); await this.ariaDrop(gid, rec); }
@@ -424,7 +431,7 @@ class DownloadManager {
   /* can Chromium go on with it after a restart? That takes an address, the length, and what shows that it is the same file still */
   lasts(r) { return !r.over && !r.posted && !r.once && r.total > 0 && !!(r.etag || r.lastModified) && /^https?:/i.test(r.url); }
   /* what would be lost if the browser closed now: that, and all of a private window */
-  loses() { return [...this.live.values(), ...this.ariaLive.values()].map(x => x.rec).filter(r => r.path && r.state === 'progressing' && (r.partition || (r.engine !== 'aria2' && !this.lasts(r)))); }
+  loses() { return [...this.live.values(), ...this.ariaLive.values(), ...this.beginning].map(x => x.rec).filter(r => r && r.path && r.state === 'progressing' && (r.partition || (r.engine !== 'aria2' && !this.lasts(r)))); }
   /* the browser closes, and Chromium deletes its unfinished files: what can go on later stays beside them, under a second name */
   keepHalves() {
     for (const [id, { item, rec }] of this.live) {
@@ -453,7 +460,7 @@ class DownloadManager {
   forgetPartition(part) {
     const gone = new Set(this.store.data.filter(r => r.partition === part).map(r => r.id));
     if (!gone.size) return;
-    for (const r of this.store.data) if (gone.has(r.id) && r.engine === 'aria2' && r.paused && this.going(r)) this.ariaAction(r, 'cancel');   // (nothing can continue a paused one now)
+    for (const r of this.store.data) if (gone.has(r.id) && r.engine === 'aria2' && (r.paused || !this.ariaLive.has(r.id)) && this.going(r)) this.ariaAction(r, 'cancel');   // (nothing can continue one that is paused or waits for the network now)
     this.keep(r => !gone.has(r.id));
     this.session = this.session.filter(id => !gone.has(id));
   }
