@@ -194,7 +194,7 @@ class DownloadManager {
       // big ones: every part right after the last one that was begun, so no connection runs out of work early (measured on
       // seven networks: up to 39% less time, where the line leaves room for it). Each is asked for up to the end of the file,
       // 45 times the file in all. Google counts that, and gives nothing more for a day: there each is asked for by its length
-      ...(rec.total >= 256 << 20 ? { 'min-split-size': '4M', 'stream-piece-selector': 'inorder',
+      ...(Math.max(rec.total, rec.received) >= 256 << 20 ? { 'min-split-size': '4M', 'stream-piece-selector': 'inorder',
         ...(/^https?:\/\/[^/]+\.google\w*\.com\//.test(rec.ariaUrl) ? { 'piece-length': '4M', 'enable-http-pipelining': 'true' } : {}) } : {}),
       'allow-piece-length-change': 'true', 'allow-overwrite': 'true', 'auto-file-renaming': 'false', 'max-tries': '5', 'retry-wait': '2',
       'connect-timeout': '15', timeout: '30', 'max-file-not-found': '2'
@@ -291,10 +291,11 @@ class DownloadManager {
             continue;
           }
           if (!this.ariaLive.has(id)) continue;   // cancelled while aria2 was answering
-          rec.total ||= +s.totalLength; rec.received = +s.completedLength || rec.received;   // (0: it ended before it had read what is there)
+          // what came is a page that says why there is no file. Come whole it stands in the place of the file: that ends it
+          if (+s.totalLength && s.totalLength * 10 < Math.max(rec.total, rec.received)) {
+            s.errorMessage = 'not the file'; if (s.status === 'complete') { s.status = 'error'; this.dropPart(rec); rec.received = 0; rec.got = rec.tries = rec.total; }
+          } else { rec.total = +s.totalLength || rec.total; rec.received = +s.completedLength || rec.received; }   // (0: it ended before it had read what is there)
           rec.paused = s.status === 'paused'; rec.speed = rec.paused ? 0 : +s.downloadSpeed;
-          // (a page that says why there is no file, in its place, or another file by now: not tried again by itself)
-          if (s.status === 'complete' && +s.totalLength !== rec.total) { s.status = 'error'; s.errorMessage = 'not the file'; this.dropPart(rec); rec.received = 0; rec.got = rec.tries = rec.total; }
           if (s.status === 'complete') {
             // Chromium deletes its own copy by name, a moment after it was stopped: the file gets the name after that (over: the copy is beside it)
             const used = this.running(rec.path, id) || (!rec.over && fs.existsSync(rec.path)); if (used && leaving > Date.now()) continue;
@@ -336,7 +337,7 @@ class DownloadManager {
       case 'pause': if (!gid) rec.paused = !!begins; else { try { await this.aria.call('forcePause', gid); rec.paused = true; rec.speed = 0; } catch (e) {} } break;
       case 'resume':
         if (gid) { clearTimeout(this.resting); try { await this.aria.call('unpause', gid); rec.paused = false; this.ariaWatch(); } catch (e) { this.ariaRest(); } }
-        else if (begins) { rec.paused = false; if (begins.now) begins.now(); }
+        else if (begins) rec.paused = false;
         else if (rec.state === 'interrupted' || rec.paused) { rec.asked = rec.got = -1; await this.ariaRestart(rec, ses); }
         break;
       case 'cancel': case 'remove':
@@ -347,6 +348,7 @@ class DownloadManager {
         break;
       case 'retry': if (!gid) this.again(rec, ses); break;
     }
+    if (begins && begins.now && !rec.paused) begins.now();   // (it waits no longer for its next turn)
     this.store.save();
     this.notify(rec, 'refresh');
     return true;

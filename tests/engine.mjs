@@ -17,7 +17,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms)), until = async (f, ms = 
 /* the server: what is behind each address is written beside it */
 const MB = 1 << 20, FILE = crypto.randomBytes(24 * MB), BIG = 13 * FILE.length;   // (the big one is the same piece thirteen times, 312 MB: nothing smaller is given out as a big one is)
 const same = f => { try { const all = fs.readFileSync(f); for (let i = 0; i < all.length; i += FILE.length) if (!all.subarray(i, i + FILE.length).equals(FILE)) return false; return all.length > 0; } catch (e) { return false; } };
-let open = 0, most = 0, sent = 0, refused = 0, through = 0, rate = 0, still = null, sign = 1, asked = 0, down = false; const seen = [];
+let open = 0, most = 0, sent = 0, refused = 0, through = 0, rate = 0, still = null, sign = 1, asked = 0, down = false, over = false; const seen = [];
 const site = http.createServer(async (q, r) => {
   const kind = q.url.split(/[/?]/)[1]; seen.push({ kind, cookie: q.headers.cookie, referer: q.headers.referer, range: q.headers.range });
   if (kind === 'moved') { r.writeHead(302, { Location: '/moved2' }); return r.end(); } if (kind === 'moved2') { r.writeHead(307, { Location: '/plain' }); return r.end(); }
@@ -30,7 +30,7 @@ const site = http.createServer(async (q, r) => {
   open++; most = Math.max(most, open); let gone = false, wake = null; r.on('close', () => { open--; gone = true; if (wake) wake(); });
   const size = kind === 'counts' || kind === 'older' ? BIG : FILE.length, m = kind !== 'whole' && /^bytes=(\d+)-(\d*)$/.exec(q.headers.range || ''), from = m ? +m[1] : 0, to = m && m[2] ? +m[2] : size - 1;
   // (Google Drive counts what is asked for, not what is sent. After that, whoever asks for much gets a page that says so: measured on a real file)
-  if (kind === 'counts' && (asked += to - from + 1) > 8 * size && to - from > 64 * MB) { refused++; r.writeHead(200, { 'Content-Type': 'text/html', 'Content-Length': 2040 }); return r.end('<title>Google Drive - Quota exceeded</title>'.padEnd(2040)); }
+  if (kind === 'older' && over || kind === 'counts' && (asked += to - from + 1) > 8 * size && to - from > 64 * MB) { refused++; r.writeHead(200, { 'Content-Type': 'text/html', 'Content-Length': 2040 }); return r.end('<title>Google Drive - Quota exceeded</title>'.padEnd(2040)); }
   r.writeHead(m ? 206 : 200, { 'Content-Type': 'application/octet-stream', 'Content-Length': to - from + 1, ...(kind === 'whole' ? {} : { 'Accept-Ranges': 'bytes', ETag: '"one"' }), ...(m ? { 'Content-Range': `bytes ${from}-${to}/${size}` } : {}) });
   for (let i = from, n = 0; i <= to && !gone;) {
     if (still) { r.flushHeaders(); await still; }
@@ -91,7 +91,13 @@ rate = 2.5 * MB; d = await give('plain', 'killed.bin'); const put = Date.now(); 
 let r = await goOn(d); ok('the engine is killed: the download says it stopped, and goes on from there', r.was === 'interrupted' && r.fine && r.twice < 9, r.how);
 // (0.25.2 had parts of 1 MB there too)
 way = `PROXY 127.0.0.1:${proxy.address().port}`; { const now = dl.ariaOptions; dl.ariaOptions = (...a) => { const o = now.apply(dl, a); delete o['piece-length']; return o; }; rate = 30 * MB; d = await give('older', 'older.bin', 'http://drive.usercontent.google.com/older', { total: BIG }); const put2 = Date.now(); await until(() => written(d) > put2 + 2000, 15000); await sleep(500); process.kill(pids.at(-1), 'SIGKILL'); await ends(d); dl.ariaOptions = now; rate = 0; }
-r = await goOn(d); ok('left half way by an older version, with parts of another size: it goes on from there', r.was === 'interrupted' && r.fine && r.twice < 100, r.how); way = 'DIRECT'; rate = 2.5 * MB;
+r = await goOn(d); ok('left half way by an older version, with parts of another size: it goes on from there', r.was === 'interrupted' && r.fine && r.twice < 100, r.how);
+// Google gives only its page by then; the list of 0.25.2 has the size of that page for the file's; and the day after all of it comes
+{ rate = 30 * MB; d = await give('older', 'refused.bin', 'http://drive.usercontent.google.com/older', { total: BIG }); const t = Date.now(), x = dl.get(d.id); await until(() => written(d) > t + 2000, 15000); await sleep(500); over = true; site.closeAllConnections();
+  const last = () => { x.tries = 6; x.got = BIG; return ends(d, 40000); }; await last(); dl.action(d.id, 'resume', ses); const e = await last(), had = x.received;   // (its last try, and that of "Resume")
+  ok('only a page that says "Quota exceeded" comes: what is there stays, and the list knows why', !!e && e.state === 'interrupted' && x.error === 'not the file' && x.total === BIG && had > 20 * MB && fs.existsSync(x.part), `${x.state}, ${x.error}, ${(had / MB).toFixed(1)} of ${(x.total / MB).toFixed(1)} MB`);
+  over = false; rate = 0; x.total = 2040; r = await goOn(d); ok('the day after it goes on from there, whatever size the list had', r.fine && dl.get(d.id).total === BIG && r.twice - (BIG - 2040) / MB < 100, `${dl.get(d.id).state}, ${dl.get(d.id).total / MB} MB`); }
+way = 'DIRECT'; rate = 2.5 * MB;
 
 // (three times: the disk of a test machine stands still for a second or two now and then, and the engine waits for it)
 const took = [], went = []; let left = false; rate = 6 * MB;

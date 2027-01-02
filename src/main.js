@@ -65,8 +65,7 @@ if (early.hwAccel !== false) {
 /* a plain Chrome user agent (no "Electron/x" token) so sites treat us like Chrome */
 (() => {
   const major = (process.versions.chrome || '140').split('.')[0];
-  const plat = process.platform === 'win32' ? 'Windows NT 10.0; Win64; x64'
-    : process.platform === 'darwin' ? 'Macintosh; Intel Mac OS X 10_15_7' : 'X11; Linux x86_64';
+  const plat = process.platform === 'win32' ? 'Windows NT 10.0; Win64; x64' : 'X11; Linux x86_64';
   app.userAgentFallback = `Mozilla/5.0 (${plat}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`;
 })();
 

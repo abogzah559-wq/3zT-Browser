@@ -119,7 +119,7 @@ function darkMode(state, tell) {
   document.addEventListener('DOMContentLoaded', () => {
     check(); watch(document.documentElement); watch(document.body);
     // (a layer over all of it goes)
-    const layers = new MutationObserver(() => { if (rule === 'native') soon(250); }), body = document.body; if (body) for (const el of [body, ...body.children].slice(0, 9)) layers.observe(el, { childList: true });
+    const layers = new MutationObserver(() => { if (rule === 'native') soon(250); }), body = document.body; if (body) for (const el of [body, ...body.children].slice(0, 9)) layers.observe(el, { childList: true }); setTimeout(() => layers.disconnect(), 30000);
   }, { once: true });
   addEventListener('load', () => { soon(0); for (const s of [1, 3, 7, 15, 28]) setTimeout(soon, s * 1000, 0); }, { once: true });   // (an app's first picture can be dark, and what comes after it white)
   document.addEventListener('visibilitychange', () => soon(0));

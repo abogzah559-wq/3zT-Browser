@@ -14,7 +14,6 @@ const { normUrl, hostOf } = require('./urls');
 
 function chromeBase(app) {
   if (process.platform === 'win32') return path.join(process.env.LOCALAPPDATA || '', 'Google', 'Chrome', 'User Data');
-  if (process.platform === 'darwin') return path.join(app.getPath('home'), 'Library/Application Support/Google/Chrome');
   return path.join(app.getPath('home'), '.config/google-chrome');
 }
 /* profiles, most likely first: the one Chrome used last, then Default, then the rest */
