@@ -267,6 +267,7 @@ const AR_NAME = 'ملف عربي.zip';
 const BIG = Buffer.alloc(3 * 1024 * 1024); for (let i = 0; i < BIG.length; i += 4) BIG.writeUInt32LE(i ^ 0x3c3c3c3c, i);
 // big files (aria2): different bytes everywhere, so a part written in the wrong place shows
 const HUGE = Buffer.alloc(12 * 1024 * 1024); for (let i = 0; i < HUGE.length; i += 4) HUGE.writeUInt32LE(i, i);
+const ends = [];
 const SLOWBIG = Buffer.alloc(24 * 1024 * 1024); for (let i = 0; i < SLOWBIG.length; i += 4) SLOWBIG.writeUInt32LE(i ^ 0x5a5a5a5a, i);
 // sends `buf` (from `from`) in pieces, `rate` bytes a second, honouring Range
 function trickle(q, r, buf, name, rate, every = 20) {
@@ -324,6 +325,8 @@ window.bigPost = (to = '/bigpost') => { const f = document.createElement('form')
       dlHits[u.pathname] = (dlHits[u.pathname] || 0) + 1;
       if (u.pathname === '/big') return trickle(q, r, HUGE, 'big.bin', 3 * 1024 * 1024);
       if (u.pathname === '/bigslow') return trickle(q, r, SLOWBIG, 'bigslow.bin', 1024 * 1024);
+      // (given for a while, and then no more)
+      if (u.pathname === '/ends') { if (ends.over) { r.writeHead(404); return r.end(); } ends.push(r); return trickle(q, r, SLOWBIG, 'ends.bin', 1024 * 1024); }
       if (u.pathname === '/twice') return trickle(q, r, SLOWBIG, 'twice.bin', 512 * 1024);
       if (u.pathname === '/hers') return trickle(q, r, BIG, 'hers.bin', 0);
       if (u.pathname === '/link') { r.writeHead(302, { Location: '/smallslow?sign=' + dlSign }); return r.end(); }
@@ -414,6 +417,12 @@ async function downloads() {
       await sleep(800);
       ok('cancelling an aria2 download removes its partial files', !!c && !!bs.part && !fs.existsSync(bs.part) && !fs.existsSync(bs.part + '.aria2'), c ? bs.part : `not cancelled: ${JSON.stringify(await full(bs.id))}`.slice(0, 400));
     } else { ok('pausing and resuming an aria2 download', false, pr); ok('cancelling an aria2 download removes its partial files', false, pr); }
+    // the website gives no more of it half way: both lists say that it is the website, and not only that it stopped
+    await page.ev(`bigDl('/ends'), 1`, true);
+    const gives = await poll(async () => { const x = (await list()).find(y => y.name === 'ends.bin'), f = x && await full(x.id); return f && f.engine === 'aria2' && f.received > 1e6 ? f : null; }, 30000); ends.over = true; for (const r of ends) r.destroy();
+    { const no = gives && await poll(async () => { const f = await full(gives.id); return f.state === 'interrupted' ? f : null; }, 60000), tb = await toolbar(); await tb.ev(`$('dlBtn').click(), 1`);
+      const says = where => `(document.querySelector('${where} :is(.st, .ds)') || {}).textContent || ''`, here = no && await poll(() => tb.val(says(`.dli[data-dlid="${no.id}"]`)), 5000), there = no && await dp.val(says(`.it[data-id="${no.id}"]`)), why = /الموقع ما يعطيه|does not give it/;
+      ok('a website that gives no more of a file half way: both lists say so, and what came stays', !!no && why.test(here) && why.test(there) && fs.existsSync(no.part), JSON.stringify([here, there, no && no.error])); await tb.ev('closeDrop(), 1'); tb.close(); if (no) await dp.ev(`tzt.dlAct(${JSON.stringify(no.id)}, 'remove')`); }
     // the same name again while aria2 still has the first one (its file is not on disk yet, only the part beside it)
     await page.ev(`bigDl('/twice'), 1`, true);
     const one = await poll(async () => { const x = (await list()).find(y => y.name === 'twice.bin'), f = x && await full(x.id); return f && f.engine === 'aria2' && f.received > 0 ? f : null; }, 30000);

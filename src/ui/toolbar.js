@@ -567,7 +567,7 @@ async function fillMenu(kind, d) {
       } else {
         st = dlWhy(x); const next = dlNext(x);
         // (going on or starting over is asked on the page of the downloads: one of them deletes what is there)
-        acts = x.error ? `<button class="ab" data-a="downloads" title="${L('كل التنزيلات', 'All downloads')}">${ICO.retry}</button>` : next && `<button class="ab" data-dla="${next}" title="${DL_SAY[next === 'page' ? next : 'retry']()}">${next === 'page' ? ICO.globe : ICO.retry}</button>`;
+        acts = x.error === 'proxy' ? `<button class="ab" data-a="downloads" title="${L('كل التنزيلات', 'All downloads')}">${ICO.retry}</button>` : next && `<button class="ab" data-dla="${next}" title="${DL_SAY[next === 'page' ? next : 'retry']()}">${next === 'page' ? ICO.globe : ICO.retry}</button>`;
       }
       const openable = x.state === 'completed' && x.exists; now.push([st, x.total ? Math.min(1, x.received / x.total) : 0]);
       h += `<div ${openable ? 'tabindex="-1" ' : ''}class="mi dli${openable ? ' ok' : ''}${x.state === 'completed' && !x.exists ? ' gone' : ''}" data-dlid="${esc(x.id)}"${openable ? ` draggable="true" title="${L('اضغط للفتح، أو اسحبه إلى موقع أو مجلد', 'Click to open, or drag it onto a website or a folder')}"` : ''}>

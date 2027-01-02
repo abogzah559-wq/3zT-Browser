@@ -20,6 +20,9 @@ const { pickName } = require('./dlnames');
 const UNWRITTEN = (code, text) => /^(9|17)$/.test(code) || /disk cache flush|write into the file|disk space/i.test(text);
 /* the site does not give the file at this address (any more): signed addresses end after a while */
 const REFUSED = (code, text) => /^(3|24)$/.test(code) || /status=4(0[134]|10)/.test(text);
+/* Google Drive counts what is asked for: how big a big file is is asked there without asking for the file, unless that was refused */
+const asksSize = rec => !rec.whole && Math.max(rec.total, rec.received) >= 256 << 20 && /^https?:\/\/drive\.usercontent\./.test(rec.ariaUrl);
+const sizeRefused = (rec, s) => asksSize(rec) && !+s.totalLength && /^(3|2[24])$/.test(s.errorCode) && (rec.whole = true);
 /* aria2 goes on in the file that is there */
 const AS_IT_IS = { 'allow-overwrite': 'false', continue: 'true' };
 /* what a site is told of the page a download came from, as Chromium does (another site only the page's site) */
@@ -195,7 +198,7 @@ class DownloadManager {
       // seven networks: up to 39% less time, where the line leaves room for it). Each is asked for up to the end of the file,
       // 45 times the file in all. Google counts that, and gives nothing more for a day: there each is asked for by its length
       ...(Math.max(rec.total, rec.received) >= 256 << 20 ? { 'min-split-size': '4M', 'stream-piece-selector': 'inorder',
-        ...(/^https?:\/\/[^/]+\.google\w*\.com\//.test(rec.ariaUrl) ? { 'piece-length': '4M', 'enable-http-pipelining': 'true' } : {}) } : {}),
+        ...(/^https?:\/\/[^/]+\.google\w*\.com\//.test(rec.ariaUrl) ? { 'piece-length': '4M', 'enable-http-pipelining': 'true', 'use-head': String(asksSize(rec)) } : {}) } : {}),
       'allow-piece-length-change': 'true', 'allow-overwrite': 'true', 'auto-file-renaming': 'false', 'max-tries': '5', 'retry-wait': '2',
       'connect-timeout': '15', timeout: '30', 'max-file-not-found': '2'
     };
@@ -222,11 +225,12 @@ class DownloadManager {
       Object.assign(rec, { ariaUrl: uri, referrer: opts.referrer || '', ua: opts.ses.getUserAgent() });
       // the save window was open for a while: what came is not fetched twice
       let had = 0; if (item.getReceivedBytes() > 2 << 20 && !rec.over) try { await copy(rec.path, own.part); had = fs.statSync(own.part).size; } catch (e) {}
-      gid = await this.aria.call('addUri', [uri], { ...this.ariaOptions(rec, await this.cookieFor(opts.ses, uri), proxy, own.part), ...(had ? AS_IT_IS : {}) });
+      const add = async () => { gid = await this.aria.call('addUri', [uri], { ...this.ariaOptions(rec, await this.cookieFor(opts.ses, uri), proxy, own.part), ...(had ? AS_IT_IS : {}) }); }; await add();
       for (let i = 0; i < 60; i++) {   // up to 15 s for the first bytes
         await new Promise(r => setTimeout(r, 250));
         const s = await this.aria.call('tellStatus', gid, ['status', 'totalLength', 'completedLength', 'errorCode', 'errorMessage']);
         if (item.getState() !== 'progressing') { await this.ariaDrop(gid, own); return back('the Chromium download ended meanwhile'); }
+        if (sizeRefused(rec, s)) { await add(); continue; }
         if (s.status === 'error' || s.status === 'removed') { await this.ariaDrop(gid, own); return back('aria2: ' + (s.errorMessage || s.status), REFUSED(s.errorCode, s.errorMessage)); }
         if (+s.totalLength && +s.totalLength !== total) { await this.ariaDrop(gid, own); return back(`a different file (${s.totalLength} != ${total})`, true); }
         if (+s.completedLength > had || s.status === 'complete') {
@@ -315,6 +319,7 @@ class DownloadManager {
             this.ariaLive.delete(id);
             const why = s.errorMessage || '', first = firstOf(rec);
             if (s.status === 'removed') { /* asked for */ }
+            else if (sizeRefused(rec, s)) this.ariaRestart(rec, x.ses);
             else if (REFUSED(s.errorCode, why) && first !== rec.ariaUrl && rec.asked !== rec.received && this.get(id)) { rec.asked = rec.received; this.askFirst(rec, x.ses); }   // (once, unless more of it came since)
             // the network was gone, or the site wants to see the cookies of now: from its place, for two minutes or as long as more of it comes
             else if (this.get(id) && !UNWRITTEN(s.errorCode, why) && (rec.tries = rec.received > (rec.got ?? -1) ? 0 : rec.tries + 1) < (REFUSED(s.errorCode, why) ? 1 : 7)) { rec.got = Math.max(rec.got ?? 0, rec.received); this.ariaRestart(rec, x.ses, 1000 << rec.tries); }

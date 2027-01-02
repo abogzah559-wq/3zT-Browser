@@ -17,7 +17,7 @@ const { settings, early, T } = require('./settings');
 const { makeStore, put } = require('./store');
 const Kept = require('./kept');
 const START = require('./startlog');
-const { hostname, hostOf, normUrl } = require('./urls');
+const { hostname, hostOf, isWeb, normUrl } = require('./urls');
 const { AdBlocker } = require('./adblock');
 const AC = require('./autoconsent');
 const EXT = require('./extensions');
@@ -300,7 +300,7 @@ class Win {
     };
   }
   uiPage() {
-    const t = this.active(), wc = t && t.view ? t.view.webContents : null, url = t ? t.url : '';
+    const t = this.active(), wc = t && t.view ? t.view.webContents : null, url = t ? t.url : '', web = isWeb(url);
     return {
       winId: this.id, winCount: likes(this),
       private: this.private,
@@ -308,19 +308,19 @@ class Win {
       pipHere: !!(t && t.pip),
       url: shownUrl(t && t.want || url),   // (what is on its way)
       isNewtab: isNewtab(url),
-      isWeb: /^https?:/i.test(url),
+      isWeb: web,
       translated: /\.translate\.goog$/i.test(hostOf(url)) || !!(t && t.translateSite && t.translateSite === siteOfUrl(url)),
       loading: !!(t && t.loading), docs: t && t.docs || 0,   // (how many different pages it has had)
       canGoBack: !!(wc && wc.navigationHistory.canGoBack()),
       canGoForward: !!(wc && wc.navigationHistory.canGoForward()),
-      bookmarked: !!(url && /^https?:/i.test(url) && BM.has(url)),
+      bookmarked: web && !!BM.has(url),
       buttons: winLook(this.win),
       fullscreen: this.win.isFullScreen(), alone: !!this.htmlFs,
       lang: settings.data.lang,
       zoom: wc ? Math.round(wc.getZoomFactor() * 100) : 100,
       closedCount: closedStack.length,
       adblock: settings.data.adblock !== false,
-      adSiteOff: !!(url && /^https?:/i.test(url) && SITES.allowed(hostname(url), this)),
+      adSiteOff: web && !!SITES.allowed(hostname(url), this),
       adRules: adblock.ruleCount,
       perm: (() => {
         const o = PERM.originOf(url); if (!o || !perms) return null;
@@ -328,9 +328,9 @@ class Win {
         const asked = t && t.permAskedOrigin === o && t.permAsked ? [...t.permAsked] : [];
         return { origin: o, site, asked, denied: t && t.permOrigin === o && t.permDenied ? [...t.permDenied] : [] };
       })(),
-      asMade: DARK_PAGES && /^https?:/i.test(url) ? DARK.chosen(hostname(url), this.darkSites) : null,
-      media: !!(t && (t.media || t.mediaSeen) && /^https?:/i.test(url)),
-      reader: !!(t && t.readerable && /^https?:/i.test(url) && settings.data.reader !== false), readerOn: isReader(url),
+      asMade: DARK_PAGES && web ? DARK.chosen(hostname(url), this.darkSites) : null,
+      media: web && !!(t.media || t.mediaSeen),
+      reader: web && !!t.readerable && settings.data.reader !== false, readerOn: isReader(url),
       dl: dlSummary(this),
       pinned: webOpen ? EXT.pinnedExtensions() : []
     };
@@ -576,7 +576,7 @@ function makeView(tab, fromOpener) {
   };
   wc.on('did-navigate', (e, url) => nav(e, url, false));   // (its third argument is the HTTP status, not "same page")
   const popHop = d => {
-    const w = tab.popWatch; if (!w || !d.isMainFrame || !/^https?:/i.test(d.url)) return;
+    const w = tab.popWatch; if (!w || !d.isMainFrame || !isWeb(d.url)) return;
     const late = Date.now() > w.until, ad = !late && popupHopIsAd(w, d.url);
     if (late || ad) tab.popWatch = null;
     if (ad) closePopupTab(tab, w, d.url);
@@ -718,11 +718,11 @@ function popupCheck(tab, d) {
   const url = d.url || '', res = { verdict: 'ok' };
   if (settings.data.adblock === false || isInternal(opener) || SITES.allowed(siteOfUrl(opener), tab.win)) return res;   // (and nothing is watched)
   const g = tab.gesture && Date.now() - tab.gesture.t < 4000 ? tab.gesture : null;
-  res.opener = opener; res.link = g && /^https?:/i.test(g.href) ? g.href : ''; res.clicked = goesTo(res.link, url);
-  if (!/^https?:/i.test(opener)) return res;   // (an empty page of a script's: where its tabs go is looked at)
-  if (/^https?:/i.test(url) && adblock.isAdPage(url, opener, res.clicked)) { res.verdict = 'block'; return res; }
+  res.opener = opener; res.link = g && isWeb(g.href) ? g.href : ''; res.clicked = goesTo(res.link, url);
+  if (!isWeb(opener)) return res;   // (an empty page of a script's: where its tabs go is looked at)
+  if (isWeb(url) && adblock.isAdPage(url, opener, res.clicked)) { res.verdict = 'block'; return res; }
   if (d.disposition === 'new-window' && d.features) return res;                       // a real small window: the lists only
-  if (!/^https?:/i.test(url)) { if (!url || url === 'about:blank') res.verdict = 'watch'; return res; }   // filled in by its script: checked when it goes somewhere
+  if (!isWeb(url)) { if (!url || url === 'about:blank') res.verdict = 'watch'; return res; }   // filled in by its script: checked when it goes somewhere
   if (!res.clicked && siteOfUrl(url) !== siteOfUrl(opener)) res.verdict = 'block';
   return res;
 }
@@ -771,7 +771,7 @@ function pipModule() {
 }
 async function togglePip(wc, x, y) {
   const t = wc && !wc.isDestroyed() ? tabOfWc(wc) : null;
-  if (!t || !/^https?:/i.test(t.url || '')) return 'none';
+  if (!t || !isWeb(t.url)) return 'none';
   const r = await pipModule().toggle(t, x, y);
   if (process.env.TZT_TEST || process.env.TZT_E2E) console.log('[3zT] pip', r);
   return r;
@@ -784,7 +784,7 @@ const forgetReader = tabId => { if (readerDocs) for (const [k, v] of readerDocs)
 const thumbs = new Kept(40);   // tabId -> { url, seq, img (data URL), t }
 async function captureThumb(w) {
   const t = w && w.active();
-  if (!t || !t.view || t.pip || w.private || t.discarded || !/^https?:/i.test(t.url || '')) return;   // websites only (never the passwords page or other own pages)
+  if (!t || !t.view || t.pip || w.private || t.discarded || !isWeb(t.url)) return;   // websites only (never the passwords page or other own pages)
   const old = thumbs.get(t.id);
   if (old && old.url === t.url && old.seq === (t.navSeq || 0) && Date.now() - old.t < 60000) return;
   try {
@@ -841,7 +841,7 @@ function untranslateUrl(url) {
    until the button is pressed again */
 const trLang = () => (settings.data.lang === 'en' ? 'en' : 'ar');
 function translate(w) {
-  const t = w.active(); if (!t || !/^https?:/i.test(t.url)) return;
+  const t = w.active(); if (!t || !isWeb(t.url)) return;
   if (/\.translate\.goog$/i.test(hostOf(t.url))) { navigate(w, untranslateUrl(t.url)); return; }   // an old proxied page
   const site = siteOfUrl(t.url);
   t.translateSite = t.translateSite === site ? null : site;
@@ -879,18 +879,18 @@ async function trBatch(texts, tl, ses) {
 
 /* the blocker off or on for this site */
 function adSite(w) {
-  const t = w.active(); if (!t || !/^https?:/i.test(t.url)) return;
+  const t = w.active(); if (!t || !isWeb(t.url)) return;
   const site = siteOfUrl(t.url), off = !SITES.allowed(site, w), list = settings.data.adAllow;
   if (w.adSites) w.adSites.set(site, off); else { if (off) list.push(site); else list.splice(list.indexOf(site), 1); settings.save(); }
   if (t.view) t.view.webContents.reload(); w.pushState();
 }
 /* this site as it was made, or darkened automatically again */
 function darkSite(w) {
-  const t = w.active(); if (!t || !/^https?:/i.test(t.url)) return;
+  const t = w.active(); if (!t || !isWeb(t.url)) return;
   const host = hostname(t.url); if (!host) return;
   DARK.toggle(host, w.darkSites);
   for (const x of allTabs()) {   // (what is chosen in a private window stays in it)
-    if (!x.view || !/^https?:/i.test(x.url) || siteOfUrl(x.url) !== siteOf(host) || w.darkSites && x.win.darkSites !== w.darkSites) continue;
+    if (!x.view || !isWeb(x.url) || siteOfUrl(x.url) !== siteOf(host) || w.darkSites && x.win.darkSites !== w.darkSites) continue;
     const state = SITES.darkOf(x.win, hostname(x.url)), wc = x.view.webContents;
     for (const f of wc.mainFrame.framesInSubtree) f.send('dark:set', f === wc.mainFrame || state === 'light' ? state : 'new');
   }
@@ -1068,10 +1068,8 @@ function setupPermissionIpc() {
 /* ---------- downloads: tell the bar (notices + icon) and the downloads page ---------- */
 let dlPageTimer = null;
 /* which private session a download / page belongs to (null = normal browsing) */
-function partitionOfSession(ses) {
-  const w = wins.find(x => x.private && x.tabs.some(t => t.view && !t.view.webContents.isDestroyed() && t.view.webContents.session === ses));
-  return w ? w.partition : null;
-}
+const sessionOf = w => (w.private ? session.fromPartition(w.partition) : session.defaultSession);
+const partitionOfSession = ses => (wins.find(x => x.private && sessionOf(x) === ses) || {}).partition || null;
 const partOfSender = e => partOf(tabOfWc(e.sender));
 const samePart = (r, part) => (r.partition || null) === (part || null);
 const dlBlankTabs = new Map();   // download id -> empty tab that only started it
@@ -1133,7 +1131,7 @@ function setupReaderIpc() {
   readerDocs = new Map();   // key -> { tabId, url, article, t }
   ipcMain.handle('reader:code', (e, which) => {
     const t = tabOfWc(e.sender); let u = ''; try { u = e.senderFrame.url; } catch (x) {}
-    if (!t || e.senderFrame !== e.sender.mainFrame || !/^https?:/i.test(u) || settings.data.reader === false) return '';
+    if (!t || e.senderFrame !== e.sender.mainFrame || !isWeb(u) || settings.data.reader === false) return '';
     return readerCode(which === 'full' ? 'full' : 'probe');
   });
   ipcMain.on('reader:able', (e, yes) => {
@@ -1152,7 +1150,7 @@ function setupReaderIpc() {
       if (wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack(); else { const u = readerSrc(t.url); if (u) loadInto(t, u); }
       return;
     }
-    if (!/^https?:/i.test(t.url || '') || !t.readerable) return;
+    if (!isWeb(t.url) || !t.readerable) return;
     const src = t.url, seq = t.navSeq;   // the page the article comes from (it must still be shown when the article arrives)
     const nonce = require('crypto').randomBytes(12).toString('hex');
     const a = await new Promise(res => { readerPending.set(nonce, { wc: wc.id, res }); wc.send('reader:extract', nonce); setTimeout(() => { if (readerPending.delete(nonce)) res(null); }, 10000); });
@@ -1218,13 +1216,12 @@ function setupDownloadIpc() {
     const part = uiWin(e).private ? uiWin(e).partition : null;
     return Promise.all(dl.sessionList().filter(r => samePart(r, part)).slice(0, 30).map(async r => ({
       id: r.id, name: r.name, state: r.state, paused: !!r.paused, received: r.received || 0, total: r.total || 0, speed: r.speed || 0,
-      canResume: r.canResume !== false, error: r.error === 'proxy' ? r.error : '', torn: r.torn, posted: r.posted, page: !!r.page, exists: r.state === 'completed' && r.path ? fs.existsSync(r.path) : true, icon: await fileIcon(r)
+      canResume: r.canResume !== false, error: r.error, torn: r.torn, posted: r.posted, page: !!r.page, exists: r.state === 'completed' && r.path ? fs.existsSync(r.path) : true, icon: await fileIcon(r)
     })));
   });
   ipcMain.on('dl:uiAct', (e, id, cmd) => {
     const w = uiWin(e), r = w && dl && dl.get(id); if (!r) return;
-    const vt = w.private ? w.tabs.find(x => x.view && !x.view.webContents.isDestroyed()) : null;   // (a sleeping first tab has no page)
-    act(w, r, cmd, vt ? vt.view.webContents.session : w.private ? session.fromPartition(w.partition) : session.defaultSession);
+    act(w, r, cmd, sessionOf(w));
   });
   ipcMain.handle('dl:clear', e => { if (!okPage(e)) return false; const part = partOfSender(e); dl.clear(r => samePart(r, part)); dlNotify({}, 'refresh'); return true; });
   ipcMain.handle('dl:folder', e => { if (okPage(e)) shell.openPath(dl.folder()); return true; });
@@ -1463,7 +1460,7 @@ const SITES = require('./pageboot')({
 });
 ipcMain.handle('ac:get', e => {
   const d = settings.data, url = (() => { try { return e.senderFrame.url; } catch (x) { return ''; } })(), host = SITES.senderHost(e);
-  if (!tabOfWc(e.sender) || e.senderFrame !== e.sender.mainFrame || !/^https?:/i.test(url) || d.cookiePopups === false || SITES.allowed(host, SITES.winOf(e.sender))) return null;
+  if (!tabOfWc(e.sender) || e.senderFrame !== e.sender.mainFrame || !isWeb(url) || d.cookiePopups === false || SITES.allowed(host, SITES.winOf(e.sender))) return null;
   return AC.forPage(url);
 });
 /* "Thmanyah on every site": the installed Thmanyah font over each website's own text.
@@ -1476,7 +1473,7 @@ const SITE_FONT_CSS = ['Light:300', 'Regular:400', 'Medium:500', 'Bold:600 700',
 function applySiteFont(tab) {
   if (!tab || !tab.view) return;
   const wc = tab.view.webContents;
-  if (wc.isDestroyed() || !/^https?:/i.test(tab.url || '')) return;
+  if (wc.isDestroyed() || !isWeb(tab.url)) return;
   const on = !!settings.data.siteFont;
   if (!on && tab.siteFontKey) { wc.removeInsertedCSS(tab.siteFontKey).catch(() => {}); tab.siteFontKey = null; }
   if (on && !tab.siteFontKey) {
@@ -1501,7 +1498,7 @@ async function songTab(w) {
   const other = w.tabs.find(audibleTab) || (w.private ? null : allTabs().find(t => !t.win.private && audibleTab(t)));
   if (other) return other;
   // nothing loud enough for Chromium to call it "audible" (a quiet intro): this tab, if something in it is playing
-  if (!a || !a.view || a.view.webContents.isDestroyed() || !/^https?:/i.test(a.url)) return null;
+  if (!a || !a.view || a.view.webContents.isDestroyed() || !isWeb(a.url)) return null;
   const playing = await Promise.race([
     a.view.webContents.executeJavaScript(`(() => { const s = navigator.mediaSession; if (s && s.playbackState === 'playing') return true; return [...document.querySelectorAll('video, audio')].some(m => !m.paused && !m.ended && !m.muted && m.volume > 0); })()`).catch(() => false),
     new Promise(r => setTimeout(() => r(false), 1500))
@@ -1771,7 +1768,7 @@ function setupIpc() {
     const w = uiWin(e); if (!w && !internalPage(e)) return [];
     try {
       // (a private window's words go out without the cookies, and so the account, of the others)
-      const ses = !w ? e.sender.session : w.private ? session.fromPartition(w.partition) : session.defaultSession;
+      const ses = w ? sessionOf(w) : e.sender.session;
       // ie/oe=utf-8: without them Arabic suggestions came back in another text encoding and were lost
       const r = await ses.fetch('https://suggestqueries.google.com/complete/search?client=firefox&ie=utf-8&oe=utf-8&hl=' + (hl === 'en' ? 'en' : 'ar') + '&q=' + encodeURIComponent(String(q || '')));
       const j = JSON.parse(new TextDecoder('utf-8').decode(await r.arrayBuffer())); return Array.isArray(j[1]) ? j[1].slice(0, 8) : [];
@@ -1965,7 +1962,7 @@ app.whenReady().then(async () => {
   // a website is the first page: its connection is opened, and what it needs is prepared, while the window is made
   const site = link || SESSION.lastSite(); let prepared = null;
   if (site) {
-    if (/^https?:/i.test(site)) try { session.defaultSession.preconnect({ url: site }); } catch (e) {}   // (an address typed wrong)
+    if (isWeb(site)) try { session.defaultSession.preconnect({ url: site }); } catch (e) {}   // (an address typed wrong)
     prepared = prepare();
   }
   const first = SESSION.open(link);

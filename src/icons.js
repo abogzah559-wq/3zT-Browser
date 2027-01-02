@@ -7,7 +7,7 @@
  */
 const { nativeImage, net } = require('electron');
 const { makeStore } = require('./store');
-const { normUrl, hostOf } = require('./urls');
+const { normUrl, hostOf, isWeb } = require('./urls');
 
 const MOST = 1500, KEEP = 6000;   // characters: an icon this small is kept as it is
 
@@ -17,8 +17,8 @@ module.exports = (bookmarks, changed) => {
   const asked = new Set();      // websites the icon service was asked for since the start
   let mine = [], text = '', timer = null, looked = false;
 
-  const of = url => (/^https?:/i.test(url || '') && (all.loaded && (all.data['u:' + normUrl(url)] || all.data['h:' + hostOf(url)]) || own.loaded && own.data[url])) || '';
-  const row = () => [...bookmarks.store.data.children.map(c => c.url), ...mine].filter(u => /^https?:/i.test(u || ''));
+  const of = url => (isWeb(url) && (all.loaded && (all.data['u:' + normUrl(url)] || all.data['h:' + hostOf(url)]) || own.loaded && own.data[url])) || '';
+  const row = () => [...bookmarks.store.data.children.map(c => c.url), ...mine].filter(u => isWeb(u));
 
   /* icons are shown at 16 px (32 on a high-DPI screen): kept at 32 px, so the icon file stays small. Sites hand out
      icons of up to 150 KB (512 px app icons); kept as they were, a few hundred of them made favicons.json about 10 MB,
@@ -43,7 +43,7 @@ module.exports = (bookmarks, changed) => {
 
   /* the icon of a page that was opened */
   async function visited(url, icon, get) {
-    if (!/^https?:|^data:/i.test(icon) || !/^https?:/i.test(url)) return '';
+    if (!/^https?:|^data:/i.test(icon) || !isWeb(url)) return '';
     const data = small(/^data:/i.test(icon) ? icon : await load(icon, async u => { const r = await get(u); if (!r.ok) throw new Error(r.status); return r; })); if (!data) return '';
     all.data['u:' + normUrl(url)] = all.data['h:' + hostOf(url)] = data;
     const keys = Object.keys(all.data); if (keys.length > MOST + 100) drop(keys.slice(0, keys.length - MOST), []);

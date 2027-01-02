@@ -12,7 +12,7 @@ All notable changes to 3zT, newest first. Release notes are generated from this 
 ### Fixed
 - Files of 256 MB and more from Google Drive stopped part of the way with an error, and trying again did not help. Each part
   was asked for up to the end of the file, which made many times the file's size; Google counts that, and then refuses. Each
-  part is asked for by its own length now. (A file Google has refused today can need a day.) The list says so when a website
+  part is asked for by its own length now, and the file's size without the file, so it is asked for once. (A file Google has refused today can need a day.) The list says so when a website
   stops giving a file.
 - A big download goes on by itself, from its place, when the network was gone for a moment or the website broke it off.
 - Google Drive and other web apps stayed white for a long time before they became dark. A page that says it can be dark but

@@ -17,7 +17,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms)), until = async (f, ms = 
 /* the server: what is behind each address is written beside it */
 const MB = 1 << 20, FILE = crypto.randomBytes(24 * MB), BIG = 13 * FILE.length;   // (the big one is the same piece thirteen times, 312 MB: nothing smaller is given out as a big one is)
 const same = f => { try { const all = fs.readFileSync(f); for (let i = 0; i < all.length; i += FILE.length) if (!all.subarray(i, i + FILE.length).equals(FILE)) return false; return all.length > 0; } catch (e) { return false; } };
-let open = 0, most = 0, sent = 0, refused = 0, through = 0, rate = 0, still = null, sign = 1, asked = 0, down = false, over = false; const seen = [];
+let open = 0, most = 0, sent = 0, refused = 0, through = 0, rate = 0, still = null, sign = 1, asked = 0, down = false, over = false, heads = 0; const seen = [];
 const site = http.createServer(async (q, r) => {
   const kind = q.url.split(/[/?]/)[1]; seen.push({ kind, cookie: q.headers.cookie, referer: q.headers.referer, range: q.headers.range });
   if (kind === 'moved') { r.writeHead(302, { Location: '/moved2' }); return r.end(); } if (kind === 'moved2') { r.writeHead(307, { Location: '/plain' }); return r.end(); }
@@ -26,9 +26,10 @@ const site = http.createServer(async (q, r) => {
   if (kind === 'signed' && q.url !== '/signed?' + sign) { r.writeHead(403); return r.end(); }
   if (kind === 'few' && open >= 4) { refused++; r.writeHead(503); return r.end(); }
   if (kind === 'strict' && open >= 3) { refused++; r.writeHead(403); return r.end(); }
-  if (kind === 'down' && down) return r.destroy();
+  if (down && (kind === 'down' || kind === 'counts')) return r.destroy();
+  if (q.method === 'HEAD') { heads++; if (kind === 'nosize') { r.writeHead(405); return r.end(); } r.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': kind === 'older' && over ? 2040 : BIG, 'Accept-Ranges': 'bytes', ETag: '"one"' }); return r.end(); }
   open++; most = Math.max(most, open); let gone = false, wake = null; r.on('close', () => { open--; gone = true; if (wake) wake(); });
-  const size = kind === 'counts' || kind === 'older' ? BIG : FILE.length, m = kind !== 'whole' && /^bytes=(\d+)-(\d*)$/.exec(q.headers.range || ''), from = m ? +m[1] : 0, to = m && m[2] ? +m[2] : size - 1;
+  const size = ['counts', 'older', 'nosize'].includes(kind) ? BIG : FILE.length, m = kind !== 'whole' && /^bytes=(\d+)-(\d*)$/.exec(q.headers.range || ''), from = m ? +m[1] : 0, to = m && m[2] ? +m[2] : size - 1;
   // (Google Drive counts what is asked for, not what is sent. After that, whoever asks for much gets a page that says so: measured on a real file)
   if (kind === 'older' && over || kind === 'counts' && (asked += to - from + 1) > 8 * size && to - from > 64 * MB) { refused++; r.writeHead(200, { 'Content-Type': 'text/html', 'Content-Length': 2040 }); return r.end('<title>Google Drive - Quota exceeded</title>'.padEnd(2040)); }
   r.writeHead(m ? 206 : 200, { 'Content-Type': 'application/octet-stream', 'Content-Length': to - from + 1, ...(kind === 'whole' ? {} : { 'Accept-Ranges': 'bytes', ETag: '"one"' }), ...(m ? { 'Content-Range': `bytes ${from}-${to}/${size}` } : {}) });
@@ -42,7 +43,7 @@ const site = http.createServer(async (q, r) => {
   r.end();
 }).listen(0, '127.0.0.1'); await new Promise(r => site.once('listening', r)); const PORT = site.address().port, SITE = `http://127.0.0.1:${PORT}/`;
 /* a proxy: the only way to only.test */
-const proxy = http.createServer((q, r) => { through++; const u = new URL(q.url); http.get({ port: PORT, host: '127.0.0.1', path: u.pathname, headers: q.headers }, a => { r.writeHead(a.statusCode, a.headers); a.pipe(r); }); }).listen(0, '127.0.0.1');
+const proxy = http.createServer((q, r) => { through++; const u = new URL(q.url); http.request({ method: q.method, port: PORT, host: '127.0.0.1', path: u.pathname, headers: q.headers }, a => { r.writeHead(a.statusCode, a.headers); a.on('error', () => r.destroy()); a.pipe(r); }).on('error', () => r.destroy()).end(); }).listen(0, '127.0.0.1');
 await new Promise(r => proxy.once('listening', r));
 
 let way = 'DIRECT', watch = null; const pids = [], again = [];
@@ -76,7 +77,11 @@ d = await give('moved'); ok('a link that leads to another and that one to a thir
 d = await give('whole'); ok('a server that gives only the whole file', await whole(d), say(d));
 d = await give('cuts'); ok('a server that breaks off again and again', await whole(d, 90000), say(d));
 rate = 12 * MB; d = await give('few'); ok('a server that takes four connections and refuses the rest', await whole(d, 90000) && refused > 0, `${say(d)}, ${refused} refused`);
-rate = 0; refused = 0; way = `PROXY 127.0.0.1:${proxy.address().port}`; d = await give('counts', 'counts.bin', 'http://drive.usercontent.google.com/counts', { total: BIG }); ok('a big one from a server that counts what is asked for (Google Drive): no part is asked for twice', await whole(d) && asked < 2.2 * BIG, `${say(d)}, ${(asked / BIG).toFixed(1)} times the file was asked for, ${refused} refused`); way = 'DIRECT';
+rate = 0; refused = 0; way = `PROXY 127.0.0.1:${proxy.address().port}`; d = await give('counts', 'counts.bin', 'http://drive.usercontent.google.com/counts', { total: BIG }); ok('a big one from a server that counts what is asked for (Google Drive): no part of it is asked for twice', await whole(d) && asked < 1.05 * BIG, `${say(d)}, ${(asked / BIG).toFixed(1)} times the file was asked for, ${refused} refused`);
+asked = 0; rate = 30 * MB; d = await give('counts', 'cut.bin', 'http://drive.usercontent.google.com/counts', { total: BIG }); for (const part of [.2, .6]) { await until(() => dl.get(d.id).received > part * BIG, 60000); down = true; site.closeAllConnections(); await sleep(14000); down = false; } rate = 0;
+// (sixteen connections ask for two parts of 4 MB each ahead: that much can be asked for again every time)
+ok('and the network gone twice on the way: only what was on its way is', await whole(d, 60000) && asked < BIG + 2 * 16 * 2 * 4 * MB && !refused, `${say(d)}, ${(asked / BIG).toFixed(2)} times the file was asked for, ${refused} refused`);
+heads = 0; d = await give('nosize', 'nosize.bin', 'http://drive.usercontent.google.com/nosize', { total: BIG }); ok('such a server does not say how big it is alone: the engine brings the file all the same', await whole(d) && heads === 1, `${say(d)}, asked alone ${heads} times`); way = 'DIRECT';
 rate = 12 * MB; refused = 0; for (let i = 0; i < 6 && !(i && dl.get(d.id).engine === 'aria2'); i++) d = await give('strict', `strict${i}.bin`);   // (refused before it has any of it, the engine gives it back and Chromium goes on: that is not what this is about)
 ok('a server that takes three connections and forbids the rest', await whole(d, 90000) && refused > 0, `${say(d)}, ${refused} refused`);
 d = await give('down'); await until(() => dl.get(d.id).received > 6 * MB); down = true; site.closeAllConnections(); await sleep(14000); { const r = dl.get(d.id), was = r.state, from = sent, had = r.received; down = false; const fine = await whole(d, 60000), twice = (sent - from - FILE.length + had) / MB; ok('the network is gone for a quarter of a minute: it goes on by itself, from there', fine && was === 'progressing' && twice < 9, `${was}, ${say(d)}, ${twice.toFixed(1)} MB came twice`); }
