@@ -34,7 +34,8 @@ function darkMode(state, tell) {
   // (a frame inherits it: under a plain "light" one it stays see-through where it is, under "only light" it gets a dark ground)
   const DARK = ':root{color-scheme:only dark!important}', RULE = { native: DARK, reader: DARK, light: ':root{color-scheme:only light!important}iframe{color-scheme:light}',
     // (a frame one can see through has a white ground under "only light": it is called dark, and all that is in it light. In a layer, which every style of the page's own comes before)
-    clear: ':root{color-scheme:only dark!important}iframe{color-scheme:light}@layer{:where(:root){color:#000}:where(body){color-scheme:only light}}' };
+    clear: ':root{color-scheme:only dark!important}iframe{color-scheme:light}@layer{:where(:root){color:#000}:where(body){color-scheme:only light}}',
+    forced: ':root{color-scheme:light!important}' };   // (for a page that says it is dark, and is white: Chromium leaves those alone)
   const POINTS = [[0.5, 0.5], [0.5, 0.12], [0.2, 0.7], [0.8, 0.7], [0.5, 0.9]];
   // the rule in use now, in a style sheet the page does not see (not one of `cssOrigin: 'user'`: those cannot be removed again)
   let rule = '', key = null;
@@ -43,7 +44,7 @@ function darkMode(state, tell) {
     if (key !== null) webFrame.removeInsertedCSS(key);
     key = RULE[r] ? webFrame.insertCSS(RULE[r]) : null; rule = r;
   };
-  use(RULE[state] ? state : '');
+  use(RULE[state] && state !== 'forced' ? state : '');
   /* a CSS colour (as computed styles write it): [how light it is, 0 to 1; how solid]. null: nothing to see */
   const light = css => {
     const m = /^(rgba?|color|oklab|oklch|lab|lch)\((?:[a-z][\w-]* )?(.*)\)$/.exec(css), n = m && (m[2].replace(/none/g, '0').match(/-?\d*\.?\d+(?:e-?\d+)?/g) || []).map(Number);
@@ -71,36 +72,37 @@ function darkMode(state, tell) {
   const look = () => {
     if (reader()) return 'reader';
     const body = document.body; if (!body || !innerWidth || !innerHeight || (SUB && (innerWidth < 300 || innerHeight < 150))) return '';
-    if (rule !== 'native' && says()) return 'native';
     let dark = 0, lit = 0;
     for (const v of [...POINTS.map(([x, y]) => behind(document.elementsFromPoint(innerWidth * x, innerHeight * y))), behind([body, document.documentElement])]) if (v !== null) { if (v < 0.35) dark++; else lit++; }
     if (dark > lit) return 'native';
+    // what it says counts where there is no colour, or the ground is dark too (a white sheet of paper or a map on it stays white)
+    const own = behind([body, document.documentElement]); if (lit > dark && !(own < 0.35 && own !== null)) return 'forced';
     // no colour anywhere: dark text is made for the white of an empty page
-    if (!lit && rule === 'native' && (light(getComputedStyle(body).color) || [])[0] > 0.5) return says() ? 'native' : '';
-    return rule === 'native' && says() ? 'native' : 'forced';
+    return says() ? 'native' : !lit && rule === 'native' && (light(getComputedStyle(body).color) || [])[0] > 0.5 ? '' : 'forced';
+  };
+  const darken = () => {
+    if (rule === 'forced') return;
+    const own = says(); if (rule || own) { use('light'); getComputedStyle(document.documentElement).colorScheme; use(own ? 'forced' : ''); }   // (Chromium only paints everything anew when the page is "light" in between)
   };
   const painted = () => document.visibilityState === 'visible' && performance.getEntriesByType('paint').length > 0;
-  let seen = '', times = 0, at = 0, timer = 0, told = '';
+  let seen = '', times = 0, at = 0, timer = 0, due = 0, told = '';
   const answer = s => { state = s; if (told !== s) tell(told = s); };
   const check = () => {
     timer = 0;
     if (state === 'off') { if (painted()) answer('off'); return; }
     if (state === 'light') { if (document.body) use(says() || reader() ? '' : SUB && !back(document.documentElement) && !back(document.body) ? 'clear' : 'light'); if (painted()) answer('light'); return; }
     const v = look(); if (!v) return;
-    if (v !== 'forced') use(v);   // at once; taken back below if the next looks do not agree
-    const now = performance.now();
+    // a site known to be dark is not light because it is still loading, or turns dark by a script later: darkened after a second, and nothing told
+    const now = performance.now(), wait = document.readyState === 'complete' ? 4000 : 7000, early = v === 'forced' && state === 'native' && now < wait;
+    if (v !== 'forced') use(v); else if (early ? now > 999 : state !== 'native') darken();   // at once; taken back below if the next looks do not agree
     if (!painted()) return;
-    // a site known to be dark is not light because it is still loading, or turns dark by a script a moment later
-    const wait = document.readyState === 'complete' ? 4000 : 7000;
-    if (v === 'forced' && state === 'native' && now < wait) { timer = setTimeout(check, now < 4000 ? 4000 - now : wait - now); return; }
+    if (early) return soon([1000, 4000, wait].find(t => t > now) - now);
     if (v !== seen) { seen = v; times = 1; at = now; } else if (now - at > 280) { times++; at = now; }
-    if (times < (v === state ? 1 : state === 'native' ? 3 : 2)) { timer = setTimeout(check, 300); return; }
-    // (from dark to darkened: Chromium only paints everything anew when the page is "light" in between)
-    if (v === 'forced' && rule) { use('light'); getComputedStyle(document.documentElement).colorScheme; }
-    use(v === 'forced' ? '' : v); answer(v);
+    if (times < (v === state ? 1 : state === 'native' ? 3 : 2)) return soon(300);
+    if (v === 'forced') darken(); answer(v);
   };
-  const soon = ms => { if (!timer) timer = setTimeout(check, ms); };
-  ipcRenderer.on('dark:set', (e, s) => { state = s; seen = told = ''; use(RULE[s] ? s : ''); soon(0); });
+  const soon = ms => { const t = performance.now() + ms; if (timer && due <= t) return; clearTimeout(timer); due = t; timer = setTimeout(check, ms); };
+  ipcRenderer.on('dark:set', (e, s) => { state = s; seen = told = ''; use(RULE[s] && s !== 'forced' ? s : ''); soon(0); });
   // the site may switch its theme later, and Dark Reader comes when it likes: that changes attributes of <html> or <body>
   let begun = false;
   const changed = new MutationObserver(() => { if (!begun && document.documentElement) { begun = true; root(); } if (reader() && rule !== 'reader' && state !== 'light') check(); else soon(250); });
@@ -114,8 +116,12 @@ function darkMode(state, tell) {
   const watch = el => { if (el) changed.observe(el, { attributes: true, attributeFilter: ['class', 'style', 'dark', 'theme', 'data-theme', 'data-mode', 'data-color-mode', 'data-color-scheme', 'data-bs-theme', 'data-darkreader-scheme'] }); };
   const root = () => { const h = document.documentElement; watch(h); if (h) first.observe(h, { childList: true }); };
   changed.observe(document, { childList: true }); root();   // (<html> itself may still have to come)
-  document.addEventListener('DOMContentLoaded', () => { check(); watch(document.documentElement); watch(document.body); }, { once: true });
-  addEventListener('load', () => { soon(0); setTimeout(soon, 1000, 0); }, { once: true });
+  document.addEventListener('DOMContentLoaded', () => {
+    check(); watch(document.documentElement); watch(document.body);
+    // (a layer over all of it goes)
+    const layers = new MutationObserver(() => { if (rule === 'native') soon(250); }), body = document.body; if (body) for (const el of [body, ...body.children].slice(0, 9)) layers.observe(el, { childList: true });
+  }, { once: true });
+  addEventListener('load', () => { soon(0); for (const s of [1, 3, 7, 15, 28]) setTimeout(soon, s * 1000, 0); }, { once: true });   // (an app's first picture can be dark, and what comes after it white)
   document.addEventListener('visibilitychange', () => soon(0));
   addEventListener('pageshow', e => { if (e.persisted) told = ''; soon(0); });   // (back from the memory: tell again)
   let calm = 0; addEventListener('resize', () => { clearTimeout(calm); calm = setTimeout(soon, 250, 0); }, { passive: true });
@@ -123,6 +129,25 @@ function darkMode(state, tell) {
   addEventListener('click', () => soon(600), { passive: true, capture: true });   // (a popup that closes)
   // its first and its largest pictures: a page built by scripts is empty until then
   const po = new PerformanceObserver(() => soon(0)); for (const type of ['paint', 'largest-contentful-paint']) po.observe({ type, buffered: true });
+}
+
+/* ================= faster clicks: while the mouse is on a link (a website's, the new tab page's or the history's), connect
+   to its site (address lookup + secure connection are done before you click, like Chrome); a page of the same website is
+   loaded ahead (page/ahead.js) ================= */
+function warmLinks(ahead) {
+  const seen = new Set(); let t = 0;
+  const warm = a => {
+    let u; try { u = new URL(a.href, location.href); } catch (e) { return; }
+    if (!/^https?:$/.test(u.protocol) || u.origin === location.origin || seen.has(u.origin)) return;
+    seen.add(u.origin); if (seen.size > 80) seen.clear();
+    ipcRenderer.send('net:warm', u.origin);
+  };
+  const link = e => (e.target && e.target.closest ? e.target.closest('a[href]') : null);
+  addEventListener('pointerover', e => {
+    if (!e.isTrusted) return; clearTimeout(t); const a = link(e); if (!a) return; t = setTimeout(() => warm(a), 60);
+    if (ahead && a.origin === location.origin) { ahead(a); ahead = null; }
+  }, { capture: true, passive: true });
+  addEventListener('pointerdown', e => { if (!e.isTrusted) return; const a = link(e); if (a) warm(a); }, { capture: true, passive: true });
 }
 
 const internal = !SUB && location.protocol === 'file:' && /\/newtab\/(newtab|history|tasks|passwords|settings|downloads|media)\.html$/i.test(decodeURIComponent(location.pathname));
@@ -189,6 +214,7 @@ if (WEB && !(SUB && CAPTCHA_FRAME)) {
 } else if (readerPage) {
   contextBridge.exposeInMainWorld('tzt', { readerGet: k => ipcRenderer.invoke('reader:get', String(k || '').slice(0, 64)) });
 } else if (internal) {
+  if (/\/(newtab|history)\.html$/.test(location.pathname)) warmLinks();
   // what the new tab page shows in its first picture, asked for before the page is read: a picture is loaded beside the page, so those of the shortcuts start here
   let first = null;
   if (/\/newtab\.html$/.test(location.pathname)) try {
@@ -294,24 +320,7 @@ function website(page, fold) {
     addEventListener('load', () => setTimeout(() => { for (const v of document.querySelectorAll('video')) look(v); }, 1500), { once: true });
   })();
 
-  /* ================= faster clicks: while the mouse is on a link, connect to its site (address lookup + secure
-     connection are done before you click, like Chrome); a page of the same website is loaded ahead (page/ahead.js) ================= */
-  (() => {
-    const seen = new Set(); let t = 0;
-    const warm = a => {
-      let u; try { u = new URL(a.href, location.href); } catch (e) { return; }
-      if (!/^https?:$/.test(u.protocol) || u.origin === location.origin || seen.has(u.origin)) return;
-      seen.add(u.origin); if (seen.size > 80) seen.clear();
-      ipcRenderer.send('net:warm', u.origin);
-    };
-    const link = e => (e.target && e.target.closest ? e.target.closest('a[href]') : null);
-    let ahead = page.ahead && !(navigator.connection && navigator.connection.saveData) && need('ahead');
-    addEventListener('pointerover', e => {
-      if (!e.isTrusted) return; clearTimeout(t); const a = link(e); if (!a) return; t = setTimeout(() => warm(a), 60);
-      if (ahead && a.origin === location.origin) { ahead(a); ahead = null; }
-    }, { capture: true, passive: true });
-    addEventListener('pointerdown', e => { if (!e.isTrusted) return; const a = link(e); if (a) warm(a); }, { capture: true, passive: true });
-  })();
+  warmLinks(page.ahead && !(navigator.connection && navigator.connection.saveData) && need('ahead'));
 
   /* ================= what is only wanted later ================= */
   document.addEventListener('DOMContentLoaded', () => { fold(); if (page.after) need('after-load')(); }, { once: true });

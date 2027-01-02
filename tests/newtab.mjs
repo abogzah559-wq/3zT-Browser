@@ -13,7 +13,9 @@ import { ok, report } from './lib/report.mjs';
 const [exe, app] = process.argv.slice(2);
 const srv = http.createServer((q, r) => { if (q.url === '/favicon.ico') { r.writeHead(404); return r.end(); } r.setHeader('Content-Type', 'text/html; charset=utf-8'); r.end(`<title>${q.url.slice(1)}</title>page`); });
 await new Promise(done => srv.listen(0, '127.0.0.1', done)); const host = `127.0.0.1:${srv.address().port}`, site = 'http://' + host, now = Date.now(), year = new Date().getFullYear();
-const link = n => ({ title: n, url: `${site}/${n}` }), marks = { children: [link('first'), link('second'), { title: 'Same', children: [link('in1'), link('in2')] }, { title: 'Same', children: [link('in3')] }, { title: 'Empty', children: [] }, ...Array.from({ length: 60 }, (_, i) => link('s' + i))] };
+// (a website of its own, asked for nothing: who connects to it?)
+let came = 0, asked = 0; const far = http.createServer((q, r) => { asked++; r.end(); }).on('connection', () => came++); await new Promise(done => far.listen(0, '127.0.0.1', done));
+const link = n => ({ title: n, url: `${site}/${n}` }), marks = { children: [link('first'), link('second'), { title: 'Same', children: [link('in1'), link('in2')] }, { title: 'Same', children: [link('in3')] }, { title: 'Empty', children: [] }, ...Array.from({ length: 60 }, (_, i) => link('s' + i)), { title: 'far', url: `http://127.0.0.1:${far.address().port}/` }] };
 const profile = freshProfile({ 'settings.json': { lang: 'en', memorySaverMin: 0, bounds: { x: 20, y: 20, width: 1200, height: 760 }, bookmarksImported: true, favImported: true, ntpImported: true, extImported: true }, 'bookmarks.json': marks });
 fs.writeFileSync(path.join(profile, 'history.ndjson'), Array.from({ length: 1400 }, (_, i) => JSON.stringify({ url: `https://site${i % 50}.example/${i}`, title: `Page ${i}`, t: now - (1400 - i) * 3e5 - 864e5 }) + '\n').join(''));
 fs.writeFileSync(path.join(profile, 'there.txt'), 'a file');
@@ -35,6 +37,11 @@ const c = await page('newtab.html'), kept = () => JSON.parse(fs.readFileSync(pat
   const wheel = async dy => { const [x, y] = JSON.parse(await c.ev(`(r => JSON.stringify([r.x + 300, r.y + r.height / 2]))(document.getElementById('tiles').getBoundingClientRect())`)); await c.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: dy }); await sleep(500); return c.ev(`Math.round(document.getElementById('tiles').scrollLeft)`); };
   const on = await wheel(200); ok('English: the wheel goes on in the row of shortcuts, and back', on > 100 && await wheel(-200) === 0, String(on));
   await bar.ev(`ui.send('set', 'lang', 'ar'), 1`); await sleep(900); const ar = await wheel(200); ok('  and in Arabic to the other side', ar < -100 && await wheel(-200) === 0, String(ar)); await bar.ev(`ui.send('set', 'lang', 'en'), 1`); await sleep(900);
+
+  // the connection to a shortcut's website is open before the click
+  const middle = async () => JSON.parse(await c.ev(`(t => { t.scrollIntoView({ block: 'nearest', inline: 'center' }); const r = t.getBoundingClientRect(); return JSON.stringify([r.x + r.width / 2, r.y + r.height / 2]); })([...document.querySelectorAll('#tiles .tile')].find(t => t.textContent.includes('far')))`)); await middle(); await sleep(600);
+  const [farX, farY] = await middle(), had = [came, asked]; await c.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: farX, y: farY }); await poll(async () => came > had[0], 3000, 50); await sleep(300); ok('the mouse on a shortcut: its website is connected to before the click, and asked for nothing', came === had[0] + 1 && asked === had[1], `${came - had[0]} connections, ${asked - had[1]} requests`);
+  await c.ev(`document.getElementById('tiles').scrollLeft = 0, 1`); await c.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 600, y: 740 }); await sleep(400);
 
   ok('a folder can be deleted, like a shortcut', await c.ev(`!!${tile(2, `.querySelector('.x')`)}`)); await c.ev(`${tile(2, `.querySelector('.x')?.click()`)}, 1`); const text = (await said())?.text, less = await names(c);
   await undo(); ok('  the note brings it back, in its place and with all that was in it', text === 'Deleted Undo' && less.startsWith('first,second,Same,Empty') && await names(c, 99) === await whole, `${text}: ${less} / ${await names(c)}`);

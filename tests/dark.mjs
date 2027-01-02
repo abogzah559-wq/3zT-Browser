@@ -35,6 +35,12 @@ const ODD = {
   says: { html: page('<meta name="color-scheme" content="dark">'), dark: true },
   layer: { html: page(`<style>${LIGHTLY}</style>`, LAYER), dark: false, after: 'document.getElementById("layer").remove()' },
   captions: { html: page(`<style>${LIGHTLY}.shade{position:fixed;inset:0;background:linear-gradient(rgba(0,0,0,0),rgb(0,0,0) 90%);opacity:.02}</style>`, '<div class="shade"></div>'), dark: false },   // (a caption's shade over pictures; here all over the page, too thin to see)
+  // it says it can be dark, and is white; and a dark layer over a white page that goes by itself, when nobody clicks and nothing else comes
+  claims: { html: page(`<style>:root{color-scheme:light dark}${LIGHTLY}</style>`), dark: false },
+  splash: { html: page(`<style>${LIGHTLY}</style>`, LAYER.replace('rgba(0,0,0,.65)', '#101418') + '<script>setTimeout(() => layer.remove(), 3500)</script>'), dark: false },
+  root: { html: page(`<style>${LIGHTLY}</style>`, `<div id="root">${LAYER.replace('rgba(0,0,0,.65)', '#101418')}</div><script>setTimeout(() => layer.remove(), 3500)</script>`), dark: false },
+  // an editor in its dark design: the sheet of paper in it is white, and stays so
+  sheet: { html: page(`<style>:root{color-scheme:dark}${DARKLY}</style>`, '<div style="position:fixed;inset:0 12%;background:#fff"></div>'), dark: true },
   none: { html: page('<style>body{margin:0;background:color(srgb none 0.05 0.06)}</style>'), dark: true },
   // Dark Reader's first style, taken away again a moment later: it is switched off for this site
   leaves: { html: page(`<script>(s => { s.className = 'darkreader darkreader--fallback'; s.textContent = 'html,body,body :not(iframe){background-color:#181a1b!important;color:#e8e6e3!important}'; document.head.append(s); setTimeout(() => s.remove(), 900); })(document.createElement('style'))</script><style>${LIGHTLY}</style>`), dark: false }
@@ -52,6 +58,7 @@ const srv = http.createServer((q, r) => {
   if (q.url === '/frames') { r.setHeader('Content-Type', 'text/html'); return r.end(`<!doctype html><title>t</title><style>${LIGHTLY}</style>text${box(0, 'src="/in"')}${box(1, 'src="http://other.frame.test/in"')}${box(2, `srcdoc="<body style='background:#fff'>in</body>"`)}${box(3, `srcdoc="<body style='margin:0'><iframe src='/in' style='width:200px;height:100px;border:0'></iframe></body>"`)}<div style="position:fixed;left:240px;top:410px;width:100px;height:60px;background:#0a0"></div>${['/clear', 'http://other.frame.test/clear?2'].map(u => `<iframe src="${u}" style="position:fixed;inset:0;width:100%;height:100%;border:0;pointer-events:none"></iframe>`).join('')}`); }
   if (q.url === '/in') { r.setHeader('Content-Type', 'text/html'); return r.end('<!doctype html><body style="background:#fff;color:#222">in</body>'); }
   if (/^\/clear/.test(q.url)) { r.setHeader('Content-Type', 'text/html'); return r.end(`<!doctype html><body><div style="position:fixed;left:${/2/.test(q.url) ? 560 : 460}px;top:410px;width:60px;height:60px;background:currentColor"></div></body>`); }
+  if (/^app/.test(q.headers.host)) { r.setHeader('Content-Type', 'text/html'); return r.end(page(`<style>${LIGHTLY}body.night{background:#101418;color:#ddd}</style>`, `<script>setTimeout(() => document.body.classList.add('night'), ${{ '/night': 0, '/soon': 1500 }[q.url] ?? 6000})</script>`)); }
   if (q.url === '/plain') { r.setHeader('Content-Type', 'text/html'); return r.end(page(`<style>${LIGHTLY}</style>`)); }
   if (q.url === '/late.css') { setTimeout(() => { r.setHeader('Content-Type', 'text/css'); r.end('body{margin:0;background:#101418;color:#ddd}'); }, 3000); return; }
   const p = PAGES[q.headers.host.split('-')[0]] || ODD[q.headers.host.split('-')[0]]; if (q.url !== '/' || !p) { r.statusCode = 404; return r.end(); }
@@ -153,6 +160,8 @@ if (ONLY.includes('odd')) {
     if (o.after) { const c = await connect(await b.find(host)); await c.ev(o.after); await c.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 5, y: 5, button: 'left', clickCount: 1 }); await c.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 5, y: 5, button: 'left', clickCount: 1 }); c.close(); s = await see(host, 5000); }
     count(`${name}, ${visit} visit`, right(o, s), say(s));
   }
+  // an app that was dark the last time, and whose own dark comes with its scripts, six seconds late (Google Drive): not white until then, and its own colours after that
+  if (KIND !== 'heavy') { const host = 'app-odd.app.test'; await b.go(`http://${host}/night`); await see(host, 4000); await b.go(url(host)); const first = await see(host, 2500), then = await see(host, 5000); await b.go(`http://${host}/soon`); const soon = await see(host, 2400); count('an app whose own dark comes after a second and a half has its own colours at once', right({ dark: true }, soon), say(soon)); count('an app whose own dark comes late is not white until then', first.ground < 0.25, say(first)); count('…and has its own colours after that', right({ dark: true }, then), say(then)); }
   // a picture's own page (Chromium shows it on black) says nothing about its site
   await b.go('http://pic-odd.pic.test/a.png'); await sleep(2500); await b.go('http://pic-odd.pic.test/plain'); let s = await see('pic-odd.pic.test/plain', 1500); count('a light page after a picture of the same site', right({ dark: false }, s), say(s));
   // a light page of a site known to be dark that never finishes loading
