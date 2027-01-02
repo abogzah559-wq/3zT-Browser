@@ -293,8 +293,8 @@ class DownloadManager {
           if (!this.ariaLive.has(id)) continue;   // cancelled while aria2 was answering
           rec.total ||= +s.totalLength; rec.received = +s.completedLength || rec.received;   // (0: it ended before it had read what is there)
           rec.paused = s.status === 'paused'; rec.speed = rec.paused ? 0 : +s.downloadSpeed;
-          // (a page that says why there is no file, in its place: it came whole, and is not it)
-          if (s.status === 'complete' && +s.totalLength !== rec.total) { s.status = 'error'; s.errorMessage = 'not the file'; this.dropPart(rec); rec.received = 0; }
+          // (a page that says why there is no file, in its place, or another file by now: not tried again by itself)
+          if (s.status === 'complete' && +s.totalLength !== rec.total) { s.status = 'error'; s.errorMessage = 'not the file'; this.dropPart(rec); rec.received = 0; rec.got = rec.tries = rec.total; }
           if (s.status === 'complete') {
             // Chromium deletes its own copy by name, a moment after it was stopped: the file gets the name after that (over: the copy is beside it)
             const used = this.running(rec.path, id) || (!rec.over && fs.existsSync(rec.path)); if (used && leaving > Date.now()) continue;
